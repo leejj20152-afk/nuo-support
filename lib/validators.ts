@@ -81,7 +81,6 @@ export function parseJob(input: {
   sigungu: string;
   addressDetail: string;
   workType: string;
-  customWorkType: string;
   visitLocal: string;
   description: string;
   feeDigits: string;
@@ -95,13 +94,8 @@ export function parseJob(input: {
     return { ok: false as const, message: "상세 주소를 입력해 주세요." };
   }
 
-  const preset = (WORK_TYPES as readonly string[]).includes(input.workType) ? input.workType : "";
-  if (!preset) return { ok: false as const, message: "작업 유형을 선택해 주세요." };
-  const custom = input.customWorkType.trim();
-  const workType = preset === "기타" && custom ? `기타 · ${custom.slice(0, 24)}` : preset;
-  if (workType.length > 40) {
-    return { ok: false as const, message: "작업 유형이 너무 깁니다." };
-  }
+  const workType = (WORK_TYPES as readonly string[]).includes(input.workType) ? input.workType : "";
+  if (!workType) return { ok: false as const, message: "작업 유형을 선택해 주세요." };
 
   if (!input.visitLocal) {
     return { ok: false as const, message: "희망 방문 일시를 선택해 주세요." };

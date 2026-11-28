@@ -35,7 +35,6 @@ export function JobForm() {
             sigungu: String(form.get("sigungu") ?? ""),
             addressDetail: String(form.get("addressDetail") ?? ""),
             workType,
-            customWorkType: String(form.get("customWorkType") ?? ""),
             visitLocal: String(form.get("visitLocal") ?? ""),
             description: String(form.get("description") ?? ""),
             feeDigits,
@@ -87,11 +86,6 @@ export function JobForm() {
           ))}
         </select>
       </Field>
-      {workType === "기타" ? (
-        <Field label="기타 작업">
-          <input name="customWorkType" placeholder="직접 입력" className={inputClass} />
-        </Field>
-      ) : null}
       <Field label="희망 방문 일시" hint="한국 시간 기준입니다.">
         <input name="visitLocal" type="datetime-local" required min={minVisit} defaultValue={seoulInputValue(2 * 60 * 60 * 1000)} className={inputClass} />
       </Field>

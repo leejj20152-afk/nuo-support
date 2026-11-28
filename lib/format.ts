@@ -1,15 +1,6 @@
 import type { JobStatus, MemberStatus, MemberType } from "@/lib/types";
 
-export const WORK_TYPES = [
-  "A/S",
-  "케이블 가설",
-  "추가 설치",
-  "장비 교체",
-  "POS 설치",
-  "키오스크 설치",
-  "네트워크 점검",
-  "기타",
-] as const;
+export const WORK_TYPES = ["A/S", "설치", "수거", "기타작업"] as const;
 
 export function subjectParticle(word: string) {
   const last = word.normalize("NFC").at(-1) ?? "";

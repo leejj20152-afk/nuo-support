@@ -15,7 +15,6 @@ export async function createJob(input: {
   sigungu: string;
   addressDetail: string;
   workType: string;
-  customWorkType: string;
   visitLocal: string;
   description: string;
   feeDigits: string;
