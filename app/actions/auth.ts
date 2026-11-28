@@ -1,0 +1,137 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isSupabaseConfigured } from "@/lib/supabase/env";
+import { createClient } from "@/lib/supabase/server";
+import { parseSignup } from "@/lib/validators";
+import type { Region } from "@/lib/regions";
+
+function authMessage(message: string) {
+  const lower = message.toLowerCase();
+  if (lower.includes("invalid login") || lower.includes("invalid credentials")) {
+    return "이메일 또는 비밀번호가 올바르지 않습니다.";
+  }
+  if (lower.includes("already registered") || lower.includes("already been registered")) {
+    return "이미 가입된 이메일입니다.";
+  }
+  if (lower.includes("email not confirmed")) {
+    return "이메일 인증을 마친 뒤 로그인해 주세요.";
+  }
+  if (lower.includes("database error")) {
+    return "가입을 저장하지 못했습니다. 전화번호가 이미 등록됐거나 schema.sql 실행 여부를 확인해 주세요.";
+  }
+  return "요청을 처리하지 못했습니다. 입력값을 다시 확인해 주세요.";
+}
+
+export async function signUp(input: {
+  memberType: string;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  baseLocation: string;
+  email: string;
+  password: string;
+  regions: Region[];
+}) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+
+  const parsed = parseSignup(input);
+  if (!parsed.ok) return parsed;
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email: parsed.value.email,
+    password: parsed.value.password,
+    options: {
+      data: {
+        member_type: parsed.value.memberType,
+        company_name: parsed.value.companyName,
+        contact_name: parsed.value.contactName,
+        phone: parsed.value.phone,
+        base_location: parsed.value.baseLocation,
+        regions: parsed.value.regions,
+      },
+    },
+  });
+
+  if (error) return { ok: false as const, message: authMessage(error.message) };
+  if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
+
+  await ensureProfile(data.user.id, parsed.value);
+  revalidatePath("/", "layout");
+  return { ok: true as const, needsEmailConfirm: !data.session };
+}
+
+async function ensureProfile(
+  userId: string,
+  value: {
+    memberType: "company" | "freelancer";
+    companyName: string;
+    contactName: string;
+    phone: string;
+    baseLocation: string;
+    regions: Region[];
+  },
+) {
+  const admin = createAdminClient();
+  if (!admin) return;
+
+  const { error } = await admin.from("profiles").upsert(
+    {
+      id: userId,
+      member_type: value.memberType,
+      company_name: value.companyName,
+      contact_name: value.contactName,
+      phone: value.phone,
+      base_location: value.baseLocation,
+      status: "pending",
+      is_admin: false,
+    },
+    { onConflict: "id", ignoreDuplicates: true },
+  );
+  if (error) {
+    console.error(`[signup] 프로필 보완 저장 실패: ${error.message}`);
+    return;
+  }
+
+  const rows = value.regions.map((region) => ({
+    profile_id: userId,
+    sido: region.sido,
+    sigungu: region.sigungu,
+  }));
+  const { error: regionError } = await admin
+    .from("profile_regions")
+    .upsert(rows, { onConflict: "profile_id,sido,sigungu", ignoreDuplicates: true });
+  if (regionError) console.error(`[signup] 활동 지역 보완 저장 실패: ${regionError.message}`);
+}
+
+export async function signIn(input: { email: string; password: string }) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+
+  const email = input.email.trim().toLowerCase();
+  if (!email || !input.password) {
+    return { ok: false as const, message: "이메일과 비밀번호를 입력해 주세요." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword({ email, password: input.password });
+  if (error) return { ok: false as const, message: authMessage(error.message) };
+
+  revalidatePath("/", "layout");
+  return { ok: true as const };
+}
+
+export async function signOut() {
+  if (isSupabaseConfigured()) {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+  }
+  revalidatePath("/", "layout");
+  redirect("/");
+}

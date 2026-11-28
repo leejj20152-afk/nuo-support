@@ -1,0 +1,48 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --color-ink: #122033;
+  --color-navy: #0c3b5e;
+  --color-navy-2: #164e73;
+  --color-amber: #e36a12;
+  --color-amber-2: #9a4b09;
+  --color-paper: #f4f7f8;
+  --color-line: #d7e1e8;
+  --color-mute: #5c6d7e;
+  --color-ok: #0f766e;
+  --color-danger: #b42318;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  background: #d5dee6;
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  touch-action: manipulation;
+}
+
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+}

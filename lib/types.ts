@@ -1,0 +1,95 @@
+export type MemberType = "company" | "freelancer";
+export type MemberStatus = "pending" | "approved" | "rejected";
+export type JobStatus = "open" | "matched" | "cancelled" | "completed";
+export type BannerSlot = "top" | "bottom";
+
+export type Profile = {
+  id: string;
+  member_type: MemberType;
+  company_name: string;
+  contact_name: string;
+  phone: string;
+  base_location: string;
+  status: MemberStatus;
+  is_admin: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export type RegionRow = {
+  sido: string;
+  sigungu: string;
+};
+
+export type ProfileWithRegions = Profile & {
+  profile_regions: RegionRow[];
+};
+
+export type Job = {
+  id: string;
+  requester_id: string;
+  sido: string;
+  sigungu: string;
+  address_detail: string;
+  work_type: string;
+  visit_at: string;
+  description: string;
+  fee: number;
+  status: JobStatus;
+  matched_profile_id: string | null;
+  matched_at: string | null;
+  completed_at?: string | null;
+  last_cancel_reason?: string | null;
+  last_cancelled_at?: string | null;
+  notified_count: number;
+  created_at: string;
+};
+
+export type Banner = {
+  id: string;
+  slot: BannerSlot;
+  title: string;
+  body: string;
+  image_url: string | null;
+  link_url: string | null;
+  active: boolean;
+  updated_at: string;
+};
+
+export type JobDetail = {
+  id: string;
+  sido: string;
+  sigungu: string;
+  addressDetail: string;
+  workType: string;
+  visitAt: string;
+  description: string;
+  fee: number;
+  status: JobStatus;
+  createdAt: string;
+  notifiedCount: number;
+  requesterId: string;
+  matchedProfileId: string | null;
+  completedAt: string | null;
+  lastCancelReason: string | null;
+  lastCancelledAt: string | null;
+  isRequester: boolean;
+  isAccepter: boolean;
+  showContacts: boolean;
+  requesterLabel: string | null;
+  accepterLabel: string | null;
+  requesterPhone: string | null;
+  accepterPhone: string | null;
+  requesterName: string | null;
+  accepterName: string | null;
+  requesterCompany: string | null;
+  accepterCompany: string | null;
+};
+
+export type MatchingMember = {
+  profile_id: string;
+  member_type: MemberType;
+  company_name: string;
+  contact_name: string;
+  phone: string;
+};

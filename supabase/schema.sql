@@ -1,0 +1,822 @@
+-- 누오서포트(NUO Support) 스키마
+-- Supabase SQL Editor에서 이 파일 전체를 한 번 실행합니다.
+-- 함수·정책은 다시 실행해도 덮어씁니다.
+--
+-- 최초 관리자 (둘 중 하나)
+-- 1) .env.local 의 ADMIN_EMAILS=관리자이메일 과 SUPABASE_SERVICE_ROLE_KEY
+-- 2) 가입 후 아래를 수동 실행
+--    update public.profiles
+--    set is_admin = true, status = 'approved'
+--    where id = '<auth.users.id>';
+
+-- ---------------------------------------------------------------------------
+-- 타입
+-- ---------------------------------------------------------------------------
+
+do $$ begin
+  create type public.member_type as enum ('company', 'freelancer');
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create type public.member_status as enum ('pending', 'approved', 'rejected');
+exception when duplicate_object then null;
+end $$;
+
+do $$ begin
+  create type public.job_status as enum ('open', 'matched', 'cancelled');
+exception when duplicate_object then null;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 테이블
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users (id) on delete cascade,
+  member_type public.member_type not null,
+  company_name text not null,
+  contact_name text not null,
+  phone text not null unique,
+  base_location text not null,
+  status public.member_status not null default 'pending',
+  is_admin boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint profiles_company_len check (char_length(company_name) between 1 and 80),
+  constraint profiles_name_len check (char_length(contact_name) between 1 and 40),
+  constraint profiles_phone_format check (phone ~ '^01[016789][0-9]{7,8}$'),
+  constraint profiles_base_len check (char_length(base_location) between 2 and 120)
+);
+
+create table if not exists public.profile_regions (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references public.profiles (id) on delete cascade,
+  sido text not null,
+  sigungu text not null,
+  unique (profile_id, sido, sigungu)
+);
+
+create table if not exists public.jobs (
+  id uuid primary key default gen_random_uuid(),
+  requester_id uuid not null references public.profiles (id) on delete restrict,
+  sido text not null,
+  sigungu text not null,
+  address_detail text not null,
+  work_type text not null,
+  visit_at timestamptz not null,
+  description text not null,
+  fee integer not null,
+  status public.job_status not null default 'open',
+  matched_profile_id uuid references public.profiles (id),
+  matched_at timestamptz,
+  completed_at timestamptz,
+  last_cancel_reason text,
+  last_cancelled_by uuid references public.profiles (id),
+  last_cancelled_at timestamptz,
+  notified_count integer not null default 0,
+  created_at timestamptz not null default now(),
+  constraint jobs_fee_range check (fee > 0 and fee <= 100000000),
+  constraint jobs_address_len check (char_length(address_detail) between 1 and 200),
+  constraint jobs_work_len check (char_length(work_type) between 1 and 40),
+  constraint jobs_desc_len check (char_length(description) between 1 and 2000),
+  constraint jobs_match_pair check (
+    (status = 'matched' and matched_profile_id is not null and matched_at is not null)
+    or (status <> 'matched' and matched_profile_id is null and matched_at is null)
+  )
+);
+
+create table if not exists public.banners (
+  id uuid primary key default gen_random_uuid(),
+  slot text not null unique,
+  title text not null default '',
+  body text not null default '',
+  image_url text,
+  link_url text,
+  active boolean not null default false,
+  updated_at timestamptz not null default now(),
+  constraint banners_slot check (slot in ('top', 'bottom'))
+);
+
+insert into public.banners (slot, title, body, active)
+values ('top', '', '', false), ('bottom', '', '', false)
+on conflict (slot) do nothing;
+
+create index if not exists profile_regions_area_idx
+  on public.profile_regions (sido, sigungu);
+
+create index if not exists profiles_status_idx
+  on public.profiles (status);
+
+create index if not exists jobs_area_status_idx
+  on public.jobs (sido, sigungu, status);
+
+create index if not exists jobs_requester_idx
+  on public.jobs (requester_id, created_at desc);
+
+create index if not exists jobs_open_created_idx
+  on public.jobs (created_at desc) where status = 'open';
+
+-- ---------------------------------------------------------------------------
+-- 공통 함수
+-- ---------------------------------------------------------------------------
+
+create or replace function public.touch_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_touch on public.profiles;
+create trigger profiles_touch
+  before update on public.profiles
+  for each row execute function public.touch_updated_at();
+
+drop trigger if exists banners_touch on public.banners;
+create trigger banners_touch
+  before update on public.banners
+  for each row execute function public.touch_updated_at();
+
+-- 클라이언트가 matched 상태로 의뢰를 끼워 넣지 못하게 막습니다.
+create or replace function public.jobs_force_open()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.status := 'open';
+  new.matched_profile_id := null;
+  new.matched_at := null;
+  new.completed_at := null;
+  new.last_cancel_reason := null;
+  new.last_cancelled_by := null;
+  new.last_cancelled_at := null;
+  new.notified_count := 0;
+  return new;
+end;
+$$;
+
+drop trigger if exists jobs_force_open on public.jobs;
+create trigger jobs_force_open
+  before insert on public.jobs
+  for each row execute function public.jobs_force_open();
+
+create or replace function public.is_admin_user()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(
+    (select p.is_admin from public.profiles p where p.id = auth.uid()),
+    false
+  );
+$$;
+
+create or replace function public.profile_label(
+  p_member_type public.member_type,
+  p_company_name text,
+  p_contact_name text
+)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when p_member_type = 'freelancer' then coalesce(nullif(trim(p_contact_name), ''), '프리랜서')
+    else coalesce(nullif(trim(p_company_name), ''), '업체')
+  end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 가입 직후 status 는 항상 pending
+-- auth.users 트리거라 클라이언트가 승인 상태를 넣을 수 없습니다.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_type_text text;
+  v_type public.member_type;
+  v_company text;
+  v_name text;
+  v_phone text;
+  v_base text;
+  v_regions jsonb;
+  v_count integer;
+begin
+  v_type_text := new.raw_user_meta_data->>'member_type';
+  if v_type_text not in ('company', 'freelancer') then
+    raise exception '회원 유형이 올바르지 않습니다';
+  end if;
+  v_type := v_type_text::public.member_type;
+
+  v_name := trim(coalesce(new.raw_user_meta_data->>'contact_name', ''));
+  v_phone := regexp_replace(coalesce(new.raw_user_meta_data->>'phone', ''), '[^0-9]', '', 'g');
+  v_base := trim(coalesce(new.raw_user_meta_data->>'base_location', ''));
+  v_company := trim(coalesce(new.raw_user_meta_data->>'company_name', ''));
+
+  if v_type = 'freelancer' then
+    v_company := '프리랜서';
+  end if;
+
+  if v_type = 'company' and char_length(v_company) < 1 then
+    raise exception '업체명이 필요합니다';
+  end if;
+  if char_length(v_name) < 2 then
+    raise exception '담당자 이름이 필요합니다';
+  end if;
+  if v_phone !~ '^01[016789][0-9]{7,8}$' then
+    raise exception '휴대전화번호 형식이 올바르지 않습니다';
+  end if;
+  if char_length(v_base) < 2 then
+    raise exception '기본 소재지가 필요합니다';
+  end if;
+
+  v_regions := new.raw_user_meta_data->'regions';
+  if v_regions is null then
+    v_regions := '[]'::jsonb;
+  elsif jsonb_typeof(v_regions) = 'string' then
+    v_regions := (v_regions #>> '{}')::jsonb;
+  end if;
+  if jsonb_typeof(v_regions) <> 'array' then
+    raise exception '활동 가능 지역 형식이 올바르지 않습니다';
+  end if;
+
+  insert into public.profiles (
+    id, member_type, company_name, contact_name, phone, base_location, status, is_admin
+  ) values (
+    new.id, v_type, v_company, v_name, v_phone, v_base, 'pending', false
+  );
+
+  insert into public.profile_regions (profile_id, sido, sigungu)
+  select distinct new.id, trim(item->>'sido'), trim(item->>'sigungu')
+  from jsonb_array_elements(v_regions) as item
+  where coalesce(trim(item->>'sido'), '') <> ''
+    and coalesce(trim(item->>'sigungu'), '') <> ''
+  on conflict (profile_id, sido, sigungu) do nothing;
+
+  select count(*) into v_count
+  from public.profile_regions
+  where profile_id = new.id;
+
+  if v_count < 1 then
+    raise exception '활동 가능 지역을 1곳 이상 선택해 주세요';
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- ---------------------------------------------------------------------------
+-- RLS
+-- security definer RPC(수락·승인)는 함수 소유자 권한으로 RLS를 통과합니다.
+-- 테이블에는 enable 만 걸고, owner 우회가 막히는 force 는 켜지 않습니다.
+-- ---------------------------------------------------------------------------
+
+alter table public.profiles enable row level security;
+alter table public.profile_regions enable row level security;
+alter table public.jobs enable row level security;
+alter table public.banners enable row level security;
+
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles
+  for select to authenticated
+  using (id = auth.uid() or public.is_admin_user());
+
+drop policy if exists regions_select on public.profile_regions;
+create policy regions_select on public.profile_regions
+  for select to authenticated
+  using (profile_id = auth.uid() or public.is_admin_user());
+
+drop policy if exists jobs_select on public.jobs;
+create policy jobs_select on public.jobs
+  for select to authenticated
+  using (
+    public.is_admin_user()
+    or requester_id = auth.uid()
+    or matched_profile_id = auth.uid()
+    or (
+      status in ('open', 'matched')
+      and completed_at is null
+      and exists (
+        select 1 from public.profiles p
+        where p.id = auth.uid() and p.status = 'approved'
+      )
+      and exists (
+        select 1 from public.profile_regions r
+        where r.profile_id = auth.uid()
+          and r.sido = jobs.sido
+          and r.sigungu = jobs.sigungu
+      )
+    )
+  );
+
+drop policy if exists jobs_insert on public.jobs;
+create policy jobs_insert on public.jobs
+  for insert to authenticated
+  with check (
+    requester_id = auth.uid()
+    and status = 'open'
+    and matched_profile_id is null
+    and fee > 0
+    and char_length(address_detail) > 0
+    and char_length(description) > 0
+    and exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid() and p.status = 'approved'
+    )
+  );
+
+-- 의뢰 수정/삭제는 정책이 없습니다. 상태 변경은 accept_job RPC만 가능합니다.
+-- 프로필 수정 정책도 없습니다. 승인/거절은 review_member RPC만 가능합니다.
+
+drop policy if exists banners_select on public.banners;
+create policy banners_select on public.banners
+  for select to anon, authenticated
+  using (active = true or public.is_admin_user());
+
+drop policy if exists banners_update on public.banners;
+create policy banners_update on public.banners
+  for update to authenticated
+  using (public.is_admin_user())
+  with check (public.is_admin_user());
+
+-- ---------------------------------------------------------------------------
+-- 지역 매칭 쿼리
+-- 현장 시/도와 시/군/구가 활동 지역과 같고, 승인된 업체·프리랜서를 함께 반환합니다.
+-- 전화번호가 포함되므로 service_role 만 실행할 수 있습니다.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.matching_members(
+  p_sido text,
+  p_sigungu text,
+  p_exclude uuid default null
+)
+returns table (
+  profile_id uuid,
+  member_type public.member_type,
+  company_name text,
+  contact_name text,
+  phone text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id, p.member_type, p.company_name, p.contact_name, p.phone
+  from public.profiles p
+  where p.status = 'approved'
+    and (p_exclude is null or p.id <> p_exclude)
+    and exists (
+      select 1
+      from public.profile_regions r
+      where r.profile_id = p.id
+        and r.sido = p_sido
+        and r.sigungu = p_sigungu
+    )
+  order by p.created_at asc;
+$$;
+
+create or replace function public.list_my_region_jobs()
+returns setof public.jobs
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select j.*
+  from public.jobs j
+  where j.requester_id <> auth.uid()
+    and j.completed_at is null
+    and j.status in ('open', 'matched')
+    and exists (
+      select 1
+      from public.profiles p
+      where p.id = auth.uid() and p.status = 'approved'
+    )
+    and exists (
+      select 1
+      from public.profile_regions r
+      where r.profile_id = auth.uid()
+        and r.sido = j.sido
+        and r.sigungu = j.sigungu
+    )
+  order by j.created_at desc;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 선착순 수락
+-- 한 트랜잭션 안에서 의뢰 행을 FOR UPDATE로 잠급니다.
+-- 먼저 잠근 호출만 open -> matched 로 바꾸고, 대기 중이던 호출은
+-- 잠금이 풀린 뒤 matched 를 읽고 already_matched 를 반환합니다.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.accept_job(p_job_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_profile public.profiles%rowtype;
+  v_job public.jobs%rowtype;
+  v_label text;
+  v_updated integer;
+begin
+  if v_user is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+
+  select * into v_profile from public.profiles where id = v_user;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'no_profile');
+  end if;
+
+  if v_profile.status <> 'approved' then
+    return jsonb_build_object('ok', false, 'code', 'not_approved');
+  end if;
+
+  select * into v_job
+  from public.jobs
+  where id = p_job_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  if v_job.requester_id = v_user then
+    return jsonb_build_object('ok', false, 'code', 'own_job');
+  end if;
+
+  if not exists (
+    select 1 from public.profile_regions r
+    where r.profile_id = v_user
+      and r.sido = v_job.sido
+      and r.sigungu = v_job.sigungu
+  ) then
+    return jsonb_build_object('ok', false, 'code', 'outside_region');
+  end if;
+
+  if v_job.status = 'matched' or v_job.completed_at is not null then
+    select public.profile_label(p.member_type, p.company_name, p.contact_name)
+      into v_label
+    from public.profiles p
+    where p.id = v_job.matched_profile_id;
+
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'already_matched',
+      'accepter_label', coalesce(v_label, '다른 회원')
+    );
+  end if;
+
+  if v_job.status <> 'open' then
+    return jsonb_build_object('ok', false, 'code', 'not_open');
+  end if;
+
+  update public.jobs
+  set status = 'matched',
+      matched_profile_id = v_user,
+      matched_at = now()
+  where id = p_job_id
+    and status = 'open'
+    and requester_id <> v_user;
+
+  get diagnostics v_updated = row_count;
+
+  if v_updated <> 1 then
+    select * into v_job from public.jobs where id = p_job_id;
+    if not found then
+      return jsonb_build_object('ok', false, 'code', 'not_found');
+    end if;
+    if v_job.status = 'matched' then
+      select public.profile_label(p.member_type, p.company_name, p.contact_name)
+        into v_label
+      from public.profiles p
+      where p.id = v_job.matched_profile_id;
+
+      return jsonb_build_object(
+        'ok', false,
+        'code', 'already_matched',
+        'accepter_label', coalesce(v_label, '다른 회원')
+      );
+    end if;
+    return jsonb_build_object('ok', false, 'code', 'not_open');
+  end if;
+
+  return jsonb_build_object('ok', true, 'code', 'matched');
+end;
+$$;
+
+create or replace function public.get_job_detail(p_job_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_me public.profiles%rowtype;
+  v_job public.jobs%rowtype;
+  v_req public.profiles%rowtype;
+  v_acc_label text;
+  v_acc_phone text;
+  v_acc_name text;
+  v_acc_company text;
+  v_show boolean := false;
+  v_in_region boolean := false;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+
+  select * into v_me from public.profiles where id = v_uid;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'no_profile');
+  end if;
+
+  select * into v_job from public.jobs where id = p_job_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  v_in_region := exists (
+    select 1 from public.profile_regions r
+    where r.profile_id = v_uid
+      and r.sido = v_job.sido
+      and r.sigungu = v_job.sigungu
+  );
+
+  if not (
+    v_me.is_admin
+    or v_job.requester_id = v_uid
+    or v_job.matched_profile_id = v_uid
+    or (
+      v_me.status = 'approved'
+      and v_in_region
+      and v_job.completed_at is null
+      and v_job.status in ('open', 'matched')
+    )
+  ) then
+    if v_me.status <> 'approved' and v_job.requester_id <> v_uid then
+      return jsonb_build_object('ok', false, 'code', 'not_approved');
+    end if;
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  select * into v_req from public.profiles where id = v_job.requester_id;
+  select
+    public.profile_label(p.member_type, p.company_name, p.contact_name),
+    p.phone,
+    p.contact_name,
+    p.company_name
+  into v_acc_label, v_acc_phone, v_acc_name, v_acc_company
+  from public.profiles p
+  where p.id = v_job.matched_profile_id;
+
+  v_show := v_job.status = 'matched'
+    and (
+      v_uid = v_job.requester_id
+      or v_uid = v_job.matched_profile_id
+      or v_me.is_admin
+    );
+
+  return jsonb_build_object(
+    'ok', true,
+    'job', jsonb_build_object(
+      'id', v_job.id,
+      'sido', v_job.sido,
+      'sigungu', v_job.sigungu,
+      'address_detail', v_job.address_detail,
+      'work_type', v_job.work_type,
+      'visit_at', v_job.visit_at,
+      'description', v_job.description,
+      'fee', v_job.fee,
+      'status', v_job.status,
+      'created_at', v_job.created_at,
+      'notified_count', v_job.notified_count,
+      'requester_id', v_job.requester_id,
+      'matched_profile_id', v_job.matched_profile_id,
+      'completed_at', v_job.completed_at,
+      'last_cancelled_at', v_job.last_cancelled_at,
+      'last_cancel_reason', case
+        when v_uid = v_job.requester_id
+          or v_uid = v_job.last_cancelled_by
+          or v_me.is_admin
+          then v_job.last_cancel_reason
+        else null
+      end,
+      'is_requester', v_uid = v_job.requester_id,
+      'is_accepter', v_job.matched_profile_id is not null and v_uid = v_job.matched_profile_id,
+      'show_contacts', v_show,
+      'requester_label', case
+        when v_show or v_uid = v_job.requester_id
+          then public.profile_label(v_req.member_type, v_req.company_name, v_req.contact_name)
+        else null
+      end,
+      'accepter_label', case
+        when v_show or v_job.status = 'matched' then v_acc_label
+        else null
+      end,
+      'requester_phone', case when v_show then v_req.phone else null end,
+      'accepter_phone', case when v_show then v_acc_phone else null end,
+      'requester_name', case when v_show then v_req.contact_name else null end,
+      'accepter_name', case when v_show then v_acc_name else null end,
+      'requester_company', case when v_show then v_req.company_name else null end,
+      'accepter_company', case when v_show then v_acc_company else null end
+    )
+  );
+end;
+$$;
+
+create or replace function public.review_member(p_profile_id uuid, p_status text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+begin
+  if auth.uid() is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+  if not public.is_admin_user() then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+  if p_status not in ('approved', 'rejected') then
+    return jsonb_build_object('ok', false, 'code', 'bad_status');
+  end if;
+  if p_profile_id = auth.uid() then
+    return jsonb_build_object('ok', false, 'code', 'self');
+  end if;
+
+  update public.profiles
+  set status = p_status::public.member_status
+  where id = p_profile_id
+    and is_admin = false
+  returning id into v_id;
+
+  if v_id is null then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  return jsonb_build_object('ok', true, 'status', p_status);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 작업 완료 / 수락 취소 후 재오픈
+-- 완료는 수락자만. 취소도 수락자만 할 수 있고, 사유가 있어야 다시 open 이 됩니다.
+-- ---------------------------------------------------------------------------
+
+create or replace function public.complete_job(p_job_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_job public.jobs%rowtype;
+  v_updated integer;
+begin
+  if v_user is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+
+  select * into v_job from public.jobs where id = p_job_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+  if v_job.matched_profile_id is distinct from v_user then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+  if v_job.status <> 'matched' or v_job.completed_at is not null then
+    return jsonb_build_object('ok', false, 'code', 'not_matched');
+  end if;
+
+  update public.jobs
+  set completed_at = now()
+  where id = p_job_id
+    and status = 'matched'
+    and matched_profile_id = v_user
+    and completed_at is null;
+
+  get diagnostics v_updated = row_count;
+  if v_updated <> 1 then
+    return jsonb_build_object('ok', false, 'code', 'not_matched');
+  end if;
+
+  return jsonb_build_object('ok', true, 'code', 'completed');
+end;
+$$;
+
+create or replace function public.cancel_job(p_job_id uuid, p_reason text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_reason text := trim(coalesce(p_reason, ''));
+  v_job public.jobs%rowtype;
+  v_updated integer;
+begin
+  if v_user is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+  if v_reason = '' or char_length(v_reason) > 500 then
+    return jsonb_build_object('ok', false, 'code', 'bad_reason');
+  end if;
+
+  select * into v_job from public.jobs where id = p_job_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+  if v_job.matched_profile_id is distinct from v_user then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+  if v_job.status <> 'matched' or v_job.completed_at is not null then
+    return jsonb_build_object('ok', false, 'code', 'not_matched');
+  end if;
+
+  update public.jobs
+  set status = 'open',
+      matched_profile_id = null,
+      matched_at = null,
+      completed_at = null,
+      last_cancel_reason = v_reason,
+      last_cancelled_by = v_user,
+      last_cancelled_at = now()
+  where id = p_job_id
+    and status = 'matched'
+    and matched_profile_id = v_user
+    and completed_at is null;
+
+  get diagnostics v_updated = row_count;
+  if v_updated <> 1 then
+    return jsonb_build_object('ok', false, 'code', 'not_matched');
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'code', 'reopened',
+    'sido', v_job.sido,
+    'sigungu', v_job.sigungu,
+    'requester_id', v_job.requester_id
+  );
+end;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- 실행 권한
+-- ---------------------------------------------------------------------------
+
+revoke all on function public.matching_members(text, text, uuid) from public;
+grant execute on function public.matching_members(text, text, uuid) to service_role;
+
+revoke all on function public.accept_job(uuid) from public;
+grant execute on function public.accept_job(uuid) to authenticated;
+
+revoke all on function public.complete_job(uuid) from public;
+grant execute on function public.complete_job(uuid) to authenticated;
+
+revoke all on function public.cancel_job(uuid, text) from public;
+grant execute on function public.cancel_job(uuid, text) to authenticated;
+
+revoke all on function public.get_job_detail(uuid) from public;
+grant execute on function public.get_job_detail(uuid) to authenticated;
+
+revoke all on function public.review_member(uuid, text) from public;
+grant execute on function public.review_member(uuid, text) to authenticated;
+
+revoke all on function public.list_my_region_jobs() from public;
+grant execute on function public.list_my_region_jobs() to authenticated;
+
+grant execute on function public.is_admin_user() to anon, authenticated, service_role;
+grant execute on function public.profile_label(public.member_type, text, text) to anon, authenticated, service_role;
+
+grant select, insert, update, delete on public.profiles to anon, authenticated, service_role;
+grant select, insert, update, delete on public.profile_regions to anon, authenticated, service_role;
+grant select, insert, update, delete on public.jobs to anon, authenticated, service_role;
+grant select, insert, update, delete on public.banners to anon, authenticated, service_role;
