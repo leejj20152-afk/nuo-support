@@ -41,7 +41,7 @@ export function AdManager({
   );
   const [resetPeriod, setResetPeriod] = useState(false);
   const [active, setActive] = useState<boolean>(initialSlide?.active ?? true);
-  const [badge, setBadge] = useState(initialSlide?.badge ?? "PARTNER AD");
+  const [badge, setBadge] = useState(initialSlide?.badge ?? "제휴 안내");
   const [title, setTitle] = useState(initialSlide?.title ?? "");
   const [subtitle, setSubtitle] = useState(initialSlide?.subtitle ?? "");
   const [bannerImageUrl, setBannerImageUrl] = useState(initialSlide?.banner_image_url ?? "");
@@ -89,7 +89,7 @@ export function AdManager({
     setDurationMonths(1);
     setResetPeriod(false);
     setActive(true);
-    setBadge("PARTNER AD");
+    setBadge("제휴 안내");
     setTitle("");
     setSubtitle("");
     setBannerImageUrl("");
@@ -319,12 +319,12 @@ export function AdManager({
         ) : null}
 
         <div className="grid grid-cols-1 gap-3">
-          <Field label="상단 배지 태그" hint="예: PARTNER AD, 프로모션, 총판 모집">
+          <Field label="상단 분류 라벨" hint="예: 제휴 안내, 프로모션, 총판 모집">
             <input
               value={badge}
               onChange={(event) => setBadge(event.target.value)}
               maxLength={24}
-              placeholder="PARTNER AD"
+              placeholder="제휴 안내"
               className={inputClass}
             />
           </Field>
@@ -374,7 +374,7 @@ export function AdManager({
             {bannerInfo ? <p className="text-xs font-semibold text-ok">{bannerInfo}</p> : null}
 
             {bannerImageUrl ? (
-              <div className="overflow-hidden rounded-2xl border border-line bg-[#081527]">
+              <div className="overflow-hidden rounded-2xl border border-line bg-white">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={bannerImageUrl}

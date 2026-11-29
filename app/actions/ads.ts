@@ -149,7 +149,7 @@ export async function saveAdSlide(input: {
     return { ok: false as const, message: "노출 기간은 최소 1개월~최대 6개월 사이로 선택해 주세요." };
   }
 
-  const badge = input.badge.trim() || "PARTNER AD";
+  const badge = input.badge.trim() || "제휴 안내";
   if (badge.length > 24) {
     return { ok: false as const, message: "배지 문구는 24자 이하로 입력해 주세요." };
   }

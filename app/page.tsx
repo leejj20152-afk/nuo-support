@@ -26,18 +26,19 @@ export default async function HomePage() {
     : null;
 
   return (
-    <div className="min-h-full bg-[#07111f] text-slate-100">
-      {/* 상단 다크/네이비 브랜드 바 */}
-      <header className="border-b border-white/[0.07] bg-[#081527]/85 px-4 py-3 backdrop-blur">
+    <div className="min-h-full bg-[#f7f9fb] text-[#122033]">
+      {/* 화이트 상단 헤더 바 (짙은 네이비 & 골드 #c89516 포인트) */}
+      <header className="border-b border-[#e5ebf1] bg-white px-4 py-3.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.7)]" aria-hidden="true" />
-            <h1 className="truncate text-[15px] font-extrabold tracking-tight text-white">
-              누오서포트
-            </h1>
-            <span className="shrink-0 rounded-full bg-amber-400/10 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-300 ring-1 ring-inset ring-amber-400/25">
-              POS NETWORK
-            </span>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h1 className="border-b-2 border-[#c89516] pb-0.5 text-[17px] font-extrabold leading-none tracking-tight text-[#092044]">
+                누오서포트
+              </h1>
+              <span className="truncate text-xs font-medium text-[#5c6d7e]">
+                전국 POS 현장출동 네트워크
+              </span>
+            </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
@@ -45,7 +46,7 @@ export default async function HomePage() {
               <Link
                 href="/ads/manage"
                 prefetch
-                className="rounded-full bg-sky-400/15 px-2.5 py-1 text-[11px] font-bold text-sky-300 ring-1 ring-inset ring-sky-400/30 active:bg-sky-400/25"
+                className="rounded-lg border border-[#c89516]/45 bg-[#fdf9f0] px-2.5 py-1.5 text-xs font-bold text-[#092044] active:bg-[#f8efe0]"
               >
                 광고 관리
               </Link>
@@ -55,14 +56,14 @@ export default async function HomePage() {
                 <Link
                   href="/login"
                   prefetch
-                  className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-bold text-slate-200 ring-1 ring-inset ring-white/15 active:bg-white/10"
+                  className="rounded-lg border border-[#d7e1e8] bg-white px-2.5 py-1.5 text-xs font-bold text-[#092044] active:bg-slate-50"
                 >
                   로그인
                 </Link>
                 <Link
                   href="/signup"
                   prefetch
-                  className="rounded-full bg-sky-500 px-2.5 py-1 text-[11px] font-bold text-slate-950 active:bg-sky-400"
+                  className="rounded-lg bg-[#092044] px-2.5 py-1.5 text-xs font-bold text-white active:bg-[#123163]"
                 >
                   회원가입
                 </Link>
@@ -71,7 +72,7 @@ export default async function HomePage() {
               <Link
                 href="/me"
                 prefetch
-                className="max-w-[7.5rem] truncate rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-slate-200 ring-1 ring-inset ring-white/10 active:bg-white/10"
+                className="max-w-[7.5rem] truncate rounded-lg border border-[#d7e1e8] bg-[#f8fafc] px-2.5 py-1.5 text-xs font-semibold text-[#092044] active:bg-slate-100"
               >
                 {memberName ?? "내 정보"}
               </Link>
@@ -80,11 +81,11 @@ export default async function HomePage() {
         </div>
       </header>
 
-      <div className="space-y-4 px-4 py-4">
+      <div className="space-y-3.5 px-4 py-4">
         {/* 1. 최상단 슬라이드 광고 배너 (최대 4페이지, 약 2초 자동 전환) */}
         <AdHeroCarousel slides={adResult.slides} canManageAds={canManageAds} />
 
-        {/* 2. 하단 본문 빈 슬롯 영역 (추후 콘텐츠 배치용 빈 컨테이너) */}
+        {/* 2. 하단 본문 빈 영역 (추후 콘텐츠 채움용 화이트 빈 컨테이너) */}
         <HomeEmptyBodySlots />
       </div>
     </div>

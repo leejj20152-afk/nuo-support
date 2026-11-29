@@ -63,23 +63,23 @@ export function AdHeroCarousel({
   if (count === 0) {
     return (
       <section aria-label="상단 슬라이드 배너">
-        <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-br from-[#102544] via-[#0b1b33] to-[#081325] px-5 py-6 shadow-[0_14px_34px_rgba(2,8,20,0.5)]">
+        <div className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
           <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center rounded-full bg-sky-400/10 px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.14em] text-sky-300 ring-1 ring-inset ring-sky-400/25">
-              AD SLIDE
+            <span className="inline-flex items-center border-l-2 border-[#c89516] pl-2 text-xs font-bold text-[#092044]">
+              제휴·공지 안내
             </span>
             {canManageAds ? (
               <Link
                 href="/ads/manage"
                 prefetch
-                className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-bold text-slate-200 ring-1 ring-inset ring-white/15 active:bg-white/15"
+                className="rounded-lg border border-[#d7e1e8] bg-[#f8fafc] px-2.5 py-1 text-[11px] font-bold text-[#092044] active:bg-slate-100"
               >
                 배너 등록
               </Link>
             ) : null}
           </div>
-          <p className="mt-3 text-sm font-bold text-slate-200">현재 진행 중인 제휴 배너가 없습니다.</p>
-          <p className="mt-1 text-xs leading-5 text-slate-400">
+          <p className="mt-2.5 text-sm font-bold text-[#122033]">현재 진행 중인 제휴 배너가 없습니다.</p>
+          <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
             노출 기간이 시작된 활성 광고가 등록되면 최대 4페이지 슬라이드로 표시됩니다.
           </p>
         </div>
@@ -102,7 +102,7 @@ export function AdHeroCarousel({
       className="relative select-none"
     >
       <div
-        className="relative overflow-hidden rounded-3xl border border-white/[0.11] bg-[#0a1930] shadow-[0_16px_38px_rgba(2,8,20,0.55)]"
+        className="relative overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_3px_14px_rgba(9,32,68,0.05)]"
         onTouchStart={(event) => {
           const touch = event.touches[0];
           if (!touch) return;
@@ -148,83 +148,80 @@ export function AdHeroCarousel({
             transform: `translate3d(calc(-${safeIndex * 100}% + ${dragOffsetX}px), 0, 0)`,
           }}
         >
-          {items.map((slide, idx) => (
-            <div
-              key={slide.id}
-              aria-hidden={idx !== safeIndex}
-              className="w-full shrink-0"
-            >
-              <Link
-                href={`/ads/${slide.id}`}
-                prefetch
-                tabIndex={idx === safeIndex ? 0 : -1}
-                onClick={(event) => {
-                  if (suppressClickRef.current) {
-                    event.preventDefault();
-                    suppressClickRef.current = false;
-                  }
-                }}
-                className="group relative block aspect-[10/3] min-h-[144px] w-full overflow-hidden focus:outline-none"
+          {items.map((slide, idx) => {
+            const cleanBadge =
+              slide.badge && !/^(AD\s*SLOT|PARTNER\s*AD)/i.test(slide.badge.trim())
+                ? slide.badge.trim()
+                : "제휴 안내";
+
+            return (
+              <div
+                key={slide.id}
+                aria-hidden={idx !== safeIndex}
+                className="w-full shrink-0"
               >
-                {slide.banner_image_url ? (
-                  <>
-                    {/* 외부/스토리지 광고 이미지 URL을 도메인 제한 없이 즉시 렌더링합니다. */}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={slide.banner_image_url}
-                      alt={slide.title}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.015]"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#050d1a]/90 via-[#050d1a]/30 to-transparent" />
-                    <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end p-4 pr-16">
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-full bg-amber-400/20 px-2 py-0.5 text-[10px] font-extrabold tracking-wider text-amber-300 ring-1 ring-inset ring-amber-300/30 backdrop-blur-sm">
-                          {slide.badge}
+                <Link
+                  href={`/ads/${slide.id}`}
+                  prefetch
+                  tabIndex={idx === safeIndex ? 0 : -1}
+                  onClick={(event) => {
+                    if (suppressClickRef.current) {
+                      event.preventDefault();
+                      suppressClickRef.current = false;
+                    }
+                  }}
+                  className="group relative block aspect-[10/3] min-h-[140px] w-full overflow-hidden focus:outline-none"
+                >
+                  {slide.banner_image_url ? (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={slide.banner_image_url}
+                        alt={slide.title}
+                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.01]"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#092044]/75 via-[#092044]/15 to-transparent" />
+                      <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end px-10 py-3.5 pr-16">
+                        <span className="w-fit rounded bg-white/95 px-2 py-0.5 text-[10px] font-bold text-[#092044]">
+                          {cleanBadge}
+                        </span>
+                        <h2 className="mt-1 line-clamp-1 break-keep text-[15px] font-extrabold leading-snug text-white">
+                          {slide.title}
+                        </h2>
+                        {slide.subtitle ? (
+                          <p className="mt-0.5 line-clamp-1 text-xs text-white/90">
+                            {slide.subtitle}
+                          </p>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-white via-[#fafbfd] to-[#f2f6fa] px-10 py-4 pr-14">
+                      <div className="absolute inset-y-0 left-0 w-1 bg-[#c89516]" aria-hidden="true" />
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
+                          {cleanBadge}
+                        </span>
+                        <span className="text-[11px] font-semibold text-[#5c6d7e] group-hover:text-[#092044]">
+                          자세히 보기 ›
                         </span>
                       </div>
-                      <h2 className="mt-1.5 line-clamp-1 break-keep text-[15px] font-extrabold leading-snug text-white drop-shadow">
-                        {slide.title}
-                      </h2>
-                      {slide.subtitle ? (
-                        <p className="mt-0.5 line-clamp-1 text-xs text-slate-200/90">
-                          {slide.subtitle}
-                        </p>
-                      ) : null}
+                      <div className="mt-1.5">
+                        <h2 className="line-clamp-2 break-keep text-[15px] font-extrabold leading-snug text-[#092044] sm:text-base">
+                          {slide.title}
+                        </h2>
+                        {slide.subtitle ? (
+                          <p className="mt-1 line-clamp-1 break-keep text-xs text-[#5c6d7e]">
+                            {slide.subtitle}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-                  </>
-                ) : (
-                  <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-[#122b4f] via-[#0c1e39] to-[#071224] p-4 pr-14">
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-sky-400/15 blur-2xl"
-                    />
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute bottom-0 left-1/3 h-20 w-28 rounded-full bg-amber-400/10 blur-2xl"
-                    />
-                    <div className="relative flex items-center gap-2">
-                      <span className="inline-flex items-center rounded-full bg-sky-400/15 px-2.5 py-0.5 text-[10px] font-extrabold tracking-[0.12em] text-sky-300 ring-1 ring-inset ring-sky-300/25">
-                        {slide.badge}
-                      </span>
-                      <span className="text-[11px] font-semibold text-slate-400 group-hover:text-sky-300">
-                        상세 보기 ›
-                      </span>
-                    </div>
-                    <div className="relative mt-2">
-                      <h2 className="line-clamp-2 break-keep text-[15px] font-extrabold leading-snug text-white sm:text-base">
-                        {slide.title}
-                      </h2>
-                      {slide.subtitle ? (
-                        <p className="mt-1 line-clamp-1 break-keep text-xs text-slate-300/85">
-                          {slide.subtitle}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-                )}
-              </Link>
-            </div>
-          ))}
+                  )}
+                </Link>
+              </div>
+            );
+          })}
         </div>
 
         {/* 이전 / 다음 수동 이동 버튼 */}
@@ -234,9 +231,9 @@ export function AdHeroCarousel({
               type="button"
               aria-label="이전 배너"
               onClick={() => goTo(safeIndex - 1)}
-              className="absolute left-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[#050d1a]/55 text-white/85 ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-[#050d1a]/80 active:scale-95"
+              className="absolute left-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[#dfe6ee] bg-white/90 text-[#092044] shadow-sm transition hover:bg-white active:scale-95"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m15 18-6-6 6-6" />
               </svg>
             </button>
@@ -244,25 +241,25 @@ export function AdHeroCarousel({
               type="button"
               aria-label="다음 배너"
               onClick={() => goTo(safeIndex + 1)}
-              className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full bg-[#050d1a]/55 text-white/85 ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-[#050d1a]/80 active:scale-95"
+              className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[#dfe6ee] bg-white/90 text-[#092044] shadow-sm transition hover:bg-white active:scale-95"
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m9 18 6-6-6-6" />
               </svg>
             </button>
           </>
         ) : null}
 
-        {/* 페이지 카운터 (예: 1/4, 1/2) */}
-        <div className="pointer-events-none absolute bottom-3 right-3 z-10 inline-flex items-center gap-1 rounded-full bg-[#050d1a]/75 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-slate-100 ring-1 ring-inset ring-white/15 backdrop-blur-md">
+        {/* 페이지 카운터 (예: 1 / 4) */}
+        <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 inline-flex items-center gap-0.5 rounded-full border border-[#dfe6ee] bg-white/95 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#092044] shadow-xs">
           <span>{safeIndex + 1}</span>
-          <span className="text-slate-400">/</span>
-          <span className="text-slate-300">{count}</span>
+          <span className="text-[#94a3b8]">/</span>
+          <span className="text-[#64748b]">{count}</span>
         </div>
       </div>
 
-      {/* 하단 인디케이터 도트 및 관리자 바로가기 */}
-      <div className="mt-2.5 flex items-center justify-between px-1">
+      {/* 하단 인디케이터 도트 */}
+      <div className="mt-2 flex items-center justify-between px-1">
         <div className="flex items-center gap-1.5" role="tablist" aria-label="슬라이드 페이지 선택">
           {items.map((slide, idx) => {
             const active = idx === safeIndex;
@@ -275,9 +272,7 @@ export function AdHeroCarousel({
                 aria-label={`${idx + 1}번 배너 보기`}
                 onClick={() => goTo(idx)}
                 className={`h-1.5 rounded-full transition-all duration-300 ${
-                  active
-                    ? "w-6 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.55)]"
-                    : "w-1.5 bg-slate-600 hover:bg-slate-400"
+                  active ? "w-5 bg-[#092044]" : "w-1.5 bg-[#cbd5e1] hover:bg-[#94a3b8]"
                 }`}
               />
             );
@@ -288,9 +283,9 @@ export function AdHeroCarousel({
           <Link
             href="/ads/manage"
             prefetch
-            className="text-[11px] font-bold text-sky-300/90 hover:text-sky-200"
+            className="text-[11px] font-bold text-[#092044] hover:underline"
           >
-            슬라이드 배너 관리 ›
+            배너 관리 ›
           </Link>
         ) : null}
       </div>

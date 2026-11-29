@@ -146,7 +146,7 @@ export async function optimizeAdImage(
       const ctx = canvas.getContext("2d");
       if (!ctx) return { ok: false, message: "브라우저 이미지 처리기를 열지 못했습니다." };
 
-      ctx.fillStyle = "#081426";
+      ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, outW, outH);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
@@ -190,7 +190,7 @@ export async function optimizeAdImage(
     const ctx = canvas.getContext("2d");
     if (!ctx) return { ok: false, message: "브라우저 이미지 처리기를 열지 못했습니다." };
 
-    ctx.fillStyle = "#081426";
+    ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, outW, outH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";

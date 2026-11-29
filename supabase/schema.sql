@@ -844,7 +844,7 @@ create table if not exists public.ad_slides (
   owner_id uuid references public.profiles (id) on delete cascade,
   created_by uuid references public.profiles (id) on delete set null,
   slot_order smallint not null default 1,
-  badge text not null default 'PARTNER AD',
+  badge text not null default '제휴 안내',
   title text not null,
   subtitle text not null default '',
   banner_image_url text,

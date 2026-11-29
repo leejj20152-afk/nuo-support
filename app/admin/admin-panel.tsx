@@ -43,7 +43,7 @@ export function AdminPanel({
       <section className="rounded-3xl border border-line bg-white p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-extrabold tracking-wide text-navy">HOME SLIDE ADS</p>
+            <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">홈 슬라이드 광고</p>
             <h2 className="mt-1 text-base font-extrabold text-ink">
               홈 상단 슬라이드 광고 · 랜딩페이지
             </h2>
