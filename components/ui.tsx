@@ -3,7 +3,7 @@ import type { JobStatus, MemberStatus } from "@/lib/types";
 import { jobStatusLabel, memberStatusLabel } from "@/lib/format";
 
 export const inputClass =
-  "h-12 w-full rounded-xl border border-line bg-white px-3 text-base text-ink outline-none placeholder:text-mute/70 focus:border-navy focus:ring-2 focus:ring-navy/20";
+  "h-12 w-full rounded-xl border border-[#dfe6ee] bg-white px-3.5 text-base text-[#122033] outline-none transition placeholder:text-[#94a3b8] focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12";
 
 export function Field({
   label,
@@ -16,9 +16,9 @@ export function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold text-ink">{label}</span>
+      <span className="mb-1.5 block text-sm font-bold text-[#092044]">{label}</span>
       {children}
-      {hint ? <span className="mt-1.5 block text-xs leading-5 text-mute">{hint}</span> : null}
+      {hint ? <span className="mt-1.5 block text-xs leading-5 text-[#5c6d7e]">{hint}</span> : null}
     </label>
   );
 }
@@ -32,7 +32,7 @@ export function PrimaryButton({
     <button
       {...props}
       disabled={props.disabled || pending}
-      className="flex h-14 w-full items-center justify-center rounded-2xl bg-navy text-[17px] font-bold text-white shadow-[0_8px_20px_rgba(12,59,94,0.22)] active:bg-navy-2 disabled:opacity-50"
+      className="flex h-13 w-full items-center justify-center rounded-xl bg-[#092044] text-base font-extrabold text-white shadow-[0_4px_14px_rgba(9,32,68,0.14)] transition active:bg-[#123163] disabled:opacity-50"
     >
       {pending ? "처리 중..." : children}
     </button>
@@ -40,18 +40,19 @@ export function PrimaryButton({
 }
 
 export function StatusPill({ status }: { status: MemberStatus | JobStatus }) {
-  const label = status === "pending" || status === "approved" || status === "rejected"
-    ? memberStatusLabel(status)
-    : jobStatusLabel(status);
+  const label =
+    status === "pending" || status === "approved" || status === "rejected"
+      ? memberStatusLabel(status)
+      : jobStatusLabel(status);
   const tone =
     status === "approved" || status === "matched" || status === "completed"
-      ? "bg-ok/10 text-ok"
+      ? "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]"
       : status === "rejected" || status === "cancelled"
-        ? "bg-danger/10 text-danger"
+        ? "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]"
         : status === "pending"
-          ? "bg-amber/15 text-amber-2"
-          : "bg-navy/10 text-navy";
-  return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${tone}`}>{label}</span>;
+          ? "border border-[#c89516]/40 bg-[#fdf8ed] text-[#7a5608]"
+          : "border border-[#d8e2ec] bg-[#f8fafc] text-[#092044]";
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${tone}`}>{label}</span>;
 }
 
 export function Notice({
@@ -62,12 +63,16 @@ export function Notice({
   children: ReactNode;
 }) {
   const toneClass = {
-    info: "bg-navy/10 text-navy",
-    ok: "bg-ok/10 text-ok",
-    warn: "bg-amber/15 text-amber-2",
-    danger: "bg-danger/10 text-danger",
+    info: "border border-[#dfe6ee] bg-white text-[#122033]",
+    ok: "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]",
+    warn: "border border-[#c89516]/40 bg-[#fdf8ed] text-[#7a5608]",
+    danger: "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]",
   }[tone];
-  return <div className={`rounded-2xl px-4 py-3 text-sm leading-6 ${toneClass}`}>{children}</div>;
+  return (
+    <div className={`rounded-2xl px-4 py-3 text-sm font-medium leading-6 shadow-[0_1px_4px_rgba(9,32,68,0.03)] ${toneClass}`}>
+      {children}
+    </div>
+  );
 }
 
 export function Modal({
@@ -82,14 +87,22 @@ export function Modal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/50 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))]">
-      <div role="dialog" aria-modal="true" aria-labelledby="modal-title" className="w-full max-w-md rounded-3xl bg-white p-6 shadow-xl">
-        <h2 id="modal-title" className="text-xl font-extrabold text-ink">{title}</h2>
-        <p className="mt-3 text-base leading-7 text-ink">{body}</p>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/40 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+        className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-xl"
+      >
+        <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">안내</p>
+        <h2 id="modal-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
+          {title}
+        </h2>
+        <p className="mt-2.5 text-sm leading-6 text-[#122033]">{body}</p>
         <button
           type="button"
           onClick={onClose}
-          className="mt-6 flex h-12 w-full items-center justify-center rounded-2xl bg-navy text-base font-bold text-white"
+          className="mt-5 flex h-12 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
         >
           {actionLabel}
         </button>
@@ -100,10 +113,14 @@ export function Modal({
 
 export function PageHeader({ title, description }: { title: string; description?: string }) {
   return (
-    <header className="px-5 pb-1 pt-6">
-      <p className="text-[11px] font-bold tracking-[0.16em] text-navy">NUO SUPPORT</p>
-      <h1 className="mt-1 text-[1.65rem] font-extrabold leading-tight text-ink">{title}</h1>
-      {description ? <p className="mt-2 text-sm leading-6 text-mute">{description}</p> : null}
+    <header className="border-b border-[#e5ebf1] bg-white px-5 py-4">
+      <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+        누오서포트
+      </p>
+      <h1 className="mt-1.5 text-[1.45rem] font-extrabold leading-tight tracking-tight text-[#092044]">
+        {title}
+      </h1>
+      {description ? <p className="mt-1.5 text-xs leading-5 text-[#5c6d7e]">{description}</p> : null}
     </header>
   );
 }

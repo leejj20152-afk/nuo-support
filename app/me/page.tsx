@@ -15,15 +15,33 @@ export default async function MePage() {
 
   if (!session.user) {
     return (
-      <div className="pb-6">
-        <PageHeader title="내 정보" description="로그인하면 승인 상태와 활동 지역을 볼 수 있습니다." />
-        <div className="mt-4 grid grid-cols-2 gap-2 px-5">
-          <Link href="/login" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
-            로그인
-          </Link>
-          <Link href="/signup" prefetch className="flex h-12 items-center justify-center rounded-2xl border border-line text-sm font-bold text-navy">
-            회원가입
-          </Link>
+      <div className="min-h-full bg-[#f8fafc] pb-8">
+        <PageHeader title="내 정보" description="로그인하면 가입 승인 상태와 활동 가능 지역을 확인할 수 있습니다." />
+        <div className="px-4 pt-4">
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+              계정 안내
+            </p>
+            <p className="mt-2 text-sm leading-6 text-[#5c6d7e]">
+              회원 계정에 로그인하거나 신규 가입을 진행해 주세요.
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <Link
+                href="/login"
+                prefetch
+                className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white active:bg-[#123163]"
+              >
+                로그인
+              </Link>
+              <Link
+                href="/signup"
+                prefetch
+                className="flex h-11 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] active:bg-[#f8fafc]"
+              >
+                회원가입
+              </Link>
+            </div>
+          </section>
         </div>
       </div>
     );
@@ -33,61 +51,76 @@ export default async function MePage() {
   const adPerm = profile && !profile.is_admin ? await getMyAdPermission(session.user.id) : null;
 
   return (
-    <div className="pb-6">
-      <PageHeader title="내 정보" />
+    <div className="min-h-full bg-[#f8fafc] pb-8">
+      <PageHeader title="내 정보" description="등록된 회원 정보 및 활동 가능 지역 현황입니다." />
       {!profile ? (
-        <div className="mt-4 px-5">
+        <div className="px-4 pt-4">
           <Notice tone="warn">프로필이 없습니다. Supabase에 schema.sql이 실행됐는지 확인해 주세요.</Notice>
         </div>
       ) : (
-        <div className="mt-4 space-y-4 px-5">
-          <section className="rounded-3xl border border-line bg-white p-5">
+        <div className="space-y-4 px-4 pt-4">
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="text-xs font-semibold text-mute">{profile.member_type === "freelancer" ? "개인 프리랜서" : "업체 관계자"}</p>
-                <h2 className="mt-1 text-xl font-extrabold">
+                <p className="border-l-2 border-[#c89516] pl-2 text-xs font-bold text-[#092044]">
+                  {profile.member_type === "freelancer" ? "개인 프리랜서" : "업체 관계자"}
+                </p>
+                <h2 className="mt-1.5 text-xl font-extrabold text-[#092044]">
                   {displayLabel(profile.member_type, profile.company_name, profile.contact_name)}
                 </h2>
               </div>
               <StatusPill status={profile.status} />
             </div>
-            <dl className="mt-4 space-y-2 text-sm">
+            <dl className="mt-4 space-y-2.5 border-t border-[#e8eef3] pt-4 text-sm">
               <Info label="담당자" value={profile.contact_name} />
               <Info label="연락처" value={formatPhone(profile.phone)} />
               <Info label="소재지" value={profile.base_location} />
               <Info label="이메일" value={session.user.email ?? "-"} />
             </dl>
           </section>
+
           {profile.status === "pending" ? (
-            <Notice tone="warn">승인 대기입니다. 관리자가 승인하기 전에는 의뢰를 올리거나 받을 수 없습니다.</Notice>
+            <Notice tone="warn">승인 대기 상태입니다. 관리자 승인 완료 후 의뢰 등록과 수락이 가능합니다.</Notice>
           ) : null}
-          {profile.status === "rejected" ? <Notice tone="danger">가입이 거절되었습니다.</Notice> : null}
-          <section className="rounded-3xl border border-line bg-white p-5">
-            <h3 className="text-sm font-extrabold">활동 가능 지역</h3>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {session.regions.map((region) => (
-                <span key={`${region.sido}-${region.sigungu}`} className="rounded-full bg-paper px-3 py-1.5 text-xs font-semibold">
-                  {shortSido(region.sido)} {region.sigungu}
-                </span>
-              ))}
+          {profile.status === "rejected" ? <Notice tone="danger">가입 신청이 거절되었습니다.</Notice> : null}
+
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+              활동 가능 지역
+            </h3>
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {session.regions.length > 0 ? (
+                session.regions.map((region) => (
+                  <span
+                    key={`${region.sido}-${region.sigungu}`}
+                    className="rounded-lg border border-[#dfe6ee] bg-[#f8fafc] px-2.5 py-1 text-xs font-semibold text-[#092044]"
+                  >
+                    {shortSido(region.sido)} {region.sigungu}
+                  </span>
+                ))
+              ) : (
+                <p className="text-xs text-[#5c6d7e]">등록된 활동 가능 지역이 없습니다.</p>
+              )}
             </div>
           </section>
 
           {adPerm?.active && adPerm.permission ? (
-            <section className="rounded-3xl border border-line bg-white p-5">
+            <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-extrabold text-ink">광고 배너 등록 권한</h3>
-                <span className="rounded-full bg-ok/10 px-2.5 py-0.5 text-xs font-bold text-ok">
+                <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                  광고 배너 등록 권한
+                </h3>
+                <span className="rounded-full border border-[#bfe3dc] bg-[#f2fbf9] px-2.5 py-0.5 text-xs font-bold text-[#0f6b63]">
                   활성 ({adPerm.permission.duration_months}개월)
                 </span>
               </div>
-              <p className="mt-1.5 text-xs leading-5 text-mute">
+              <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
                 만료일 {formatDateDot(adPerm.permission.expires_at)}까지 홈 상단 슬라이드 배너 및 세부 랜딩페이지를 등록·편집할 수 있습니다.
               </p>
               <Link
                 href="/ads/manage"
                 prefetch
-                className="mt-3.5 flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white"
+                className="mt-3.5 flex h-11 items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white active:bg-[#123163]"
               >
                 내 슬라이드 광고 관리
               </Link>
@@ -96,18 +129,29 @@ export default async function MePage() {
 
           {profile.is_admin ? (
             <div className="grid grid-cols-2 gap-2">
-              <Link href="/admin" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
+              <Link
+                href="/admin"
+                prefetch
+                className="flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white active:bg-[#123163]"
+              >
                 관리자 승인·권한
               </Link>
-              <Link href="/ads/manage" prefetch className="flex h-12 items-center justify-center rounded-2xl border border-navy bg-white text-sm font-bold text-navy">
+              <Link
+                href="/ads/manage"
+                prefetch
+                className="flex h-12 items-center justify-center rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] text-sm font-bold text-[#092044] active:bg-[#f8efe0]"
+              >
                 슬라이드 광고 관리
               </Link>
             </div>
           ) : null}
         </div>
       )}
-      <form action={signOut} className="mt-6 px-5">
-        <button type="submit" className="flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-white text-sm font-bold text-ink">
+      <form action={signOut} className="mt-5 px-4">
+        <button
+          type="submit"
+          className="flex h-12 w-full items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#122033] active:bg-[#f8fafc]"
+        >
           로그아웃
         </button>
       </form>
@@ -118,8 +162,8 @@ export default async function MePage() {
 function Info({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-4">
-      <dt className="text-mute">{label}</dt>
-      <dd className="text-right font-semibold">{value}</dd>
+      <dt className="text-[#5c6d7e]">{label}</dt>
+      <dd className="text-right font-semibold text-[#122033]">{value}</dd>
     </div>
   );
 }

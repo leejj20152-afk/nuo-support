@@ -30,12 +30,12 @@ export default async function AdManagePage({
 
   if (!isAdmin && !myPerm?.active) {
     return (
-      <div className="pb-6">
+      <div className="min-h-full bg-[#f8fafc] pb-8">
         <PageHeader
           title="슬라이드 광고 관리"
           description="광고 배너 및 랜딩페이지 등록은 관리자 또는 권한이 부여된 회원만 가능합니다."
         />
-        <div className="mt-4 space-y-3 px-5">
+        <div className="space-y-3 px-4 pt-4">
           <Notice tone="danger">
             현재 계정에 활성화된 광고 배너 등록·편집 권한이 없습니다.
             {myPerm?.permission
@@ -45,7 +45,7 @@ export default async function AdManagePage({
           <Link
             href="/"
             prefetch
-            className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white"
+            className="flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white"
           >
             홈으로 돌아가기
           </Link>
@@ -60,7 +60,7 @@ export default async function AdManagePage({
   });
 
   return (
-    <div className="pb-8">
+    <div className="min-h-full bg-[#f8fafc] pb-8">
       <PageHeader
         title="슬라이드 광고 관리"
         description={
@@ -70,16 +70,20 @@ export default async function AdManagePage({
         }
       />
 
-      <div className="mt-3 px-5">
-        {isAdmin ? (
-          <Link href="/admin" prefetch className="text-xs font-bold text-navy">
-            ‹ 관리자 회원 승인·권한 화면으로 이동
+      {isAdmin ? (
+        <div className="px-4 pt-3">
+          <Link
+            href="/admin"
+            prefetch
+            className="inline-flex items-center rounded-lg border border-[#dfe6ee] bg-white px-3 py-1.5 text-xs font-bold text-[#092044] active:bg-[#f8fafc]"
+          >
+            ‹ 관리자 회원 승인·권한 화면
           </Link>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       {listResult.schemaMissing ? (
-        <div className="mt-4 px-5">
+        <div className="px-4 pt-4">
           <Notice tone="warn">
             Supabase DB에 광고 전용 테이블(`ad_slides`, `ad_permissions`)이 아직 생성되지 않았습니다.
             Supabase SQL Editor에서 `supabase/migrate-ads.sql` 파일을 1회 실행하면 즉시 활성화됩니다.
@@ -88,7 +92,7 @@ export default async function AdManagePage({
       ) : null}
 
       {listResult.error ? (
-        <div className="mt-4 px-5">
+        <div className="px-4 pt-4">
           <Notice tone="danger">광고 목록을 불러오지 못했습니다: {listResult.error}</Notice>
         </div>
       ) : null}

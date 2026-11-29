@@ -13,12 +13,15 @@ export default async function SignupPage() {
   if (session.user) redirect("/me");
 
   return (
-    <div>
-      <PageHeader title="회원가입" description="업체 관계자 또는 개인 프리랜서로 활동 지역을 등록합니다." />
+    <div className="min-h-full bg-[#f8fafc] pb-8">
+      <PageHeader
+        title="회원가입"
+        description="업체 관계자 또는 개인 프리랜서로 사업자·담당자 정보와 활동 지역을 등록합니다."
+      />
       <SignupForm />
-      <p className="px-5 pb-8 text-center text-sm text-mute">
-        이미 계정이 있나요?{" "}
-        <Link href="/login" prefetch className="font-bold text-navy">
+      <p className="px-4 pt-1 text-center text-sm text-[#5c6d7e]">
+        이미 계정이 있으신가요?{" "}
+        <Link href="/login" prefetch className="font-extrabold text-[#092044] underline decoration-[#c89516] decoration-2 underline-offset-4">
           로그인
         </Link>
       </p>

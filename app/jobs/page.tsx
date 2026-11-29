@@ -34,13 +34,15 @@ export default async function JobsPage({
   const error = canViewList ? jobsResult.error : null;
 
   return (
-    <div className="pb-6">
-      <PageHeader title="의뢰" description="같은 활동 지역의 승인 회원이 올린 의뢰를 함께 보고 수락합니다." />
-      <div className="mt-4 grid grid-cols-2 gap-2 px-5">
-        <Tab href="/jobs" active={!mine} label="내 지역" />
-        <Tab href="/jobs?tab=mine" active={mine} label="내 의뢰" />
+    <div className="min-h-full bg-[#f8fafc] pb-6">
+      <PageHeader title="의뢰" description="같은 활동 지역의 승인 회원이 등록한 의뢰를 확인하고 수락합니다." />
+      <div className="px-4 pt-4">
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#dfe6ee] bg-white p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
+          <Tab href="/jobs" active={!mine} label="내 지역 의뢰" />
+          <Tab href="/jobs?tab=mine" active={mine} label="내 의뢰" />
+        </div>
       </div>
-      <div className="mt-4 space-y-3 px-5">
+      <div className="mt-3.5 space-y-3 px-4">
         {!session.user ? <ApprovalGate status={null} /> : null}
         {session.user && !approved && !mine ? <ApprovalGate status={session.profile?.status ?? "pending"} /> : null}
         {error ? <Notice tone="danger">목록을 불러오지 못했습니다.</Notice> : null}
@@ -60,8 +62,8 @@ function Tab({ href, active, label }: { href: string; active: boolean; label: st
     <Link
       href={href}
       prefetch
-      className={`flex h-11 items-center justify-center rounded-xl text-sm font-bold transition-colors ${
-        active ? "bg-navy text-white" : "bg-white text-mute active:bg-paper"
+      className={`flex h-10 items-center justify-center rounded-lg text-sm font-bold transition-colors ${
+        active ? "bg-[#092044] text-white" : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
       }`}
     >
       {label}

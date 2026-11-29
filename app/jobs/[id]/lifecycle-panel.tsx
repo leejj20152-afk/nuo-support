@@ -14,7 +14,7 @@ export function LifecyclePanel({ jobId }: { jobId: string }) {
   const [pending, startTransition] = useTransition();
 
   return (
-    <section className="space-y-3">
+    <section className="space-y-2.5">
       {done ? <Notice tone="ok">{done}</Notice> : null}
       {error ? <Notice tone="danger">{error}</Notice> : null}
       <PrimaryButton
@@ -33,11 +33,11 @@ export function LifecyclePanel({ jobId }: { jobId: string }) {
           });
         }}
       >
-        작업 완료
+        작업 완료 보고
       </PrimaryButton>
       <button
         type="button"
-        className="flex h-12 w-full items-center justify-center rounded-2xl border border-line bg-white text-sm font-bold text-danger"
+        className="flex h-12 w-full items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#b42318] active:bg-[#fef5f4]"
         onClick={() => {
           setOpen((value) => !value);
           setError("");
@@ -47,7 +47,7 @@ export function LifecyclePanel({ jobId }: { jobId: string }) {
       </button>
       {open ? (
         <form
-          className="space-y-3 rounded-3xl border border-line bg-white p-4"
+          className="space-y-3 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
           onSubmit={(event) => {
             event.preventDefault();
             const clean = reason.trim();
@@ -68,7 +68,7 @@ export function LifecyclePanel({ jobId }: { jobId: string }) {
             });
           }}
         >
-          <label className="block text-sm font-semibold">
+          <label className="block text-sm font-bold text-[#092044]">
             취소 사유
             <textarea
               value={reason}
@@ -77,13 +77,13 @@ export function LifecyclePanel({ jobId }: { jobId: string }) {
               rows={3}
               maxLength={500}
               placeholder="취소 사유를 입력해 주세요"
-              className="mt-2 w-full rounded-xl border border-line px-3 py-3 text-base outline-none focus:border-navy focus:ring-2 focus:ring-navy/20"
+              className="mt-2 w-full rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-3 text-base font-normal text-[#122033] outline-none focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12"
             />
           </label>
           <button
             type="submit"
             disabled={pending}
-            className="flex h-12 w-full items-center justify-center rounded-2xl bg-danger text-sm font-bold text-white disabled:opacity-50"
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-[#b42318] text-sm font-bold text-white disabled:opacity-50"
           >
             {pending ? "처리 중..." : "취소하고 다시 모집"}
           </button>

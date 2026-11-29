@@ -195,12 +195,12 @@ export function AdManager({
   }
 
   return (
-    <div className="mt-4 space-y-5 px-5">
+    <div className="space-y-4 px-4 pt-4">
       {/* 현재 슬롯 현황 배너 */}
-      <div className="flex items-center justify-between rounded-2xl border border-line bg-white px-4 py-3">
+      <div className="flex items-center justify-between rounded-2xl border border-[#e3eaf0] bg-white px-4 py-3.5 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
         <div>
-          <p className="text-xs font-bold text-mute">홈 상단 슬라이드 노출 현황</p>
-          <p className="mt-0.5 text-sm font-extrabold text-ink">
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">홈 상단 슬라이드 노출 현황</p>
+          <p className="mt-1 text-sm font-extrabold text-[#122033]">
             활성 {activeHomeCount} / 최대 {MAX_HOME_AD_SLIDES}페이지
           </p>
         </div>
@@ -208,7 +208,7 @@ export function AdManager({
           <button
             type="button"
             onClick={resetToNewForm}
-            className="rounded-xl border border-line px-3 py-2 text-xs font-bold text-navy"
+            className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-2 text-xs font-bold text-[#092044]"
           >
             + 새 광고 작성
           </button>
@@ -217,7 +217,7 @@ export function AdManager({
 
       {/* 광고 등록/수정 폼 */}
       <form
-        className="space-y-4 rounded-3xl border border-line bg-white p-5"
+        className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
         onSubmit={(event) => {
           event.preventDefault();
           setFeedback(null);
@@ -485,9 +485,9 @@ export function AdManager({
           </div>
         </Field>
 
-        {/* CTA / 문의 정보 */}
-        <div className="space-y-3 border-t border-line pt-4">
-          <p className="text-xs font-extrabold tracking-wide text-navy">랜딩페이지 문의 · CTA 설정</p>
+        {/* 문의 · 연결 버튼 정보 */}
+        <div className="space-y-3 border-t border-[#e8eef3] pt-4">
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">랜딩페이지 문의 · 연결 설정</p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="담당자 / 업체명">
               <input
@@ -510,7 +510,7 @@ export function AdManager({
           </div>
 
           <div className="grid grid-cols-1 gap-3">
-            <Field label="외부 연결 URL (선택)" hint="홈페이지·오픈채팅·신청폼 주소 입력 시 버튼 노출">
+            <Field label="외부 연결 주소 (선택)" hint="홈페이지·오픈채팅·신청폼 주소 입력 시 버튼 노출">
               <input
                 value={ctaUrl}
                 onChange={(event) => setCtaUrl(event.target.value)}
@@ -518,7 +518,7 @@ export function AdManager({
                 className={inputClass}
               />
             </Field>
-            <Field label="CTA 버튼 문구">
+            <Field label="연결 버튼 문구">
               <input
                 value={ctaLabel}
                 onChange={(event) => setCtaLabel(event.target.value)}

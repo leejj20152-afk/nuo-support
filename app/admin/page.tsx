@@ -13,10 +13,10 @@ export default async function AdminPage() {
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (!session.profile?.is_admin || !session.user) {
     return (
-      <div className="pb-6">
+      <div className="min-h-full bg-[#f8fafc] pb-8">
         <PageHeader title="관리자" />
-        <div className="mt-4 px-5">
-          <Notice tone="danger">관리자만 들어올 수 있습니다. ADMIN_EMAILS 또는 프로필의 관리자 지정이 필요합니다.</Notice>
+        <div className="px-4 pt-4">
+          <Notice tone="danger">관리자만 접근할 수 있습니다. ADMIN_EMAILS 또는 프로필의 관리자 지정이 필요합니다.</Notice>
         </div>
       </div>
     );
@@ -30,10 +30,13 @@ export default async function AdminPage() {
   ]);
 
   return (
-    <div>
-      <PageHeader title="승인 · 광고 관리" description="가입 승인 처리, 일반회원 광고 권한(1~6개월) 부여, 홈 슬라이드 배너를 관리합니다." />
+    <div className="min-h-full bg-[#f8fafc] pb-8">
+      <PageHeader
+        title="승인 · 광고 관리"
+        description="가입 승인 처리, 일반회원 광고 권한(1~6개월) 부여, 홈 슬라이드 배너를 관리합니다."
+      />
       {error ? (
-        <div className="px-5">
+        <div className="px-4 pt-4">
           <Notice tone="danger">회원 목록을 불러오지 못했습니다.</Notice>
         </div>
       ) : (

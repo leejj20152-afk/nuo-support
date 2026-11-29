@@ -19,12 +19,12 @@ export default async function LoginPage({
   if (session.user) redirect(nextPath);
 
   return (
-    <div>
-      <PageHeader title="로그인" description="승인된 계정으로 의뢰를 등록하거나 수락합니다." />
+    <div className="min-h-full bg-[#f8fafc] pb-8">
+      <PageHeader title="로그인" description="승인된 계정으로 현장 의뢰를 등록하거나 수락합니다." />
       <LoginForm nextPath={nextPath} />
-      <p className="px-5 pb-6 text-center text-sm text-mute">
-        계정이 없나요?{" "}
-        <Link href="/signup" prefetch className="font-bold text-navy">
+      <p className="px-4 pt-1 text-center text-sm text-[#5c6d7e]">
+        아직 계정이 없으신가요?{" "}
+        <Link href="/signup" prefetch className="font-extrabold text-[#092044] underline decoration-[#c89516] decoration-2 underline-offset-4">
           회원가입
         </Link>
       </p>

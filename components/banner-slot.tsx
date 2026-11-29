@@ -7,16 +7,17 @@ export function BannerSlot({ banner }: { banner: Banner | null }) {
   if (!title && !body && !banner.image_url) return null;
 
   const content = (
-    <div className="overflow-hidden rounded-2xl border border-amber/30 bg-[#fff7f0]">
+    <div className="overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_2px_8px_rgba(9,32,68,0.04)]">
       {banner.image_url ? (
-        // 관리자가 넣은 외부 광고 이미지라 next/image 도메인 목록에 넣지 않습니다.
         // eslint-disable-next-line @next/next/no-img-element
         <img src={banner.image_url} alt="" className="h-24 w-full object-cover" />
       ) : null}
       <div className="px-4 py-3">
-        <p className="text-[11px] font-bold tracking-wide text-amber-2">AD</p>
-        {title ? <p className="mt-0.5 text-sm font-bold text-ink">{title}</p> : null}
-        {body ? <p className="mt-1 text-sm leading-5 text-mute">{body}</p> : null}
+        <span className="inline-flex rounded border border-[#c89516]/35 bg-[#fdf8ed] px-2 py-0.5 text-[10px] font-bold text-[#092044]">
+          공지·안내
+        </span>
+        {title ? <p className="mt-1.5 text-sm font-bold text-[#092044]">{title}</p> : null}
+        {body ? <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">{body}</p> : null}
       </div>
     </div>
   );

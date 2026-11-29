@@ -24,7 +24,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#f7f9fb] text-ink shadow-[0_0_36px_rgba(9,32,68,0.07)]">
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#f8fafc] text-[#122033] shadow-[0_0_32px_rgba(9,32,68,0.06)]">
       <div className="flex-1 pb-[calc(4.75rem+env(safe-area-inset-bottom))]">{children}</div>
       <nav className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-[#e3eaf0] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
         <ul className="grid grid-cols-4">
@@ -36,7 +36,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   href={item.href}
                   prefetch
                   aria-current={active ? "page" : undefined}
-                  className="block active:bg-slate-50"
+                  className="block active:bg-[#f8fafc]"
                 >
                   <NavTabContent icon={item.icon} label={item.label} active={active} />
                 </Link>
@@ -63,10 +63,16 @@ function NavTabContent({
 
   return (
     <span
-      className={`flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+      className={`relative flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
         highlighted ? "text-[#092044]" : "text-[#64748b]"
       } ${pending ? "opacity-75" : ""}`}
     >
+      {highlighted ? (
+        <span
+          aria-hidden="true"
+          className="absolute top-0 h-0.5 w-8 rounded-full bg-[#c89516]"
+        />
+      ) : null}
       <NavIcon name={icon} active={highlighted} />
       {label}
     </span>

@@ -46,10 +46,10 @@ export default async function JobPage({
   const noticeCount = Number(query.count ?? 0);
 
   return (
-    <div className="pb-6">
-      <PageHeader title="현장 의뢰" description="수락은 선착순 1명입니다. 연락처는 매칭된 뒤에만 공개됩니다." />
+    <div className="min-h-full bg-[#f8fafc] pb-8">
+      <PageHeader title="현장 의뢰" description="수락은 선착순 1명이며, 담당자 연락처는 매칭 완료 후에만 공개됩니다." />
       {!result.ok ? (
-        <div className="mt-4 px-5">
+        <div className="px-4 pt-4">
           {result.code === "not_approved" ? (
             <ApprovalGate status={session.profile?.status ?? "pending"} />
           ) : (
@@ -68,9 +68,9 @@ export default async function JobPage({
           }
         />
       )}
-      <p className="mt-6 px-5 text-center">
-        <Link href="/jobs" prefetch className="text-sm font-semibold text-navy">
-          의뢰 목록
+      <p className="mt-6 px-4 text-center">
+        <Link href="/jobs" prefetch className="text-sm font-extrabold text-[#092044] underline decoration-[#c89516] decoration-2 underline-offset-4">
+          의뢰 목록으로 이동
         </Link>
       </p>
     </div>
@@ -97,24 +97,26 @@ function JobBody({
       : null;
 
   return (
-    <div className={`mt-2 space-y-4 px-5 ${canAccept ? "pb-24" : ""}`}>
+    <div className={`space-y-4 px-4 pt-4 ${canAccept ? "pb-24" : ""}`}>
       {notice ? <Notice tone="ok">{notice}</Notice> : null}
-      <section className="rounded-3xl border border-line bg-white p-5">
+      <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs font-bold text-amber-2">{job.workType}</p>
-            <h2 className="mt-1 text-2xl font-extrabold">
+            <span className="inline-flex rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-bold text-[#092044]">
+              {job.workType}
+            </span>
+            <h2 className="mt-2 text-2xl font-extrabold text-[#092044]">
               {shortSido(job.sido)} {job.sigungu}
             </h2>
           </div>
           <StatusPill status={displayStatus} />
         </div>
-        <p className="mt-4 text-3xl font-extrabold tracking-tight text-navy">{formatWon(job.fee)}원</p>
-        <dl className="mt-5 space-y-3 text-sm">
-          <Row label="방문" value={formatVisit(job.visitAt)} />
-          <Row label="주소" value={`${job.sido} ${job.sigungu} ${job.addressDetail}`} />
+        <p className="mt-4 text-2xl font-extrabold tracking-tight text-[#092044]">{formatWon(job.fee)}원</p>
+        <dl className="mt-4 space-y-3 border-t border-[#e8eef3] pt-4 text-sm">
+          <Row label="희망 방문" value={formatVisit(job.visitAt)} />
+          <Row label="현장 주소" value={`${job.sido} ${job.sigungu} ${job.addressDetail}`} />
           <Row label="작업 내용" value={job.description} />
-          {job.isRequester ? <Row label="알림 대상" value={`${job.notifiedCount}명`} /> : null}
+          {job.isRequester ? <Row label="알림 발송 대상" value={`${job.notifiedCount}명`} /> : null}
         </dl>
       </section>
 
@@ -160,14 +162,14 @@ function ContactCards({
   return (
     <div className="space-y-3">
       <ContactCard
-        role="의뢰자"
+        role="의뢰자 연락처"
         label={job.requesterLabel}
         name={job.requesterName}
         company={job.requesterCompany}
         phone={job.requesterPhone}
       />
       <ContactCard
-        role="수락자"
+        role="수락자 연락처"
         label={job.accepterLabel}
         name={job.accepterName}
         company={job.accepterCompany}
@@ -192,14 +194,17 @@ function ContactCard({
 }) {
   if (!phone) return null;
   return (
-    <section className="rounded-3xl bg-navy px-5 py-4 text-white">
-      <p className="text-xs font-bold text-white/70">{role}</p>
-      <h3 className="mt-1 text-lg font-extrabold">{label}</h3>
-      <p className="mt-1 text-sm text-white/80">
+    <section className="rounded-2xl border border-[#dfe6ee] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+      <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">{role}</p>
+      <h3 className="mt-2 text-lg font-extrabold text-[#092044]">{label}</h3>
+      <p className="mt-0.5 text-sm text-[#5c6d7e]">
         {company === "프리랜서" ? "프리랜서" : company} · {name}
       </p>
-      <a href={`tel:${phone}`} className="mt-4 flex h-12 items-center justify-center rounded-2xl bg-white text-base font-extrabold text-navy">
-        {formatPhone(phone)}
+      <a
+        href={`tel:${phone}`}
+        className="mt-4 flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
+      >
+        전화 걸기 · {formatPhone(phone)}
       </a>
     </section>
   );
@@ -208,8 +213,8 @@ function ContactCard({
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs font-semibold text-mute">{label}</dt>
-      <dd className="mt-1 whitespace-pre-wrap leading-6 text-ink">{value}</dd>
+      <dt className="text-xs font-bold text-[#5c6d7e]">{label}</dt>
+      <dd className="mt-1 whitespace-pre-wrap leading-6 text-[#122033]">{value}</dd>
     </div>
   );
 }

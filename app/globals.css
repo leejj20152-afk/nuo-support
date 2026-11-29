@@ -3,12 +3,12 @@
 @theme inline {
   --font-sans: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   --color-ink: #122033;
-  --color-navy: #0c3b5e;
-  --color-navy-2: #164e73;
-  --color-amber: #e36a12;
-  --color-amber-2: #9a4b09;
-  --color-paper: #f4f7f8;
-  --color-line: #d7e1e8;
+  --color-navy: #092044;
+  --color-navy-2: #123163;
+  --color-amber: #c89516;
+  --color-amber-2: #7a5608;
+  --color-paper: #f8fafc;
+  --color-line: #dfe6ee;
   --color-mute: #5c6d7e;
   --color-ok: #0f766e;
   --color-danger: #b42318;
@@ -20,7 +20,7 @@ body {
 }
 
 body {
-  background: #d5dee6;
+  background: #edf2f7;
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
