@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BannerSlot } from "@/components/banner-slot";
+import { GuestConsentActions } from "@/components/guest-consent-actions";
 import { HomeHeroBanner } from "@/components/home-hero";
 import { JobCard } from "@/components/job-card";
 import { SetupGuide } from "@/components/setup-guide";
@@ -117,6 +118,7 @@ const guestNotices = [
   "의뢰자가 작업희망자를 선택하면 최종 매칭이 됩니다.",
   "비용 지불은 상호간에 협의 결정 후 직접 거래하시면 되며, 금전, 작업완성도에 따른 분쟁은 앱 관리자가 책임지지 않습니다.",
   "차후 대표님들의 요구에 따라 앱이 업데이트 될 예정이며, 그 과정에서 일부 기능은 소정의 유료로 전환 될 수 있습니다.",
+  "업체간 금융거래사고 방지를 위해 사업자정보 및 개인정보 수집에 동의합니다.",
 ];
 
 function GuestCard() {
@@ -135,14 +137,7 @@ function GuestCard() {
           </li>
         ))}
       </ol>
-      <div className="mt-5 grid grid-cols-2 gap-2">
-        <Link href="/signup" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
-          회원가입
-        </Link>
-        <Link href="/login" prefetch className="flex h-12 items-center justify-center rounded-2xl border border-line bg-white text-sm font-bold text-navy">
-          로그인
-        </Link>
-      </div>
+      <GuestConsentActions />
     </section>
   );
 }

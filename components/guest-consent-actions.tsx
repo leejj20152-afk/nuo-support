@@ -1,0 +1,82 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+
+export function GuestConsentActions() {
+  const router = useRouter();
+  const checkboxRef = useRef<HTMLInputElement>(null);
+  const [agreed, setAgreed] = useState(false);
+  const [showWarning, setShowWarning] = useState(false);
+
+  useEffect(() => {
+    router.prefetch("/signup");
+  }, [router]);
+
+  return (
+    <div className="mt-4 border-t border-line/80 pt-4">
+      <label
+        className={`flex min-h-11 cursor-pointer select-none items-center gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors ${
+          agreed
+            ? "border-navy/30 bg-navy/[0.04]"
+            : showWarning
+              ? "border-danger/50 bg-danger/[0.04]"
+              : "border-line bg-paper/60 hover:bg-paper"
+        }`}
+      >
+        <input
+          ref={checkboxRef}
+          type="checkbox"
+          checked={agreed}
+          onChange={(event) => {
+            const next = event.target.checked;
+            setAgreed(next);
+            if (next) setShowWarning(false);
+          }}
+          className="h-5 w-5 shrink-0 cursor-pointer rounded accent-navy"
+        />
+        <span className="break-keep text-sm font-bold leading-5 text-[#092044]">
+          위 모든 사항에 동의합니다.
+        </span>
+      </label>
+
+      {showWarning && !agreed ? (
+        <p role="alert" className="mt-2 break-keep px-1 text-xs font-semibold leading-5 text-danger">
+          필독 사항 확인 후 &lsquo;위 모든 사항에 동의합니다.&rsquo;에 체크해 주세요.
+        </p>
+      ) : null}
+
+      <div className="mt-3.5 grid grid-cols-2 gap-2">
+        {agreed ? (
+          <Link
+            href="/signup"
+            prefetch
+            className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white transition-colors active:bg-navy-2"
+          >
+            회원가입
+          </Link>
+        ) : (
+          <button
+            type="button"
+            aria-disabled="true"
+            onClick={() => {
+              setShowWarning(true);
+              checkboxRef.current?.focus();
+            }}
+            className="flex h-12 cursor-not-allowed items-center justify-center rounded-2xl bg-navy/35 text-sm font-bold text-white/95 transition-colors"
+          >
+            회원가입
+          </button>
+        )}
+        <Link
+          href="/login"
+          prefetch
+          className="flex h-12 items-center justify-center rounded-2xl border border-line bg-white text-sm font-bold text-navy transition-colors active:bg-paper"
+        >
+          로그인
+        </Link>
+      </div>
+    </div>
+  );
+}
