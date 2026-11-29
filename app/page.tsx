@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { BannerSlot } from "@/components/banner-slot";
 import { JobCard } from "@/components/job-card";
@@ -21,12 +22,34 @@ export default async function HomePage() {
 
   return (
     <div>
-      <section className="bg-navy px-5 pb-8 pt-7 text-white">
-        <p className="text-[11px] font-bold tracking-[0.18em] text-white/65">NUO SUPPORT</p>
-        <h1 className="mt-2 text-[2rem] font-extrabold leading-tight">누오서포트</h1>
-        <p className="mt-2 max-w-[18rem] text-sm leading-6 text-white/80">
-          전국 POS · 키오스크 · 네트워크 현장 출동을 선착순 한 명에게 연결합니다.
-        </p>
+      <section className="@container border-b border-[#e5e8ec] bg-white">
+        <div className="flex items-center gap-1 py-1.5 pr-1 @[22rem]:gap-2 @[22rem]:py-2 @[24rem]:pr-2">
+          <div className="flex min-w-0 flex-1 justify-center px-3 @[22rem]:px-4">
+            <div className="min-w-0">
+              <h1
+                className="w-fit origin-bottom-left skew-x-[12deg] text-[1.5rem] font-extrabold leading-none tracking-tight text-[#092044] @[22rem]:text-[1.8rem] @[26rem]:text-[2rem]"
+                style={{ textShadow: "-6px -1px 0 rgba(9, 32, 68, 0.14)" }}
+              >
+                누오서포트
+              </h1>
+              <p className="mt-1.5 text-[13px] font-medium leading-5 text-[#2c4a68] @[22rem]:text-sm">
+                <span className="block">전국 POS 현장출동</span>
+                <span className="block">네트워크 커뮤니티</span>
+              </p>
+            </div>
+          </div>
+          <div className="w-[56%] max-w-[18.5rem] shrink-0">
+            <Image
+              src="/brand/nuo-logo.png"
+              alt="NUO SUPPORT 캐릭터 로고"
+              width={728}
+              height={438}
+              loading="eager"
+              style={{ width: "100%", height: "auto" }}
+              className="block"
+            />
+          </div>
+        </div>
       </section>
 
       <div className="space-y-4 px-5 py-5">
@@ -103,13 +126,30 @@ export default async function HomePage() {
   );
 }
 
+const guestNotices = [
+  "누오서포트는 기업명이 아닌 POS 대표님들의 운영 보조를 위한 단순 현장출동 의뢰 커뮤니티 입니다.",
+  "대표님의 사업자정보와 활동 지역을 등록 후 가입확인서를 제출하면 관리자가 검토 후 승인을 합니다.",
+  "작업 의뢰를 등록하면 앱 목록에 등록되고 활동 지역의 회원들에게 알림이 전송됩니다. (특정 업체 직접 선정도 가능합니다.)",
+  "의뢰자가 작업희망자를 선택하면 최종 매칭이 됩니다.",
+  "비용 지불은 상호간에 협의 결정 후 직접 거래하시면 되며, 금전, 작업완성도에 따른 분쟁은 앱 관리자가 책임지지 않습니다.",
+  "차후 대표님들의 요구에 따라 앱이 업데이트 될 예정이며, 그 과정에서 일부 기능은 소정의 유료로 전환 될 수 있습니다.",
+];
+
 function GuestCard() {
   return (
-    <section className="rounded-3xl border border-line bg-white p-5">
-      <ol className="space-y-3 text-sm leading-6">
-        <li>1. 활동 지역을 등록하고 승인을 받습니다.</li>
-        <li>2. 현장 의뢰를 올리면 그 지역 회원에게 알림이 갑니다.</li>
-        <li>3. 먼저 수락한 1명과 연락처가 연결됩니다.</li>
+    <section className="rounded-3xl border border-line bg-white p-4 sm:p-5">
+      <h2 className="text-center text-sm font-extrabold leading-snug tracking-tight text-[#092044] sm:text-[15px]">
+        <span aria-hidden="true">■ </span>
+        가입 전 필독 사항 안내
+        <span aria-hidden="true"> ■</span>
+      </h2>
+      <ol className="mt-4 space-y-3 text-sm leading-6 text-ink">
+        {guestNotices.map((notice, index) => (
+          <li key={notice} className="flex gap-1.5 break-keep">
+            <span className="shrink-0 font-bold text-[#092044]">{index + 1}.</span>
+            <span className="min-w-0">{notice}</span>
+          </li>
+        ))}
       </ol>
       <div className="mt-5 grid grid-cols-2 gap-2">
         <Link href="/signup" className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
