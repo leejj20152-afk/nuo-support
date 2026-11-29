@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -10,6 +10,8 @@ const items = [
   { href: "/jobs/new", label: "등록", icon: "plus" },
   { href: "/me", label: "내 정보", icon: "user" },
 ] as const;
+
+type IconName = (typeof items)[number]["icon"];
 
 function isActive(href: string, pathname: string) {
   if (href === "/") return pathname === "/";
@@ -32,13 +34,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <li key={item.href}>
                 <Link
                   href={item.href}
+                  prefetch
                   aria-current={active ? "page" : undefined}
-                  className={`flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold ${
-                    active ? "text-navy" : "text-mute"
-                  }`}
+                  className="block active:bg-paper/60"
                 >
-                  <NavIcon name={item.icon} active={active} />
-                  {item.label}
+                  <NavTabContent icon={item.icon} label={item.label} active={active} />
                 </Link>
               </li>
             );
@@ -49,7 +49,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   );
 }
 
-function NavIcon({ name, active }: { name: (typeof items)[number]["icon"]; active: boolean }) {
+function NavTabContent({ icon, label, active }: { icon: IconName; label: string; active: boolean }) {
+  const { pending } = useLinkStatus();
+  const highlighted = active || pending;
+
+  return (
+    <span
+      className={`flex h-16 flex-col items-center justify-center gap-1 text-[11px] font-semibold transition-colors ${
+        highlighted ? "text-navy" : "text-mute"
+      } ${pending ? "opacity-75" : ""}`}
+    >
+      <NavIcon name={icon} active={highlighted} />
+      {label}
+    </span>
+  );
+}
+
+function NavIcon({ name, active }: { name: IconName; active: boolean }) {
   const stroke = active ? "#0c3b5e" : "#5c6d7e";
   const common = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke, strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   if (name === "home") {

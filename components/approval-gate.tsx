@@ -18,7 +18,7 @@ export function ApprovalGate({ status }: { status: MemberStatus | null }) {
           : "로그인한 승인 회원만 이 기능을 사용할 수 있습니다."}
       </Notice>
       {!status ? (
-        <Link href="/login" className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
+        <Link href="/login" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
           로그인
         </Link>
       ) : null}

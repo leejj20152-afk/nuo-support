@@ -1,56 +1,40 @@
-import Image from "next/image";
 import Link from "next/link";
 import { BannerSlot } from "@/components/banner-slot";
+import { HomeHeroBanner } from "@/components/home-hero";
 import { JobCard } from "@/components/job-card";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, StatusPill } from "@/components/ui";
 import { displayLabel, shortSido } from "@/lib/format";
-import { getBanners, listMyJobs, listRegionJobs } from "@/lib/data";
+import { getActiveBanners, listMyJobs, listRegionJobs } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
 
 export default async function HomePage() {
-  const session = await getSessionContext();
+  const [session, banners] = await Promise.all([
+    getSessionContext({ includeRegions: true }),
+    getActiveBanners(),
+  ]);
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
 
-  const banners = await getBanners();
   const top = banners.find((banner) => banner.slot === "top") ?? null;
   const bottom = banners.find((banner) => banner.slot === "bottom") ?? null;
   const approved = session.profile?.status === "approved";
-  const regionJobs = approved ? (await listRegionJobs()).jobs.slice(0, 3) : [];
-  const myJobs = session.user ? (await listMyJobs(session.user.id)).jobs.slice(0, 2) : [];
+
+  const [regionResult, myResult] = session.user
+    ? await Promise.all([
+        approved ? listRegionJobs(3) : Promise.resolve({ jobs: [], error: null }),
+        listMyJobs(session.user.id, 2),
+      ])
+    : [
+        { jobs: [], error: null },
+        { jobs: [], error: null },
+      ];
+  const regionJobs = regionResult.jobs;
+  const myJobs = myResult.jobs;
 
   return (
     <div>
-      <section className="@container border-b border-[#e5e8ec] bg-white">
-        <div className="flex items-center gap-1 py-1.5 pr-1 @[22rem]:gap-2 @[22rem]:py-2 @[24rem]:pr-2">
-          <div className="flex min-w-0 flex-1 justify-center px-3 @[22rem]:px-4">
-            <div className="min-w-0">
-              <h1
-                className="w-fit origin-bottom-left -skew-x-12 border-b-2 border-[#c89516] pb-1 text-[1.5rem] font-extrabold leading-none tracking-tight text-[#092044] @[22rem]:text-[1.8rem] @[26rem]:text-[2rem]"
-                style={{ textShadow: "-3px 1px 0 rgba(9, 32, 68, 0.10)" }}
-              >
-                누오서포트
-              </h1>
-              <p className="mt-1.5 text-[13px] font-medium leading-5 text-[#2c4a68] @[22rem]:text-sm">
-                <span className="block">전국 POS 현장출동</span>
-                <span className="block">네트워크 커뮤니티</span>
-              </p>
-            </div>
-          </div>
-          <div className="w-[56%] max-w-[18.5rem] shrink-0">
-            <Image
-              src="/brand/nuo-logo.png"
-              alt="NUO SUPPORT 캐릭터 로고"
-              width={728}
-              height={438}
-              loading="eager"
-              style={{ width: "100%", height: "auto" }}
-              className="block"
-            />
-          </div>
-        </div>
-      </section>
+      <HomeHeroBanner />
 
       <div className="space-y-4 px-5 py-5">
         <BannerSlot banner={top} />
@@ -85,7 +69,7 @@ export default async function HomePage() {
         ) : null}
 
         {approved ? (
-          <Link href="/jobs/new" className="flex h-14 items-center justify-center rounded-2xl bg-navy text-[17px] font-bold text-white">
+          <Link href="/jobs/new" prefetch className="flex h-14 items-center justify-center rounded-2xl bg-navy text-[17px] font-bold text-white">
             의뢰 등록하기
           </Link>
         ) : null}
@@ -94,7 +78,7 @@ export default async function HomePage() {
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-extrabold">내 지역 의뢰</h2>
-              <Link href="/jobs" className="text-sm font-semibold text-navy">
+              <Link href="/jobs" prefetch className="text-sm font-semibold text-navy">
                 전체
               </Link>
             </div>
@@ -110,7 +94,7 @@ export default async function HomePage() {
           <section className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-extrabold">내 의뢰</h2>
-              <Link href="/jobs?tab=mine" className="text-sm font-semibold text-navy">
+              <Link href="/jobs?tab=mine" prefetch className="text-sm font-semibold text-navy">
                 전체
               </Link>
             </div>
@@ -152,10 +136,10 @@ function GuestCard() {
         ))}
       </ol>
       <div className="mt-5 grid grid-cols-2 gap-2">
-        <Link href="/signup" className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
+        <Link href="/signup" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
           회원가입
         </Link>
-        <Link href="/login" className="flex h-12 items-center justify-center rounded-2xl border border-line bg-white text-sm font-bold text-navy">
+        <Link href="/login" prefetch className="flex h-12 items-center justify-center rounded-2xl border border-line bg-white text-sm font-bold text-navy">
           로그인
         </Link>
       </div>

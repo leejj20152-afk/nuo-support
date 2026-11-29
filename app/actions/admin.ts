@@ -1,12 +1,12 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { getSessionContext } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import { optionalHttpUrl } from "@/lib/validators";
 
 export async function reviewMember(profileId: string, status: "approved" | "rejected") {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.profile?.is_admin) {
     return { ok: false as const, message: "관리자만 처리할 수 있습니다." };
   }
@@ -40,7 +40,7 @@ export async function saveBanner(input: {
   linkUrl: string;
   active: boolean;
 }) {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.profile?.is_admin) {
     return { ok: false as const, message: "관리자만 배너를 수정할 수 있습니다." };
   }
@@ -71,6 +71,7 @@ export async function saveBanner(input: {
     .eq("slot", input.slot);
 
   if (error) return { ok: false as const, message: "배너를 저장하지 못했습니다." };
+  revalidateTag("banners", { expire: 0 });
   revalidatePath("/");
   revalidatePath("/admin");
   return { ok: true as const };

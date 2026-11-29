@@ -3,14 +3,13 @@ import { redirect } from "next/navigation";
 import { SignupForm } from "@/app/signup/signup-form";
 import { SetupGuide } from "@/components/setup-guide";
 import { PageHeader } from "@/components/ui";
-import { getSessionContext } from "@/lib/session";
+import { getSessionUser } from "@/lib/session";
 
 export const metadata = { title: "회원가입" };
 
 export default async function SignupPage() {
-  const session = await getSessionContext();
+  const session = await getSessionUser();
   if (!session.configured) return <SetupGuide />;
-  if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (session.user) redirect("/me");
 
   return (
@@ -19,7 +18,7 @@ export default async function SignupPage() {
       <SignupForm />
       <p className="px-5 pb-8 text-center text-sm text-mute">
         이미 계정이 있나요?{" "}
-        <Link href="/login" className="font-bold text-navy">
+        <Link href="/login" prefetch className="font-bold text-navy">
           로그인
         </Link>
       </p>

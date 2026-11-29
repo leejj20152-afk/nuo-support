@@ -19,7 +19,7 @@ export async function createJob(input: {
   description: string;
   feeDigits: string;
 }) {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.user || !session.profile) {
     return { ok: false as const, message: "로그인한 뒤 의뢰를 등록해 주세요." };
   }
@@ -69,7 +69,7 @@ export async function createJob(input: {
 }
 
 export async function acceptJob(jobId: string) {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.user || !session.profile) {
     return { ok: false as const, code: "unauthenticated", message: "로그인한 뒤 수락할 수 있습니다." };
   }
@@ -114,7 +114,7 @@ export async function acceptJob(jobId: string) {
 }
 
 export async function completeJob(jobId: string) {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.user) {
     return { ok: false as const, message: "로그인한 뒤 완료할 수 있습니다." };
   }
@@ -137,7 +137,7 @@ export async function completeJob(jobId: string) {
 }
 
 export async function cancelJob(jobId: string, reason: string) {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.user) {
     return { ok: false as const, message: "로그인한 뒤 취소할 수 있습니다." };
   }

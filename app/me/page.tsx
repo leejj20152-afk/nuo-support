@@ -8,7 +8,7 @@ import { getSessionContext } from "@/lib/session";
 export const metadata = { title: "내 정보" };
 
 export default async function MePage() {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: true });
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
 
@@ -17,10 +17,10 @@ export default async function MePage() {
       <div className="pb-6">
         <PageHeader title="내 정보" description="로그인하면 승인 상태와 활동 지역을 볼 수 있습니다." />
         <div className="mt-4 grid grid-cols-2 gap-2 px-5">
-          <Link href="/login" className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
+          <Link href="/login" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
             로그인
           </Link>
-          <Link href="/signup" className="flex h-12 items-center justify-center rounded-2xl border border-line text-sm font-bold text-navy">
+          <Link href="/signup" prefetch className="flex h-12 items-center justify-center rounded-2xl border border-line text-sm font-bold text-navy">
             회원가입
           </Link>
         </div>
@@ -71,7 +71,7 @@ export default async function MePage() {
             </div>
           </section>
           {profile.is_admin ? (
-            <Link href="/admin" className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
+            <Link href="/admin" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
               관리자 승인
             </Link>
           ) : null}

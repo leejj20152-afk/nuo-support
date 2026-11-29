@@ -14,8 +14,15 @@ export function RegionPicker({
   const [sido, setSido] = useState<Sido>(SIDO_ORDER[0]);
   const [query, setQuery] = useState("");
   const selected = useMemo(() => new Set(value.map(regionKey)), [value]);
-  const names = REGIONS[sido].filter((name) => name.includes(query.trim()));
-  const allSelected = REGIONS[sido].every((name) => selected.has(regionKey({ sido, sigungu: name })));
+  const trimmedQuery = query.trim();
+  const names = useMemo(
+    () => (trimmedQuery ? REGIONS[sido].filter((name) => name.includes(trimmedQuery)) : REGIONS[sido]),
+    [sido, trimmedQuery],
+  );
+  const allSelected = useMemo(
+    () => REGIONS[sido].every((name) => selected.has(regionKey({ sido, sigungu: name }))),
+    [sido, selected],
+  );
 
   function toggle(sigungu: string) {
     const key = regionKey({ sido, sigungu });

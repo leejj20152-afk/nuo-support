@@ -45,6 +45,11 @@ export type Job = {
   created_at: string;
 };
 
+export type JobSummary = Pick<
+  Job,
+  "id" | "sido" | "sigungu" | "work_type" | "visit_at" | "description" | "fee" | "status" | "completed_at"
+>;
+
 export type Banner = {
   id: string;
   slot: BannerSlot;

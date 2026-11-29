@@ -31,15 +31,17 @@ export default async function JobPage({
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const session = await getSessionContext();
+  const [session, result, query] = await Promise.all([
+    getSessionContext({ includeRegions: false }),
+    getJobDetail(id),
+    searchParams,
+  ]);
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (!session.user) redirect(`/login?next=/jobs/${id}`);
 
-  const result = await getJobDetail(id);
   if (!result.ok && result.code === "not_found") notFound();
 
-  const query = await searchParams;
   const noticeMode = query.notice as NotifyMode | undefined;
   const noticeCount = Number(query.count ?? 0);
 
@@ -67,7 +69,7 @@ export default async function JobPage({
         />
       )}
       <p className="mt-6 px-5 text-center">
-        <Link href="/jobs" className="text-sm font-semibold text-navy">
+        <Link href="/jobs" prefetch className="text-sm font-semibold text-navy">
           의뢰 목록
         </Link>
       </p>

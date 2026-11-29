@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { formatVisit, formatWon, jobStatusLabel, shortSido } from "@/lib/format";
-import type { Job } from "@/lib/types";
+import type { JobSummary } from "@/lib/types";
 
-export function JobCard({ job }: { job: Job }) {
+export function JobCard({ job }: { job: JobSummary }) {
   return (
-    <Link href={`/jobs/${job.id}`} className="block rounded-2xl border border-line bg-white p-4 shadow-sm">
+    <Link
+      href={`/jobs/${job.id}`}
+      className="block rounded-2xl border border-line bg-white p-4 shadow-sm transition-transform active:scale-[0.99] active:bg-paper/60"
+    >
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-xs font-bold text-amber-2">{job.work_type}</p>

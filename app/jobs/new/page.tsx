@@ -7,7 +7,7 @@ import { getSessionContext } from "@/lib/session";
 export const metadata = { title: "의뢰 등록" };
 
 export default async function NewJobPage() {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
 

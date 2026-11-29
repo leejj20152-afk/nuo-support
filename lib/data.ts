@@ -1,7 +1,17 @@
 import "server-only";
 
-import { createClient } from "@/lib/supabase/server";
-import type { Banner, Job, JobDetail, JobStatus, ProfileWithRegions } from "@/lib/types";
+import { unstable_cache } from "next/cache";
+import { createClient, createPublicClient } from "@/lib/supabase/server";
+import type { Banner, JobDetail, JobStatus, JobSummary, ProfileWithRegions } from "@/lib/types";
+
+const JOB_SUMMARY_COLUMNS =
+  "id, sido, sigungu, work_type, visit_at, description, fee, status, completed_at";
+
+const BANNER_COLUMNS =
+  "id, slot, title, body, image_url, link_url, active, updated_at";
+
+const MEMBER_COLUMNS =
+  "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
 type RawJob = {
   id: string;
@@ -65,29 +75,53 @@ export function mapJobDetail(raw: RawJob): JobDetail {
   };
 }
 
+const fetchCachedActiveBanners = unstable_cache(
+  async () => {
+    const supabase = createPublicClient();
+    if (!supabase) return [] as Banner[];
+    const { data, error } = await supabase
+      .from("banners")
+      .select(BANNER_COLUMNS)
+      .eq("active", true)
+      .order("slot");
+    if (error) return [] as Banner[];
+    return (data ?? []) as Banner[];
+  },
+  ["active-banners"],
+  { tags: ["banners"], revalidate: 300 },
+);
+
+export async function getActiveBanners() {
+  return fetchCachedActiveBanners();
+}
+
 export async function getBanners() {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("banners").select("*").order("slot");
+  const { data, error } = await supabase.from("banners").select(BANNER_COLUMNS).order("slot");
   if (error) return [] as Banner[];
   return (data ?? []) as Banner[];
 }
 
-export async function listRegionJobs() {
+export async function listRegionJobs(limit = 50) {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("list_my_region_jobs");
-  if (error) return { jobs: [] as Job[], error: error.message };
-  return { jobs: (data ?? []) as Job[], error: null };
+  const { data, error } = await supabase
+    .rpc("list_my_region_jobs")
+    .select(JOB_SUMMARY_COLUMNS)
+    .limit(limit);
+  if (error) return { jobs: [] as JobSummary[], error: error.message };
+  return { jobs: (data ?? []) as JobSummary[], error: null };
 }
 
-export async function listMyJobs(userId: string) {
+export async function listMyJobs(userId: string, limit = 50) {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("jobs")
-    .select("*")
+    .select(JOB_SUMMARY_COLUMNS)
     .or(`requester_id.eq.${userId},matched_profile_id.eq.${userId}`)
-    .order("created_at", { ascending: false });
-  if (error) return { jobs: [] as Job[], error: error.message };
-  return { jobs: (data ?? []) as Job[], error: null };
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return { jobs: [] as JobSummary[], error: error.message };
+  return { jobs: (data ?? []) as JobSummary[], error: null };
 }
 
 export async function getJobDetail(id: string) {
@@ -105,7 +139,7 @@ export async function listMembers() {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("profiles")
-    .select("*, profile_regions(sido, sigungu)")
+    .select(MEMBER_COLUMNS)
     .order("created_at", { ascending: false });
   if (error) return { members: [] as ProfileWithRegions[], error: error.message };
   return { members: (data ?? []) as ProfileWithRegions[], error: null };

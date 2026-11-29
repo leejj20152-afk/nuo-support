@@ -28,8 +28,21 @@ export function shortSido(sido: string) {
     .replace(/도$/, "");
 }
 
+const wonFormatter = new Intl.NumberFormat("ko-KR");
+
+const visitFormatter = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
 export function formatWon(value: number) {
-  return new Intl.NumberFormat("ko-KR").format(value);
+  return wonFormatter.format(value);
 }
 
 export function formatPhone(phone: string) {
@@ -46,16 +59,7 @@ export function normalizePhone(input: string) {
 }
 
 export function formatVisit(iso: string) {
-  return new Intl.DateTimeFormat("ko-KR", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    weekday: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(iso));
+  return visitFormatter.format(new Date(iso));
 }
 
 export function seoulLocalToIso(value: string) {

@@ -7,7 +7,7 @@ import { getSessionContext } from "@/lib/session";
 export const metadata = { title: "관리자" };
 
 export default async function AdminPage() {
-  const session = await getSessionContext();
+  const session = await getSessionContext({ includeRegions: false });
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (!session.profile?.is_admin) {

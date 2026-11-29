@@ -1,19 +1,27 @@
 import "server-only";
 
-import type { User } from "@supabase/supabase-js";
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, hasRequestAuthCookie } from "@/lib/supabase/server";
 import type { Profile, RegionRow } from "@/lib/types";
+
+export type SessionUser = {
+  id: string;
+  email?: string;
+};
 
 export type SessionContext = {
   configured: boolean;
-  user: User | null;
+  user: SessionUser | null;
   profile: Profile | null;
   regions: RegionRow[];
   schemaMissing: boolean;
   error: string | null;
 };
+
+const PROFILE_COLUMNS =
+  "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
 
 const signedOut: SessionContext = {
   configured: true,
@@ -35,52 +43,144 @@ function isMissingSchema(message: string, code?: string) {
   return code === "PGRST205" || code === "42P01" || message.includes("does not exist") || message.includes("schema cache");
 }
 
-export async function getSessionContext(): Promise<SessionContext> {
+function decodeJwtSub(accessToken: string | undefined): string | null {
+  if (!accessToken) return null;
+  const parts = accessToken.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as { sub?: unknown };
+    return typeof payload.sub === "string" && payload.sub.length > 0 ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+export const getLocalSessionUserId = cache(async (): Promise<string | null> => {
+  const hasCookie = await hasRequestAuthCookie();
+  if (!isSupabaseConfigured() || !hasCookie) return null;
+  const supabase = await createClient();
+  const { data } = await supabase.auth.getSession();
+  return decodeJwtSub(data.session?.access_token);
+});
+
+export const getSessionUser = cache(
+  async (): Promise<{ configured: boolean; user: SessionUser | null }> => {
+    const hasCookie = await hasRequestAuthCookie();
+    if (!isSupabaseConfigured()) {
+      return { configured: false, user: null };
+    }
+    if (!hasCookie) {
+      return { configured: true, user: null };
+    }
+
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.getClaims();
+    const claims = data?.claims;
+    if (error || !claims?.sub) {
+      return { configured: true, user: null };
+    }
+    return {
+      configured: true,
+      user: {
+        id: claims.sub,
+        email: typeof claims.email === "string" ? claims.email : undefined,
+      },
+    };
+  },
+);
+
+const loadSessionBase = cache(async (): Promise<SessionContext> => {
+  return fetchSessionContext(false);
+});
+
+const loadSessionWithRegions = cache(async (): Promise<SessionContext> => {
+  return fetchSessionContext(true);
+});
+
+export async function getSessionContext(options?: { includeRegions?: boolean }): Promise<SessionContext> {
+  if (options?.includeRegions === false) {
+    return loadSessionBase();
+  }
+  return loadSessionWithRegions();
+}
+
+async function fetchSessionContext(includeRegions: boolean): Promise<SessionContext> {
+  const hasCookie = await hasRequestAuthCookie();
   if (!isSupabaseConfigured()) {
     return { ...signedOut, configured: false };
   }
-
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user) return signedOut;
-
-  const loaded = await loadProfile(data.user.id);
-  if (loaded.schemaMissing) {
-    return { ...signedOut, user: data.user, schemaMissing: true };
+  if (!hasCookie) {
+    return signedOut;
   }
 
-  const profile = await maybePromoteAdmin(data.user.email, loaded.profile);
-  const regions = profile ? await loadRegions(profile.id) : [];
+  const supabase = await createClient();
+  const { data: localSession } = await supabase.auth.getSession();
+  const localUserId = decodeJwtSub(localSession.session?.access_token);
+  if (!localUserId) return signedOut;
+
+  const [claimsResult, loaded] = await Promise.all([
+    supabase.auth.getClaims(),
+    loadProfile(localUserId, includeRegions),
+  ]);
+
+  const claims = claimsResult.data?.claims;
+  if (claimsResult.error || !claims?.sub || claims.sub !== localUserId) {
+    return signedOut;
+  }
+
+  const user: SessionUser = {
+    id: claims.sub,
+    email: typeof claims.email === "string" ? claims.email : undefined,
+  };
+
+  if (loaded.schemaMissing) {
+    return { ...signedOut, user, schemaMissing: true };
+  }
+
+  const profile = await maybePromoteAdmin(user.email, loaded.profile);
   return {
     configured: true,
-    user: data.user,
+    user,
     profile,
-    regions,
+    regions: profile ? loaded.regions : [],
     schemaMissing: false,
     error: loaded.error,
   };
 }
 
-async function loadProfile(id: string) {
+async function loadProfile(id: string, includeRegions: boolean) {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", id).maybeSingle();
+  const selectColumns = includeRegions
+    ? `${PROFILE_COLUMNS}, profile_regions(sido, sigungu)`
+    : PROFILE_COLUMNS;
+
+  const { data, error } = await supabase
+    .from("profiles")
+    .select(selectColumns)
+    .eq("id", id)
+    .maybeSingle();
+
   if (error) {
     return {
       profile: null as Profile | null,
+      regions: [] as RegionRow[],
       schemaMissing: isMissingSchema(error.message, error.code),
       error: error.message,
     };
   }
-  return { profile: (data as Profile | null) ?? null, schemaMissing: false, error: null };
-}
 
-async function loadRegions(profileId: string) {
-  const supabase = await createClient();
-  const { data } = await supabase
-    .from("profile_regions")
-    .select("sido, sigungu")
-    .eq("profile_id", profileId);
-  return (data ?? []) as RegionRow[];
+  if (!data) {
+    return { profile: null as Profile | null, regions: [] as RegionRow[], schemaMissing: false, error: null };
+  }
+
+  const raw = data as unknown as Profile & { profile_regions?: RegionRow[] };
+  const { profile_regions: regionRows, ...profileFields } = raw;
+  return {
+    profile: profileFields as Profile,
+    regions: Array.isArray(regionRows) ? regionRows : [],
+    schemaMissing: false,
+    error: null,
+  };
 }
 
 async function maybePromoteAdmin(email: string | undefined, profile: Profile | null) {
@@ -105,3 +205,4 @@ async function maybePromoteAdmin(email: string | undefined, profile: Profile | n
 
   return { ...profile, is_admin: true, status: "approved" as const };
 }
+
