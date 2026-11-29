@@ -34,9 +34,14 @@ export async function signUp(input: {
   email: string;
   password: string;
   regions: Region[];
+  agreedToTerms?: boolean;
 }) {
   if (!isSupabaseConfigured()) {
     return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+
+  if (!input.agreedToTerms) {
+    return { ok: false as const, message: "가입 전 필독 사항 확인 후 동의 체크박스에 체크해 주세요." };
   }
 
   const parsed = parseSignup(input);

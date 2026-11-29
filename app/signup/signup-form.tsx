@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signUp } from "@/app/actions/auth";
 import { RegionPicker } from "@/components/region-picker";
@@ -8,13 +8,34 @@ import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
 import type { Region } from "@/lib/regions";
 import type { MemberType } from "@/lib/types";
 
+const SIGNUP_REQUIRED_NOTICES = [
+  "누오서포트는 기업명이 아닌 POS 대표님들의 운영 보조를 위한 단순 현장출동 의뢰 커뮤니티 입니다.",
+  "대표님의 사업자정보와 활동 지역을 등록 후 가입확인서를 제출하면 관리자가 검토 후 승인을 합니다.",
+  "작업 의뢰를 등록하면 앱 목록에 등록되고 활동 지역의 회원들에게 알림이 전송됩니다. (특정 업체 직접 선정도 가능합니다.)",
+  "의뢰자가 작업희망자를 선택하면 최종 매칭이 됩니다.",
+  "비용 지불은 상호간에 협의 결정 후 직접 거래하시면 되며, 금전, 작업완성도에 따른 분쟁은 앱 관리자가 책임지지 않습니다.",
+  "차후 대표님들의 요구에 따라 앱이 업데이트 될 예정이며, 그 과정에서 일부 기능은 소정의 유료로 전환 될 수 있습니다.",
+  "업체간 금융거래사고 방지를 위해 사업자정보 및 개인정보 수집에 동의합니다.",
+] as const;
+
 export function SignupForm() {
   const router = useRouter();
+  const consentBoxRef = useRef<HTMLLabelElement>(null);
+  const checkboxRef = useRef<HTMLInputElement>(null);
+
+  const [agreed, setAgreed] = useState(false);
+  const [showConsentWarning, setShowConsentWarning] = useState(false);
   const [memberType, setMemberType] = useState<MemberType>("company");
   const [regions, setRegions] = useState<Region[]>([]);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  function focusConsentCheckbox() {
+    setShowConsentWarning(true);
+    consentBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    checkboxRef.current?.focus({ preventScroll: true });
+  }
 
   if (confirming) {
     return (
@@ -29,6 +50,10 @@ export function SignupForm() {
       className="space-y-4 px-4 py-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!agreed) {
+          focusConsentCheckbox();
+          return;
+        }
         const form = new FormData(event.currentTarget);
         setError("");
         startTransition(async () => {
@@ -41,6 +66,7 @@ export function SignupForm() {
             email: String(form.get("email") ?? ""),
             password: String(form.get("password") ?? ""),
             regions,
+            agreedToTerms: agreed,
           });
           if (!result.ok) {
             setError(result.message);
@@ -57,7 +83,95 @@ export function SignupForm() {
     >
       {error ? <Notice tone="danger">{error}</Notice> : null}
 
-      {/* 1. 회원 구분 및 기본 사업장 정보 카드 */}
+      {/* 0. 가입 전 필독 사항 안내 (1~7번 조항 + 필수 동의 체크박스) */}
+      <section
+        aria-labelledby="signup-required-notices-heading"
+        className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
+      >
+        <div className="border-b border-[#e8eef3] pb-3 text-center">
+          <h2
+            id="signup-required-notices-heading"
+            className="inline-block border-b-2 border-[#c89516] pb-1 text-sm font-extrabold leading-snug tracking-tight text-[#092044] sm:text-[15px]"
+          >
+            <span aria-hidden="true">■ </span>
+            가입 전 필독 사항 안내
+            <span aria-hidden="true"> ■</span>
+          </h2>
+        </div>
+
+        <ol className="mt-4 space-y-2.5 text-[13.5px] leading-6 text-[#122033] sm:text-sm">
+          {SIGNUP_REQUIRED_NOTICES.map((notice, index) => (
+            <li key={notice} className="flex gap-1.5 break-keep">
+              <span className="shrink-0 font-extrabold text-[#092044]">{index + 1}.</span>
+              <span className="min-w-0">{notice}</span>
+            </li>
+          ))}
+        </ol>
+
+        <div className="mt-4 border-t border-[#e8eef3] pt-4">
+          <label
+            ref={consentBoxRef}
+            className={`flex min-h-12 cursor-pointer select-none items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors ${
+              agreed
+                ? "border-[#092044]/40 bg-[#f8fafc]"
+                : showConsentWarning
+                  ? "border-[#b42318]/60 bg-[#fef5f4]"
+                  : "border-[#dfe6ee] bg-[#f8fafc] hover:border-[#cbd5e1]"
+            }`}
+          >
+            <span className="flex items-center gap-2.5">
+              <input
+                ref={checkboxRef}
+                type="checkbox"
+                checked={agreed}
+                onChange={(event) => {
+                  const next = event.target.checked;
+                  setAgreed(next);
+                  if (next) setShowConsentWarning(false);
+                }}
+                className="h-5 w-5 shrink-0 cursor-pointer rounded accent-[#092044]"
+              />
+              <span className="break-keep text-sm font-extrabold leading-5 text-[#092044]">
+                위 모든 사항에 동의합니다.
+              </span>
+            </span>
+            <span className="shrink-0 rounded-md border border-[#c89516]/40 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
+              필수
+            </span>
+          </label>
+
+          {showConsentWarning && !agreed ? (
+            <p
+              role="alert"
+              className="mt-2 break-keep px-1 text-xs font-semibold leading-5 text-[#b42318]"
+            >
+              필독 사항 확인 후 &lsquo;위 모든 사항에 동의합니다.&rsquo;에 체크해 주세요.
+            </p>
+          ) : !agreed ? (
+            <p className="mt-2 break-keep px-1 text-xs leading-5 text-[#5c6d7e]">
+              위 필독 사항 동의에 체크하면 아래 가입 정보 입력 및 신청이 활성화됩니다.
+            </p>
+          ) : null}
+        </div>
+      </section>
+
+      <div
+        onClickCapture={(event) => {
+          if (!agreed) {
+            event.preventDefault();
+            event.stopPropagation();
+            focusConsentCheckbox();
+          }
+        }}
+        className="space-y-4"
+      >
+        <fieldset
+          disabled={!agreed}
+          className={`min-w-0 space-y-4 border-0 p-0 transition-opacity ${
+            agreed ? "opacity-100" : "pointer-events-none select-none opacity-55"
+          }`}
+        >
+          {/* 1. 회원 구분 및 기본 사업장 정보 카드 */}
       <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
         <div className="flex items-center justify-between gap-2">
           <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
@@ -172,11 +286,35 @@ export function SignupForm() {
         <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3 text-xs leading-5 text-[#5c6d7e]">
           가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>입니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
         </div>
+          </section>
+        </fieldset>
 
-        <PrimaryButton type="submit" pending={pending}>
-          가입 신청
-        </PrimaryButton>
-      </section>
+        <div className="rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+          {showConsentWarning && !agreed ? (
+            <p
+              role="alert"
+              className="mb-3 rounded-xl border border-[#f1c4c0] bg-[#fef5f4] px-3.5 py-2.5 text-xs font-semibold leading-5 text-[#b42318]"
+            >
+              상단 &lsquo;■ 가입 전 필독 사항 안내 ■&rsquo;의 &lsquo;위 모든 사항에 동의합니다.&rsquo;에 먼저 체크해 주세요.
+            </p>
+          ) : null}
+
+          {agreed ? (
+            <PrimaryButton type="submit" pending={pending}>
+              가입 신청
+            </PrimaryButton>
+          ) : (
+            <button
+              type="button"
+              aria-disabled="true"
+              onClick={focusConsentCheckbox}
+              className="flex h-13 w-full cursor-not-allowed items-center justify-center rounded-xl bg-[#092044]/35 text-base font-extrabold text-white transition"
+            >
+              가입 신청
+            </button>
+          )}
+        </div>
+      </div>
     </form>
   );
 }
