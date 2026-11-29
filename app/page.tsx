@@ -27,8 +27,8 @@ export default async function HomePage() {
           <div className="flex min-w-0 flex-1 justify-center px-3 @[22rem]:px-4">
             <div className="min-w-0">
               <h1
-                className="w-fit origin-bottom-left skew-x-[12deg] text-[1.5rem] font-extrabold leading-none tracking-tight text-[#092044] @[22rem]:text-[1.8rem] @[26rem]:text-[2rem]"
-                style={{ textShadow: "-6px -1px 0 rgba(9, 32, 68, 0.14)" }}
+                className="w-fit origin-bottom-left -skew-x-12 border-b-2 border-[#c89516] pb-1 text-[1.5rem] font-extrabold leading-none tracking-tight text-[#092044] @[22rem]:text-[1.8rem] @[26rem]:text-[2rem]"
+                style={{ textShadow: "-3px 1px 0 rgba(9, 32, 68, 0.10)" }}
               >
                 누오서포트
               </h1>
