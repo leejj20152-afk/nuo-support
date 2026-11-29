@@ -18,12 +18,13 @@ const SIGNUP_REQUIRED_NOTICES = [
   "업체간 금융거래사고 방지를 위해 사업자정보 및 개인정보 수집에 동의합니다.",
 ] as const;
 
-export function SignupForm() {
+export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean }) {
   const router = useRouter();
   const consentBoxRef = useRef<HTMLLabelElement>(null);
   const checkboxRef = useRef<HTMLInputElement>(null);
 
-  const [agreed, setAgreed] = useState(false);
+  const [agreed, setAgreed] = useState(initialAgreed);
+  const [noticesExpanded, setNoticesExpanded] = useState(!initialAgreed);
   const [showConsentWarning, setShowConsentWarning] = useState(false);
   const [memberType, setMemberType] = useState<MemberType>("company");
   const [regions, setRegions] = useState<Region[]>([]);
@@ -32,6 +33,7 @@ export function SignupForm() {
   const [pending, startTransition] = useTransition();
 
   function focusConsentCheckbox() {
+    setNoticesExpanded(true);
     setShowConsentWarning(true);
     consentBoxRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     checkboxRef.current?.focus({ preventScroll: true });
@@ -83,37 +85,44 @@ export function SignupForm() {
     >
       {error ? <Notice tone="danger">{error}</Notice> : null}
 
-      {/* 0. 가입 전 필독 사항 안내 (1~7번 조항 + 필수 동의 체크박스) */}
+      {/* 0. 가입 전 필독 사항 안내 (첫 화면에서 동의 후 진입 시 접힘 상태 + 언제든 펼쳐 확인 가능) */}
       <section
         aria-labelledby="signup-required-notices-heading"
         className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
       >
-        <div className="border-b border-[#e8eef3] pb-3 text-center">
+        <div className="flex items-center justify-between gap-2">
           <h2
             id="signup-required-notices-heading"
-            className="inline-block border-b-2 border-[#c89516] pb-1 text-sm font-extrabold leading-snug tracking-tight text-[#092044] sm:text-[15px]"
+            className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]"
           >
-            <span aria-hidden="true">■ </span>
-            가입 전 필독 사항 안내
-            <span aria-hidden="true"> ■</span>
+            가입 전 필독 사항 안내 (1~7항)
           </h2>
+          <button
+            type="button"
+            onClick={() => setNoticesExpanded((prev) => !prev)}
+            className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2 hover:text-[#092044]"
+          >
+            {noticesExpanded ? "접기" : "전문 보기"}
+          </button>
         </div>
 
-        <ol className="mt-4 space-y-2.5 text-[13.5px] leading-6 text-[#122033] sm:text-sm">
-          {SIGNUP_REQUIRED_NOTICES.map((notice, index) => (
-            <li key={notice} className="flex gap-1.5 break-keep">
-              <span className="shrink-0 font-extrabold text-[#092044]">{index + 1}.</span>
-              <span className="min-w-0">{notice}</span>
-            </li>
-          ))}
-        </ol>
+        {noticesExpanded ? (
+          <ol className="mt-3.5 space-y-2.5 border-t border-[#e8eef3] pt-3.5 text-[13.5px] leading-6 text-[#122033] sm:text-sm">
+            {SIGNUP_REQUIRED_NOTICES.map((notice, index) => (
+              <li key={notice} className="flex gap-1.5 break-keep">
+                <span className="shrink-0 font-extrabold text-[#092044]">{index + 1}.</span>
+                <span className="min-w-0">{notice}</span>
+              </li>
+            ))}
+          </ol>
+        ) : null}
 
-        <div className="mt-4 border-t border-[#e8eef3] pt-4">
+        <div className="mt-3.5">
           <label
             ref={consentBoxRef}
-            className={`flex min-h-12 cursor-pointer select-none items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors ${
+            className={`flex min-h-11 cursor-pointer select-none items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition-colors ${
               agreed
-                ? "border-[#092044]/40 bg-[#f8fafc]"
+                ? "border-[#092044]/35 bg-[#f8fafc]"
                 : showConsentWarning
                   ? "border-[#b42318]/60 bg-[#fef5f4]"
                   : "border-[#dfe6ee] bg-[#f8fafc] hover:border-[#cbd5e1]"
@@ -136,7 +145,7 @@ export function SignupForm() {
               </span>
             </span>
             <span className="shrink-0 rounded-md border border-[#c89516]/40 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
-              필수
+              {agreed ? "동의 완료" : "필수"}
             </span>
           </label>
 
@@ -149,7 +158,7 @@ export function SignupForm() {
             </p>
           ) : !agreed ? (
             <p className="mt-2 break-keep px-1 text-xs leading-5 text-[#5c6d7e]">
-              위 필독 사항 동의에 체크하면 아래 가입 정보 입력 및 신청이 활성화됩니다.
+              필독 사항 동의에 체크하면 아래 가입 정보 입력 및 신청이 활성화됩니다.
             </p>
           ) : null}
         </div>
@@ -172,120 +181,120 @@ export function SignupForm() {
           }`}
         >
           {/* 1. 회원 구분 및 기본 사업장 정보 카드 */}
-      <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-            회원 구분 및 기본 정보
-          </h2>
-          <span className="text-[11px] font-semibold text-[#5c6d7e]">필수 입력</span>
-        </div>
+          <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                회원 구분 및 기본 정보
+              </h2>
+              <span className="text-[11px] font-semibold text-[#5c6d7e]">필수 입력</span>
+            </div>
 
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
-          {(
-            [
-              ["company", "업체 관계자"],
-              ["freelancer", "개인 프리랜서"],
-            ] as const
-          ).map(([value, label]) => {
-            const selected = memberType === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                onClick={() => setMemberType(value)}
-                className={`h-11 rounded-lg text-sm font-bold transition-colors ${
-                  selected
-                    ? "bg-[#092044] text-white shadow-xs"
-                    : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
+              {(
+                [
+                  ["company", "업체 관계자"],
+                  ["freelancer", "개인 프리랜서"],
+                ] as const
+              ).map(([value, label]) => {
+                const selected = memberType === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setMemberType(value)}
+                    className={`h-11 rounded-lg text-sm font-bold transition-colors ${
+                      selected
+                        ? "bg-[#092044] text-white shadow-xs"
+                        : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
 
-        <Field label="업체명" hint={memberType === "freelancer" ? "프리랜서는 업체명이 자동으로 입력됩니다." : undefined}>
-          <input
-            name="companyName"
-            defaultValue={memberType === "freelancer" ? "프리랜서" : undefined}
-            key={memberType}
-            readOnly={memberType === "freelancer"}
-            required={memberType === "company"}
-            placeholder="예: 한빛포스"
-            className={`${inputClass} ${memberType === "freelancer" ? "bg-[#f8fafc] text-[#5c6d7e]" : ""}`}
-          />
-        </Field>
+            <Field label="업체명" hint={memberType === "freelancer" ? "프리랜서는 업체명이 자동으로 입력됩니다." : undefined}>
+              <input
+                name="companyName"
+                defaultValue={memberType === "freelancer" ? "프리랜서" : undefined}
+                key={memberType}
+                readOnly={memberType === "freelancer"}
+                required={memberType === "company"}
+                placeholder="예: 한빛포스"
+                className={`${inputClass} ${memberType === "freelancer" ? "bg-[#f8fafc] text-[#5c6d7e]" : ""}`}
+              />
+            </Field>
 
-        <Field label="담당자 이름">
-          <input
-            name="contactName"
-            autoComplete="name"
-            required
-            placeholder="홍길동"
-            className={inputClass}
-          />
-        </Field>
+            <Field label="담당자 이름">
+              <input
+                name="contactName"
+                autoComplete="name"
+                required
+                placeholder="홍길동"
+                className={inputClass}
+              />
+            </Field>
 
-        <Field label="휴대전화번호" hint="의뢰 발생 시 알림톡을 수신할 번호입니다.">
-          <input
-            name="phone"
-            type="tel"
-            inputMode="numeric"
-            autoComplete="tel"
-            required
-            placeholder="01012345678"
-            className={inputClass}
-          />
-        </Field>
+            <Field label="휴대전화번호" hint="의뢰 발생 시 알림톡을 수신할 번호입니다.">
+              <input
+                name="phone"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel"
+                required
+                placeholder="01012345678"
+                className={inputClass}
+              />
+            </Field>
 
-        <Field label="기본 소재지">
-          <input
-            name="baseLocation"
-            required
-            placeholder="예: 경기 성남시 분당구"
-            className={inputClass}
-          />
-        </Field>
-      </section>
+            <Field label="기본 소재지">
+              <input
+                name="baseLocation"
+                required
+                placeholder="예: 경기 성남시 분당구"
+                className={inputClass}
+              />
+            </Field>
+          </section>
 
-      {/* 2. 활동 가능 지역 선택 카드 */}
-      <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
-        <RegionPicker value={regions} onChange={setRegions} />
-      </section>
+          {/* 2. 활동 가능 지역 선택 카드 */}
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <RegionPicker value={regions} onChange={setRegions} />
+          </section>
 
-      {/* 3. 로그인 계정 정보 및 가입 신청 카드 */}
-      <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
-        <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-          로그인 계정 정보
-        </h2>
+          {/* 3. 로그인 계정 정보 카드 */}
+          <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+              로그인 계정 정보
+            </h2>
 
-        <Field label="이메일" hint="로그인 아이디로 사용됩니다.">
-          <input
-            name="email"
-            type="email"
-            autoComplete="email"
-            required
-            placeholder="name@company.co.kr"
-            className={inputClass}
-          />
-        </Field>
+            <Field label="이메일" hint="로그인 아이디로 사용됩니다.">
+              <input
+                name="email"
+                type="email"
+                autoComplete="email"
+                required
+                placeholder="name@company.co.kr"
+                className={inputClass}
+              />
+            </Field>
 
-        <Field label="비밀번호" hint="8자 이상 입력해 주세요.">
-          <input
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            placeholder="8자 이상"
-            className={inputClass}
-          />
-        </Field>
+            <Field label="비밀번호" hint="8자 이상 입력해 주세요.">
+              <input
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                required
+                minLength={8}
+                placeholder="8자 이상"
+                className={inputClass}
+              />
+            </Field>
 
-        <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3 text-xs leading-5 text-[#5c6d7e]">
-          가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>입니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
-        </div>
+            <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3 text-xs leading-5 text-[#5c6d7e]">
+              가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>입니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
+            </div>
           </section>
         </fieldset>
 
@@ -295,7 +304,7 @@ export function SignupForm() {
               role="alert"
               className="mb-3 rounded-xl border border-[#f1c4c0] bg-[#fef5f4] px-3.5 py-2.5 text-xs font-semibold leading-5 text-[#b42318]"
             >
-              상단 &lsquo;■ 가입 전 필독 사항 안내 ■&rsquo;의 &lsquo;위 모든 사항에 동의합니다.&rsquo;에 먼저 체크해 주세요.
+              상단 &lsquo;가입 전 필독 사항 안내&rsquo;의 &lsquo;위 모든 사항에 동의합니다.&rsquo;에 먼저 체크해 주세요.
             </p>
           ) : null}
 
