@@ -86,6 +86,33 @@ export function appBaseUrl() {
   return `https://${raw}`.replace(/\/$/, "");
 }
 
+const dateDotFormatter = new Intl.DateTimeFormat("ko-KR", {
+  timeZone: "Asia/Seoul",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+export function formatDateDot(iso: string) {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "-";
+  const parts = dateDotFormatter.formatToParts(parsed);
+  const year = parts.find((part) => part.type === "year")?.value ?? "";
+  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const day = parts.find((part) => part.type === "day")?.value ?? "";
+  return `${year}.${month}.${day}`;
+}
+
+export function addCalendarMonths(base: Date, months: number) {
+  const next = new Date(base.getTime());
+  const targetDay = next.getUTCDate();
+  next.setUTCDate(1);
+  next.setUTCMonth(next.getUTCMonth() + months);
+  const maxDayInMonth = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
+  next.setUTCDate(Math.min(targetDay, maxDayInMonth));
+  return next;
+}
+
 export function safeNextPath(next: string | null | undefined) {
   if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) return "/";
   return next;

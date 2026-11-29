@@ -1,6 +1,7 @@
 import { AdminPanel } from "@/app/admin/admin-panel";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader } from "@/components/ui";
+import { listAllAdPermissionsForAdmin, listManageableAdSlides } from "@/lib/ads";
 import { getBanners, listMembers } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
 
@@ -10,7 +11,7 @@ export default async function AdminPage() {
   const session = await getSessionContext({ includeRegions: false });
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
-  if (!session.profile?.is_admin) {
+  if (!session.profile?.is_admin || !session.user) {
     return (
       <div className="pb-6">
         <PageHeader title="관리자" />
@@ -21,17 +22,29 @@ export default async function AdminPage() {
     );
   }
 
-  const [{ members, error }, banners] = await Promise.all([listMembers(), getBanners()]);
+  const [{ members, error }, banners, adPerms, adSlides] = await Promise.all([
+    listMembers(),
+    getBanners(),
+    listAllAdPermissionsForAdmin(),
+    listManageableAdSlides({ userId: session.user.id, isAdmin: true }),
+  ]);
 
   return (
     <div>
-      <PageHeader title="승인 관리" description="가입 신청을 확인하고 한 번에 승인하거나 거절합니다." />
+      <PageHeader title="승인 · 광고 관리" description="가입 승인 처리, 일반회원 광고 권한(1~6개월) 부여, 홈 슬라이드 배너를 관리합니다." />
       {error ? (
         <div className="px-5">
           <Notice tone="danger">회원 목록을 불러오지 못했습니다.</Notice>
         </div>
       ) : (
-        <AdminPanel members={members} banners={banners} />
+        <AdminPanel
+          members={members}
+          banners={banners}
+          adPermissions={adPerms.permissions}
+          activeSlideCount={adSlides.activeHomeCount}
+          adsSchemaMissing={adPerms.schemaMissing || adSlides.schemaMissing}
+          nowMs={adSlides.fetchedAtMs}
+        />
       )}
     </div>
   );

@@ -34,7 +34,7 @@ nuo-support/
 ## 준비
 
 1. `cp .env.example .env.local` 후 Supabase URL, anon key, service role key를 넣습니다.
-2. Supabase SQL Editor에서 `supabase/schema.sql` 전체를 실행합니다.
+2. 신규 프로젝트는 Supabase SQL Editor에서 `supabase/schema.sql` 전체를 실행합니다. (기존 운영 프로젝트에 홈 슬라이드 광고·일반회원 기간제 광고 권한·`ad-media` 스토리지 버킷만 추가할 때는 `supabase/migrate-ads.sql`만 1회 실행합니다.)
 3. 테스트가 빠르려면 Authentication → Email 의 Confirm email을 잠시 끕니다.
 4. 관리자는 `ADMIN_EMAILS=관리자이메일` 로 지정합니다. 그 계정으로 로그인하면 승인 상태가 되고 `/admin`에 들어갑니다. 서비스 롤 키가 없으면 SQL로 직접 지정합니다.
 

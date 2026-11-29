@@ -98,3 +98,40 @@ export type MatchingMember = {
   contact_name: string;
   phone: string;
 };
+
+export type AdDurationMonths = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type AdPermission = {
+  profile_id: string;
+  enabled: boolean;
+  duration_months: AdDurationMonths;
+  starts_at: string;
+  expires_at: string;
+  granted_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AdSlide = {
+  id: string;
+  owner_id: string | null;
+  created_by: string | null;
+  slot_order: number;
+  badge: string;
+  title: string;
+  subtitle: string;
+  banner_image_url: string | null;
+  body: string;
+  detail_image_urls: string[];
+  cta_label: string;
+  cta_url: string | null;
+  contact_name: string;
+  contact_phone: string;
+  active: boolean;
+  duration_months: AdDurationMonths;
+  starts_at: string;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+  is_placeholder?: boolean;
+};

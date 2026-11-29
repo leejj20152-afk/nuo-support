@@ -2,7 +2,8 @@ import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
-import { displayLabel, formatPhone, shortSido } from "@/lib/format";
+import { getMyAdPermission } from "@/lib/ads";
+import { displayLabel, formatDateDot, formatPhone, shortSido } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "내 정보" };
@@ -29,6 +30,7 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
+  const adPerm = profile && !profile.is_admin ? await getMyAdPermission(session.user.id) : null;
 
   return (
     <div className="pb-6">
@@ -70,10 +72,37 @@ export default async function MePage() {
               ))}
             </div>
           </section>
+
+          {adPerm?.active && adPerm.permission ? (
+            <section className="rounded-3xl border border-line bg-white p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-ink">광고 배너 등록 권한</h3>
+                <span className="rounded-full bg-ok/10 px-2.5 py-0.5 text-xs font-bold text-ok">
+                  활성 ({adPerm.permission.duration_months}개월)
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-5 text-mute">
+                만료일 {formatDateDot(adPerm.permission.expires_at)}까지 홈 상단 슬라이드 배너 및 세부 랜딩페이지를 등록·편집할 수 있습니다.
+              </p>
+              <Link
+                href="/ads/manage"
+                prefetch
+                className="mt-3.5 flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white"
+              >
+                내 슬라이드 광고 관리
+              </Link>
+            </section>
+          ) : null}
+
           {profile.is_admin ? (
-            <Link href="/admin" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
-              관리자 승인
-            </Link>
+            <div className="grid grid-cols-2 gap-2">
+              <Link href="/admin" prefetch className="flex h-12 items-center justify-center rounded-2xl bg-navy text-sm font-bold text-white">
+                관리자 승인·권한
+              </Link>
+              <Link href="/ads/manage" prefetch className="flex h-12 items-center justify-center rounded-2xl border border-navy bg-white text-sm font-bold text-navy">
+                슬라이드 광고 관리
+              </Link>
+            </div>
           ) : null}
         </div>
       )}
