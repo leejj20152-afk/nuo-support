@@ -139,7 +139,11 @@ export function JobCard({
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <p className="truncate text-[11px] font-normal text-[#5c6d7e]">
+              {job.description}
+            </p>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="inline-flex shrink-0 items-center rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#092044]">
                 {job.work_type}
               </span>
