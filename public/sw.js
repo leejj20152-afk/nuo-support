@@ -1,3 +1,6 @@
+const NOTIFICATION_ICON = "/icons/notification-icon-192.png";
+const NOTIFICATION_BADGE = "/icons/notification-badge-96.png";
+
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -19,16 +22,32 @@ self.addEventListener("push", (event) => {
   }
 
   const title = data.title || "누오서포트";
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body: data.body || "",
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      tag: data.tag || undefined,
-      renotify: Boolean(data.tag),
-      data: { url: data.url || "/" },
-    }),
-  );
+  const silent = data.silent === true;
+  const showing = self.registration.showNotification(title, {
+    body: data.body || "",
+    icon: data.icon || NOTIFICATION_ICON,
+    badge: data.badge || NOTIFICATION_BADGE,
+    tag: data.tag || undefined,
+    // 같은 tag로 교체될 때도 기기 알림음·진동이 다시 울리도록 합니다.
+    renotify: Boolean(data.tag) && !silent,
+    silent,
+    vibrate: silent ? undefined : [200, 100, 200],
+    timestamp: Date.now(),
+    data: { url: data.url || "/" },
+  });
+
+  // 앱이 화면에 떠 있으면 OS 알림음이 생략되는 기기가 있어 페이지에서 직접 알림음을 재생합니다.
+  const chime = silent
+    ? Promise.resolve()
+    : self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+        for (const client of clients) {
+          if (client.visibilityState === "visible") {
+            client.postMessage({ type: "nuo-push", title, body: data.body || "", url: data.url || "/" });
+          }
+        }
+      });
+
+  event.waitUntil(Promise.all([showing, chime.catch(() => undefined)]));
 });
 
 self.addEventListener("notificationclick", (event) => {

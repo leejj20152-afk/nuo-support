@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { deleteRequesterJob } from "@/app/actions/jobs";
+import { FeeAdjustPanel } from "@/app/jobs/[id]/fee-adjust-panel";
 import { ApplicantSelectionList } from "@/components/applicant-selection-list";
 import { ConfirmModal, Modal } from "@/components/ui";
 import type { JobApplicant } from "@/lib/types";
@@ -13,11 +14,19 @@ export function RequesterManagePanel({
   status,
   completedAt,
   applicants,
+  fee,
+  sido,
+  sigungu,
+  notifiedCount,
 }: {
   jobId: string;
   status: "open" | "matched" | "completed" | "cancelled";
   completedAt: string | null;
   applicants: JobApplicant[];
+  fee: number;
+  sido: string;
+  sigungu: string;
+  notifiedCount: number;
 }) {
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -72,6 +81,16 @@ export function RequesterManagePanel({
             </div>
           )}
         </section>
+      ) : null}
+
+      {isOpen ? (
+        <FeeAdjustPanel
+          jobId={jobId}
+          fee={fee}
+          sido={sido}
+          sigungu={sigungu}
+          previousSendCount={notifiedCount}
+        />
       ) : null}
 
       {/* 2) 의뢰자 전용 취소(완전 삭제) 영역 */}

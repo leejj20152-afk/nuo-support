@@ -201,6 +201,10 @@ function JobBody({
           status={job.status}
           completedAt={job.completedAt}
           applicants={applicants}
+          fee={job.fee}
+          sido={job.sido}
+          sigungu={job.sigungu}
+          notifiedCount={job.notifiedCount}
         />
       ) : null}
       {displayStatus === "matched" && !job.showContacts ? (

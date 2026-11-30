@@ -9,7 +9,13 @@ export type PushPayload = {
   body: string;
   url: string;
   tag?: string;
+  icon?: string;
+  badge?: string;
+  silent?: boolean;
 };
+
+export const PUSH_NOTIFICATION_ICON = "/icons/notification-icon-192.png";
+export const PUSH_NOTIFICATION_BADGE = "/icons/notification-badge-96.png";
 
 export type PushSendResult = {
   mode: "sent" | "no_subscription" | "not_configured" | "failed";
@@ -57,7 +63,12 @@ export async function sendPushToProfile(profileId: string, payload: PushPayload)
   }
   if (!subs || subs.length === 0) return { mode: "no_subscription", sentCount: 0 };
 
-  const body = JSON.stringify(payload);
+  const body = JSON.stringify({
+    icon: PUSH_NOTIFICATION_ICON,
+    badge: PUSH_NOTIFICATION_BADGE,
+    silent: false,
+    ...payload,
+  });
   const expiredIds: string[] = [];
   const deliveredIds: string[] = [];
 

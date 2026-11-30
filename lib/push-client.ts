@@ -1,5 +1,8 @@
 export type PushSupport = "supported" | "unsupported" | "ios_needs_install";
 
+const PUSH_NOTIFICATION_ICON = "/icons/notification-icon-192.png";
+const PUSH_NOTIFICATION_BADGE = "/icons/notification-badge-96.png";
+
 export function detectPushSupport(): PushSupport {
   if (typeof window === "undefined") return "unsupported";
   const hasApis = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -40,8 +43,8 @@ export async function enablePush(): Promise<{ ok: boolean; message: string }> {
   const { publicKey } = (await keyRes.json()) as { publicKey?: string };
   if (!publicKey) return { ok: false, message: "푸시 알림 서버 설정이 준비되지 않았습니다." };
 
-  const registration = await navigator.serviceWorker.register("/sw.js");
-  await navigator.serviceWorker.ready;
+  await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
+  const registration = await navigator.serviceWorker.ready;
   const subscription =
     (await registration.pushManager.getSubscription()) ??
     (await registration.pushManager.subscribe({
@@ -52,6 +55,16 @@ export async function enablePush(): Promise<{ ok: boolean; message: string }> {
   if (!(await saveSubscription(subscription))) {
     return { ok: false, message: "푸시 알림 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
   }
+  await registration
+    .showNotification("누오서포트 알림이 켜졌습니다", {
+      body: "작업희망 접수·작업 완료 소식을 이 기기로 알려 드립니다.",
+      icon: PUSH_NOTIFICATION_ICON,
+      badge: PUSH_NOTIFICATION_BADGE,
+      tag: "nuo-push-enabled",
+      silent: false,
+      data: { url: "/me" },
+    })
+    .catch(() => undefined);
   return { ok: true, message: "이 기기에서 푸시 알림을 받습니다." };
 }
 

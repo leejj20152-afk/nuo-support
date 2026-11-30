@@ -188,7 +188,38 @@ async function notifyRequesterStatus(jobId: string, detail: string, contactProfi
 }
 
 export async function notifyJobCompleted(jobId: string, accepterId: string) {
-  return notifyRequesterStatus(jobId, "작업이 완료되었습니다.", accepterId);
+  const [status] = await Promise.allSettled([
+    notifyRequesterStatus(jobId, "작업이 완료되었습니다.", accepterId),
+    pushJobCompletedToRequester(jobId, accepterId),
+  ]);
+  if (status.status === "rejected") {
+    console.error(`[notifications:notifyJobCompleted] 상태 알림 실패 job=${jobId}`, status.reason);
+  }
+}
+
+/** 작업자가 '작업 완료 보고'를 누르면 의뢰자 기기로 웹 푸시를 보냅니다. 실패해도 예외를 던지지 않습니다. */
+async function pushJobCompletedToRequester(jobId: string, accepterId: string) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) return;
+    const [{ data: job }, { data: accepter }] = await Promise.all([
+      admin.from("jobs").select("requester_id, sido, sigungu, work_type").eq("id", jobId).maybeSingle(),
+      admin.from("profiles").select("member_type, company_name, contact_name").eq("id", accepterId).maybeSingle(),
+    ]);
+    if (!job?.requester_id) return;
+
+    const company = accepter?.member_type === "freelancer" ? "개인 프리랜서" : accepter?.company_name;
+    const worker = [company, accepter?.contact_name ? `(${accepter.contact_name})` : ""].filter(Boolean).join("") || "작업자";
+    const push = await sendPushToProfile(job.requester_id, {
+      title: "작업이 완료되었습니다",
+      body: `${worker}님이 ${shortSido(job.sido)} ${job.sigungu} ${job.work_type} 작업을 완료했습니다.\n완료 내용을 확인하고 익일 정오부터 별점을 남겨 주세요.`,
+      url: `/jobs/${jobId}`,
+      tag: `job-completed-${jobId}`,
+    });
+    console.info(`[push:notifyJobCompleted] job=${jobId} requester=${job.requester_id} mode=${push.mode} sent=${push.sentCount}`);
+  } catch (error) {
+    console.error(`[push:notifyJobCompleted] 푸시 발송 실패 job=${jobId}:`, error);
+  }
 }
 
 export async function notifyJobCancelled(jobId: string, cancellerId: string, reason: string) {

@@ -496,7 +496,11 @@ export async function completeJob(jobId: string) {
     return { ok: false as const, message: "수락한 본인만 진행 중인 작업을 완료할 수 있습니다." };
   }
 
-  await notifyJobCompleted(jobId, session.user.id);
+  try {
+    await notifyJobCompleted(jobId, session.user.id);
+  } catch (notifyError) {
+    console.error(`[jobs:completeJob] 완료 알림 실패 job=${jobId}:`, notifyError);
+  }
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath(`/jobs/${jobId}`);
@@ -617,6 +621,216 @@ async function resendOpenedNotice(
   }
 
   return { mode: notifyResult.mode, sentCount: notifyResult.sentCount };
+}
+
+const FEE_RPC_REJECTIONS: Record<string, string> = {
+  unauthenticated: "로그인한 뒤 금액을 조정할 수 있습니다.",
+  bad_fee: "외주용역비는 1원 이상 1억 원 이하로 입력해 주세요.",
+  not_found: "삭제되었거나 존재하지 않는 의뢰입니다.",
+  forbidden: "본인이 등록한 의뢰만 금액을 조정할 수 있습니다.",
+  not_open: "요청중 상태의 의뢰만 금액을 조정할 수 있습니다.",
+};
+
+/**
+ * 의뢰자가 '요청중' 의뢰의 외주용역비를 조정합니다. 목록·상세 화면은 revalidate로 즉시 갱신됩니다.
+ */
+export async function updateJobFee(jobId: string, feeDigits: string) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, message: FEE_RPC_REJECTIONS.unauthenticated };
+  }
+  const digits = feeDigits.trim();
+  if (!/^\d+$/.test(digits)) {
+    return { ok: false as const, message: "외주용역비를 숫자로 입력해 주세요." };
+  }
+  const fee = Number(digits);
+  if (!Number.isSafeInteger(fee) || fee <= 0 || fee > 100_000_000) {
+    return { ok: false as const, message: FEE_RPC_REJECTIONS.bad_fee };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("update_job_fee", { p_job_id: jobId, p_fee: fee });
+
+  let previousFee: number | null = null;
+  if (!error && data) {
+    const body = data as { ok?: boolean; code?: string; previous_fee?: number };
+    if (!body.ok) {
+      return {
+        ok: false as const,
+        message: FEE_RPC_REJECTIONS[body.code ?? ""] ?? "금액 조정 중 오류가 발생했습니다.",
+      };
+    }
+    previousFee = typeof body.previous_fee === "number" ? body.previous_fee : null;
+  } else {
+    console.warn(`[jobs:updateJobFee] update_job_fee RPC failed (${error?.message}), using admin fallback`);
+    const admin = createAdminClient();
+    if (!admin) return { ok: false as const, message: "금액 조정 설정이 준비되지 않았습니다." };
+    const { data: job } = await admin
+      .from("jobs")
+      .select("id, requester_id, status, completed_at, fee")
+      .eq("id", jobId)
+      .maybeSingle();
+    if (!job) return { ok: false as const, message: FEE_RPC_REJECTIONS.not_found };
+    if (job.requester_id !== session.user.id && !session.profile.is_admin) {
+      return { ok: false as const, message: FEE_RPC_REJECTIONS.forbidden };
+    }
+    if (job.status !== "open" || job.completed_at) {
+      return { ok: false as const, message: FEE_RPC_REJECTIONS.not_open };
+    }
+    const { data: updated, error: updErr } = await admin
+      .from("jobs")
+      .update({ fee })
+      .eq("id", jobId)
+      .eq("status", "open")
+      .is("completed_at", null)
+      .select("id");
+    if (updErr || !updated || updated.length === 0) {
+      return { ok: false as const, message: "금액 조정 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+    }
+    previousFee = typeof job.fee === "number" ? job.fee : null;
+  }
+
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+  return {
+    ok: true as const,
+    fee,
+    previousFee,
+    message: `의뢰 금액을 ${fee.toLocaleString()}원으로 조정했습니다.`,
+  };
+}
+
+/**
+ * 금액 조정 등으로 바뀐 의뢰 내용을 알림톡으로 다시 보냅니다.
+ * 최초 발송과 같은 기준(건당 ALIMTALK_POINT_COST)으로 의뢰자 포인트를 추가 차감하며,
+ * 잔액이 부족하면 발송하지 않습니다. 실패·dry-run 건은 즉시 환불합니다.
+ */
+export async function resendJobAlimtalk(jobId: string, countDigits: string) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, code: "unauthenticated" as const, message: "로그인한 뒤 다시 시도해 주세요." };
+  }
+  if (session.profile.status !== "approved") {
+    return { ok: false as const, code: "not_approved" as const, message: "승인된 회원만 알림톡을 발송할 수 있습니다." };
+  }
+
+  const digits = countDigits.trim();
+  const requestedCount = /^\d+$/.test(digits) ? Number(digits) : NaN;
+  if (!Number.isSafeInteger(requestedCount) || requestedCount < 1) {
+    return { ok: false as const, code: "invalid_count" as const, message: "발송 인원 수를 1명 이상의 숫자로 입력해 주세요." };
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return { ok: false as const, code: "service_unavailable" as const, message: "알림톡 발송 서버 설정이 준비되지 않았습니다." };
+  }
+
+  const { data: jobRow } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
+  const job = jobRow as Job | null;
+  if (!job) {
+    return { ok: false as const, code: "not_found" as const, message: "삭제되었거나 존재하지 않는 의뢰입니다." };
+  }
+  if (job.requester_id !== session.user.id) {
+    return { ok: false as const, code: "forbidden" as const, message: "본인이 등록한 의뢰만 알림톡을 재발송할 수 있습니다." };
+  }
+  if (job.status !== "open" || job.completed_at) {
+    return { ok: false as const, code: "not_open" as const, message: "요청중 상태의 의뢰만 알림톡을 재발송할 수 있습니다." };
+  }
+
+  const matched = await findMatchingMembers(job.sido, job.sigungu, job.requester_id);
+  if (matched.skipped) {
+    return { ok: false as const, code: "service_unavailable" as const, message: "알림톡 대상 조회를 사용할 수 없습니다." };
+  }
+  if (matched.members.length === 0) {
+    return {
+      ok: false as const,
+      code: "no_recipients" as const,
+      message: "이 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다.",
+    };
+  }
+  if (requestedCount > matched.members.length) {
+    return {
+      ok: false as const,
+      code: "exceeds_recipients" as const,
+      availableCount: matched.members.length,
+      message: `이 지역의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
+    };
+  }
+
+  const targets = selectHighRatedThenRandom(
+    matched.members,
+    requestedCount,
+    (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
+  );
+  const requiredPoints = targets.length * ALIMTALK_POINT_COST;
+
+  const spend = await spendPoints(admin, session.user.id, requiredPoints, jobId, "alimtalk_fee_resend");
+  if (!spend.ok) {
+    if (spend.code === "insufficient_points") {
+      return {
+        ok: false as const,
+        code: "insufficient_points" as const,
+        currentPoints: spend.balance ?? session.profile.points,
+        requiredPoints,
+        message: "포인트를 충전 후 사용해주세요.",
+      };
+    }
+    return {
+      ok: false as const,
+      code: "spend_failed" as const,
+      message: "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+    };
+  }
+
+  const notifyResult = await notifyJobOpened(job, targets, false);
+  const unbilledCount = Math.max(0, targets.length - notifyResult.sentCount);
+  if (unbilledCount > 0) {
+    await refundPoints(
+      admin,
+      session.user.id,
+      unbilledCount * ALIMTALK_POINT_COST,
+      jobId,
+      notifyResult.dryRunCount > 0 ? "alimtalk_dry_run_refund" : "alimtalk_failed_refund",
+    );
+  }
+
+  const chargedPoints = notifyResult.sentCount * ALIMTALK_POINT_COST;
+  const { error: updateErr } = await admin
+    .from("jobs")
+    .update({
+      send_alimtalk: true,
+      notified_count: (job.notified_count ?? 0) + notifyResult.sentCount,
+      target_notify_count: Math.max(job.target_notify_count ?? 0, targets.length),
+      points_charged: (job.points_charged ?? 0) + chargedPoints,
+    })
+    .eq("id", jobId);
+  if (updateErr) {
+    console.error(`[jobs:resendJobAlimtalk] 발송 기록 갱신 실패 (${updateErr.message}) job=${jobId}`);
+  }
+
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+
+  if (notifyResult.sentCount === 0 && notifyResult.mode !== "dry_run") {
+    return {
+      ok: false as const,
+      code: "send_failed" as const,
+      message: "알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+    };
+  }
+  return {
+    ok: true as const,
+    sentCount: notifyResult.sentCount,
+    chargedPoints,
+    message:
+      notifyResult.mode === "dry_run"
+        ? "알림톡 발송 설정이 없어 서버 콘솔에 dry-run으로 남겼으며 포인트는 차감되지 않았습니다."
+        : `조정된 금액으로 ${notifyResult.sentCount}명에게 알림톡을 다시 보냈습니다. (${chargedPoints.toLocaleString()}P 차감)`,
+  };
 }
 
 /**
