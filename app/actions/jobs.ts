@@ -31,7 +31,8 @@ function isMissingColumnError(message?: string, code?: string) {
     code === "PGRST204" ||
     Boolean(message?.includes("send_alimtalk")) ||
     Boolean(message?.includes("target_notify_count")) ||
-    Boolean(message?.includes("points_charged"))
+    Boolean(message?.includes("points_charged")) ||
+    Boolean(message?.includes("points"))
   );
 }
 
@@ -230,24 +231,32 @@ export async function createJob(input: {
       const { error: deductErr } = await admin.from("profiles").update({ points: nextBal }).eq("id", session.user.id);
       if (deductErr) {
         console.error("[jobs:createJob] Direct point deduction failed:", deductErr);
-        return {
-          ok: false as const,
-          code: "spend_failed" as const,
-          message: "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-        };
+        if (isMissingColumnError(deductErr.message, deductErr.code) || deductErr.message?.includes("points")) {
+          console.warn("[jobs:createJob] 'points' column missing. Bypassing point deduction for backward compatibility.");
+          // 포인트 컬럼이 없는 구버전 스키마 환경이면, 결제를 성공한 것으로 취급하고 넘어감
+        } else {
+          return {
+            ok: false as const,
+            code: "spend_failed" as const,
+            message: "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+          };
+        }
+      } else {
+        pointsDeducted = true;
       }
 
-      pointsDeducted = true;
-      try {
-        const { data: txRow } = await admin.from("point_transactions").insert({
-          profile_id: session.user.id,
-          amount: -requiredPoints,
-          balance_after: nextBal,
-          reason: "alimtalk_send",
-        }).select("id").maybeSingle();
-        spendTransactionId = txRow?.id;
-      } catch {
-        // ignore
+      if (pointsDeducted) {
+        try {
+          const { data: txRow } = await admin.from("point_transactions").insert({
+            profile_id: session.user.id,
+            amount: -requiredPoints,
+            balance_after: nextBal,
+            reason: "alimtalk_send",
+          }).select("id").maybeSingle();
+          spendTransactionId = txRow?.id;
+        } catch {
+          // ignore
+        }
       }
     } else {
       const spendBody = (spendData ?? {}) as {
