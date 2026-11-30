@@ -42,6 +42,7 @@ create table if not exists public.profiles (
   member_type public.member_type not null,
   activity_purpose public.activity_purpose not null default 'both',
   points integer not null default 1500,
+  id_photo_path text,
   company_name text not null,
   contact_name text not null,
   phone text not null unique,
@@ -54,7 +55,8 @@ create table if not exists public.profiles (
   constraint profiles_name_len check (char_length(contact_name) between 1 and 40),
   constraint profiles_phone_format check (phone ~ '^01[016789][0-9]{7,8}$'),
   constraint profiles_base_len check (char_length(base_location) between 2 and 120),
-  constraint profiles_points_non_negative check (points >= 0)
+  constraint profiles_points_non_negative check (points >= 0),
+  constraint profiles_id_photo_path_len check (id_photo_path is null or char_length(id_photo_path) <= 300)
 );
 
 create table if not exists public.profile_regions (
@@ -586,6 +588,7 @@ declare
   v_acc_phone text;
   v_acc_name text;
   v_acc_company text;
+  v_acc_photo text;
   v_show boolean := false;
   v_in_region boolean := false;
 begin
@@ -632,8 +635,9 @@ begin
     public.profile_label(p.member_type, p.company_name, p.contact_name),
     p.phone,
     p.contact_name,
-    p.company_name
-  into v_acc_label, v_acc_phone, v_acc_name, v_acc_company
+    p.company_name,
+    p.id_photo_path
+  into v_acc_label, v_acc_phone, v_acc_name, v_acc_company, v_acc_photo
   from public.profiles p
   where p.id = v_job.matched_profile_id;
 
@@ -686,7 +690,8 @@ begin
       'requester_name', case when v_show then v_req.contact_name else null end,
       'accepter_name', case when v_show then v_acc_name else null end,
       'requester_company', case when v_show then v_req.company_name else null end,
-      'accepter_company', case when v_show then v_acc_company else null end
+      'accepter_company', case when v_show then v_acc_company else null end,
+      'accepter_has_id_photo', case when v_show and v_acc_photo is not null and v_acc_photo <> '' then true else false end
     )
   );
 end;
@@ -1281,5 +1286,66 @@ create policy ad_media_auth_delete on storage.objects
     and (
       public.is_admin_user()
       or (storage.foldername(name))[2] = auth.uid()::text
+    )
+  );
+
+-- ---------------------------------------------------------------------------
+-- 10. 업체 관계자 증명사진 비공개 스토리지 버킷 (id-photos)
+-- ---------------------------------------------------------------------------
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'id-photos',
+  'id-photos',
+  false,
+  524288,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists id_photos_owner_or_admin_read on storage.objects;
+create policy id_photos_owner_or_admin_read on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'id-photos'
+    and (
+      public.is_admin_user()
+      or (storage.foldername(name))[1] = auth.uid()::text
+    )
+  );
+
+drop policy if exists id_photos_owner_or_admin_write on storage.objects;
+create policy id_photos_owner_or_admin_write on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'id-photos'
+    and (
+      public.is_admin_user()
+      or (storage.foldername(name))[1] = auth.uid()::text
+    )
+  );
+
+drop policy if exists id_photos_owner_or_admin_update on storage.objects;
+create policy id_photos_owner_or_admin_update on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'id-photos'
+    and (
+      public.is_admin_user()
+      or (storage.foldername(name))[1] = auth.uid()::text
+    )
+  );
+
+drop policy if exists id_photos_owner_or_admin_delete on storage.objects;
+create policy id_photos_owner_or_admin_delete on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'id-photos'
+    and (
+      public.is_admin_user()
+      or (storage.foldername(name))[1] = auth.uid()::text
     )
   );

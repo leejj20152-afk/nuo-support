@@ -127,8 +127,10 @@ function MemberCard({
   const [error, setError] = useState("");
   const [permMessage, setPermMessage] = useState("");
   const [months, setMonths] = useState<AdDurationMonths>(adPermission?.duration_months ?? 1);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const regions = member.profile_regions ?? [];
+  const hasIdPhoto = Boolean(member.id_photo_path);
 
   const permExpired = adPermission ? Date.parse(adPermission.expires_at) <= nowMs : false;
   const permActive = Boolean(
@@ -172,15 +174,81 @@ function MemberCard({
   return (
     <article className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold text-[#5c6d7e]">
-            {member.member_type === "freelancer" ? "개인 프리랜서" : "업체 관계자"}
-          </p>
-          <h3 className="mt-1 text-lg font-extrabold text-[#092044]">{member.company_name}</h3>
-          <p className="text-sm text-[#5c6d7e]">{member.contact_name}</p>
+        <div className="flex items-start gap-3">
+          {hasIdPhoto ? (
+            <button
+              type="button"
+              onClick={() => setPhotoOpen(true)}
+              title="증명사진 크게 보기"
+              className="group relative h-20 w-15 shrink-0 overflow-hidden rounded-xl border border-[#dfe6ee] bg-[#f8fafc] shadow-xs"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/id-photo/${member.id}`}
+                alt={`${member.contact_name} 증명사진`}
+                className="h-full w-full object-cover transition-transform group-hover:scale-105"
+              />
+              <span className="absolute inset-x-0 bottom-0 bg-[#092044]/75 py-0.5 text-center text-[9px] font-bold text-white">
+                확대
+              </span>
+            </button>
+          ) : (
+            <div className="flex h-20 w-15 shrink-0 flex-col items-center justify-center rounded-xl border border-dashed border-[#cbd5e1] bg-[#f8fafc] px-1 text-center text-[10px] font-semibold text-[#7c8ea0]">
+              사진
+              <br />
+              미등록
+            </div>
+          )}
+          <div>
+            <p className="text-xs font-semibold text-[#5c6d7e]">
+              {member.member_type === "freelancer" ? "개인 프리랜서" : "업체 관계자"}
+            </p>
+            <h3 className="mt-1 text-lg font-extrabold text-[#092044]">{member.company_name}</h3>
+            <p className="text-sm text-[#5c6d7e]">{member.contact_name}</p>
+          </div>
         </div>
         <StatusPill status={member.status} />
       </div>
+
+      {photoOpen && hasIdPhoto ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="증명사진 상세 확인"
+          onClick={() => setPhotoOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#092044]/75 px-4 backdrop-blur-[2px]"
+        >
+          <div
+            onClick={(event) => event.stopPropagation()}
+            className="w-full max-w-xs overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3">
+              <div>
+                <p className="text-xs font-bold text-[#c89516]">가입확인서 증명사진</p>
+                <p className="text-sm font-extrabold text-[#092044]">
+                  {member.company_name} · {member.contact_name}
+                </p>
+              </div>
+              <StatusPill status={member.status} />
+            </div>
+            <div className="aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#dfe6ee] bg-[#f8fafc]">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={`/api/id-photo/${member.id}`}
+                alt={`${member.contact_name} 증명사진 원본`}
+                className="h-full w-full object-cover"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setPhotoOpen(false)}
+              className="mt-3.5 flex h-11 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white"
+            >
+              닫기
+            </button>
+          </div>
+        </div>
+      ) : null}
       <dl className="mt-3 space-y-1.5 border-t border-[#e8eef3] pt-3 text-sm">
         <div className="flex justify-between gap-3">
           <dt className="text-[#5c6d7e]">연락처</dt>

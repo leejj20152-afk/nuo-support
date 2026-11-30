@@ -13,6 +13,7 @@ export type Profile = {
   base_location: string;
   activity_purpose: ActivityPurpose;
   points: number;
+  id_photo_path: string | null;
   status: MemberStatus;
   is_admin: boolean;
   created_at: string;
@@ -95,6 +96,26 @@ export type JobDetail = {
   accepterName: string | null;
   requesterCompany: string | null;
   accepterCompany: string | null;
+  accepterHasIdPhoto?: boolean;
+};
+
+export type MatchedWorkerProfile = {
+  jobId: string;
+  jobSido: string;
+  jobSigungu: string;
+  jobWorkType: string;
+  jobVisitAt: string;
+  jobStatus: JobStatus;
+  jobCompletedAt: string | null;
+  workerId: string;
+  memberType: MemberType;
+  companyName: string;
+  contactName: string;
+  phone: string;
+  baseLocation: string;
+  status: MemberStatus;
+  hasIdPhoto: boolean;
+  regions: RegionRow[];
 };
 
 export type MatchingMember = {

@@ -2,11 +2,19 @@ import "server-only";
 
 import crypto from "node:crypto";
 
+export type AlimtalkButton = {
+  buttonType: "WL";
+  buttonName: string;
+  linkMo: string;
+  linkPc: string;
+};
+
 export type AlimtalkMessage = {
   to: string;
   text: string;
   templateId?: string;
   variables?: Record<string, string>;
+  buttons?: AlimtalkButton[];
 };
 
 function authorization(apiKey: string, apiSecret: string) {
@@ -39,12 +47,26 @@ export async function sendAlimtalk(message: AlimtalkMessage) {
           : "";
 
   if (reason) {
-    console.info(`[solapi:dry-run] to=${message.to} reason=${reason}\n${message.text}`);
+    const buttonSummary =
+      message.buttons && message.buttons.length > 0
+        ? `\n[버튼] ${message.buttons.map((btn) => `${btn.buttonName} -> ${btn.linkMo}`).join(" | ")}`
+        : "";
+    console.info(`[solapi:dry-run] to=${message.to} reason=${reason}\n${message.text}${buttonSummary}`);
     return { ok: true, dryRun: true, reason };
   }
 
-  try {
-    const response = await fetch("https://api.solapi.com/messages/v4/send", {
+  async function dispatch(includeButtons: boolean) {
+    const kakaoOptions: Record<string, unknown> = {
+      pfId,
+      templateId,
+      disableSms: true,
+      variables: message.variables ?? {},
+    };
+    if (includeButtons && message.buttons && message.buttons.length > 0) {
+      kakaoOptions.buttons = message.buttons;
+    }
+
+    return fetch("https://api.solapi.com/messages/v4/send", {
       method: "POST",
       headers: {
         Authorization: authorization(apiKey, apiSecret),
@@ -54,18 +76,25 @@ export async function sendAlimtalk(message: AlimtalkMessage) {
         message: {
           to: message.to.replace(/\D/g, ""),
           from,
-          kakaoOptions: {
-            pfId,
-            templateId,
-            disableSms: true,
-            variables: message.variables ?? {},
-          },
+          kakaoOptions,
         },
       }),
       signal: AbortSignal.timeout(8000),
     });
+  }
 
-    const body = await response.text();
+  try {
+    const hasButtons = Boolean(message.buttons && message.buttons.length > 0);
+    let response = await dispatch(hasButtons);
+    let body = await response.text();
+
+    // 등록된 카카오 템플릿이 변수형 버튼(#{링크}/#{프로필링크})만 허용하고 명시 buttons를 거부할 경우 안전 재시도
+    if (!response.ok && hasButtons) {
+      console.warn(`[solapi] 버튼 포함 발송 실패(${response.status}), 템플릿 변수만으로 재시도합니다.`);
+      response = await dispatch(false);
+      body = await response.text();
+    }
+
     if (!response.ok) {
       console.error(`[solapi] ${response.status} ${body.slice(0, 500)}`);
       return { ok: false, dryRun: false, reason: `HTTP ${response.status}` };

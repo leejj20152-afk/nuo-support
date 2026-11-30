@@ -156,6 +156,9 @@ function ContactCards({
   job,
 }: {
   job: {
+    id: string;
+    matchedProfileId: string | null;
+    accepterHasIdPhoto?: boolean;
     isRequester: boolean;
     isAccepter: boolean;
     requesterLabel: string | null;
@@ -178,11 +181,17 @@ function ContactCards({
         phone={job.requesterPhone}
       />
       <ContactCard
-        role="수락자 연락처"
+        role="매칭 작업자 (수락자) 연락처"
         label={job.accepterLabel}
         name={job.accepterName}
         company={job.accepterCompany}
         phone={job.accepterPhone}
+        photoSrc={
+          job.accepterHasIdPhoto && job.matchedProfileId
+            ? `/api/id-photo/${job.matchedProfileId}?jobId=${job.id}`
+            : null
+        }
+        profileHref={job.matchedProfileId ? `/jobs/${job.id}/worker` : null}
       />
     </div>
   );
@@ -194,27 +203,68 @@ function ContactCard({
   name,
   company,
   phone,
+  photoSrc,
+  profileHref,
 }: {
   role: string;
   label: string | null;
   name: string | null;
   company: string | null;
   phone: string | null;
+  photoSrc?: string | null;
+  profileHref?: string | null;
 }) {
   if (!phone) return null;
   return (
     <section className="rounded-2xl border border-[#dfe6ee] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
       <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">{role}</p>
-      <h3 className="mt-2 text-lg font-extrabold text-[#092044]">{label}</h3>
-      <p className="mt-0.5 text-sm text-[#5c6d7e]">
-        {company === "프리랜서" ? "프리랜서" : company} · {name}
-      </p>
-      <a
-        href={`tel:${phone}`}
-        className="mt-4 flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
-      >
-        전화 걸기 · {formatPhone(phone)}
-      </a>
+
+      <div className="mt-3 flex items-center gap-3.5">
+        {photoSrc ? (
+          <Link
+            href={profileHref ?? "#"}
+            prefetch
+            className="h-24 w-18 shrink-0 overflow-hidden rounded-xl border border-[#dfe6ee] bg-[#f8fafc] shadow-xs"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={photoSrc}
+              alt={`${name ?? "작업자"} 증명사진`}
+              className="h-full w-full object-cover"
+            />
+          </Link>
+        ) : null}
+
+        <div className="min-w-0 flex-1">
+          <h3 className="text-lg font-extrabold text-[#092044]">{label}</h3>
+          <p className="mt-0.5 text-sm text-[#5c6d7e]">
+            {company === "프리랜서" ? "프리랜서" : company} · {name}
+          </p>
+          {photoSrc ? (
+            <span className="mt-1.5 inline-flex items-center rounded-md border border-[#bfe3dc] bg-[#f2fbf9] px-2 py-0.5 text-[11px] font-bold text-[#0f6b63]">
+              증명사진 본인 확인 완료
+            </span>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-4 space-y-2">
+        {profileHref ? (
+          <Link
+            href={profileHref}
+            prefetch
+            className="flex h-11 items-center justify-center rounded-xl border border-[#c89516]/55 bg-[#fdf8ed] text-sm font-extrabold text-[#092044] transition active:bg-[#f6ebd0]"
+          >
+            작업자 증명사진 · 프로필 상세 보기
+          </Link>
+        ) : null}
+        <a
+          href={`tel:${phone}`}
+          className="flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
+        >
+          전화 걸기 · {formatPhone(phone)}
+        </a>
+      </div>
     </section>
   );
 }

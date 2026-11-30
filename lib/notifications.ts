@@ -1,6 +1,6 @@
 import "server-only";
 
-import { appBaseUrl, displayLabel, formatPhone, formatVisit } from "@/lib/format";
+import { appBaseUrl, displayLabel, formatPhone, formatVisit, shortSido } from "@/lib/format";
 import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Job, MatchingMember, Profile } from "@/lib/types";
@@ -98,9 +98,10 @@ export async function notifyJobMatched(jobId: string) {
     return;
   }
 
-  const [{ data: requester }, { data: accepter }] = await Promise.all([
+  const [{ data: requester }, { data: accepter }, { data: accepterRegions }] = await Promise.all([
     admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle(),
     admin.from("profiles").select("*").eq("id", job.matched_profile_id).maybeSingle(),
+    admin.from("profile_regions").select("sido, sigungu").eq("profile_id", job.matched_profile_id),
   ]);
 
   if (!requester || !accepter) {
@@ -111,20 +112,34 @@ export async function notifyJobMatched(jobId: string) {
   const requesterProfile = requester as Profile;
   const accepterProfile = accepter as Profile;
   const label = displayLabel(accepterProfile.member_type, accepterProfile.company_name, accepterProfile.contact_name);
+  const companyDisplay =
+    accepterProfile.member_type === "freelancer" ? "개인 프리랜서" : accepterProfile.company_name;
   const phone = formatPhone(accepterProfile.phone);
-  const link = `${appBaseUrl()}/jobs/${jobId}`;
+  const regionList = (accepterRegions ?? []) as Array<{ sido: string; sigungu: string }>;
+  const activityAreas =
+    regionList.length > 0
+      ? regionList
+          .slice(0, 3)
+          .map((item) => `${shortSido(item.sido)} ${item.sigungu}`)
+          .join(", ") + (regionList.length > 3 ? ` 외 ${regionList.length - 3}곳` : "")
+      : accepterProfile.base_location;
+  const workerProfileUrl = `${appBaseUrl()}/jobs/${jobId}/worker`;
+  const jobDetailUrl = `${appBaseUrl()}/jobs/${jobId}`;
   const area = `${job.sido} ${job.sigungu}`;
+  const buttonName =
+    process.env.SOLAPI_MATCHED_BUTTON_NAME?.trim() || "작업자 증명사진·프로필 보기";
   const text = [
-    "[누오서포트] 의뢰가 수락되었습니다",
+    "[누오서포트] 현장 의뢰 매칭이 성사되었습니다",
     "",
-    `수락자: ${label}`,
+    `업체명: ${companyDisplay}`,
     `담당자: ${accepterProfile.contact_name}`,
     `연락처: ${phone}`,
-    `지역: ${area}`,
-    `작업: ${job.work_type}`,
+    `활동 지역: ${activityAreas}`,
+    `현장 지역: ${area}`,
+    `작업 유형: ${job.work_type}`,
     "",
-    "매칭된 양쪽 연락처가 앱에 공개되었습니다.",
-    link,
+    "아래 링크에서 매칭된 작업자의 증명사진과 프로필 상세를 바로 확인하실 수 있습니다.",
+    workerProfileUrl,
   ].join("\n");
 
   await sendAlimtalk({
@@ -132,13 +147,25 @@ export async function notifyJobMatched(jobId: string) {
     text,
     templateId: process.env.SOLAPI_TPL_JOB_MATCHED,
     variables: {
+      "#{업체명}": companyDisplay,
       "#{수락자}": label,
       "#{담당자}": accepterProfile.contact_name,
       "#{연락처}": phone,
+      "#{활동지역}": activityAreas,
       "#{지역}": area,
       "#{작업}": job.work_type,
-      "#{링크}": link,
+      "#{프로필링크}": workerProfileUrl,
+      "#{링크}": workerProfileUrl,
+      "#{의뢰링크}": jobDetailUrl,
     },
+    buttons: [
+      {
+        buttonType: "WL",
+        buttonName,
+        linkMo: workerProfileUrl,
+        linkPc: workerProfileUrl,
+      },
+    ],
   });
 }
 

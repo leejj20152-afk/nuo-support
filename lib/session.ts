@@ -22,7 +22,7 @@ export type SessionContext = {
 };
 
 const PROFILE_COLUMNS =
-  "id, member_type, activity_purpose, points, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
+  "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
 
 const LEGACY_PROFILE_COLUMNS =
   "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
@@ -32,7 +32,8 @@ function isMissingColumnError(message: string, code?: string) {
     code === "42703" ||
     code === "PGRST204" ||
     message.includes("activity_purpose") ||
-    message.includes("points")
+    message.includes("points") ||
+    message.includes("id_photo_path")
   );
 }
 
@@ -211,6 +212,10 @@ async function loadProfile(id: string, includeRegions: boolean) {
       typeof profileFields.points === "number" && Number.isFinite(profileFields.points)
         ? profileFields.points
         : INITIAL_SIGNUP_POINTS,
+    id_photo_path:
+      typeof profileFields.id_photo_path === "string" && profileFields.id_photo_path.trim().length > 0
+        ? profileFields.id_photo_path.trim()
+        : null,
   };
   return {
     profile: normalizedProfile,

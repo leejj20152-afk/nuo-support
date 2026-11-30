@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -71,9 +72,91 @@ export async function signUp(input: {
   if (error) return { ok: false as const, message: authMessage(error.message) };
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
-  await ensureProfile(data.user.id, parsed.value);
+  await ensureProfile(data.user.id, parsed.value, null);
   revalidatePath("/", "layout");
   return { ok: true as const, needsEmailConfirm: !data.session };
+}
+
+export async function signUpWithForm(formData: FormData) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+
+  const agreedToTerms = String(formData.get("agreedToTerms") ?? "") === "true";
+  if (!agreedToTerms) {
+    return { ok: false as const, message: "가입 전 필독 사항 확인 후 동의 체크박스에 체크해 주세요." };
+  }
+
+  let regions: Region[] = [];
+  try {
+    const rawRegions = String(formData.get("regions") ?? "[]");
+    const decoded = JSON.parse(rawRegions);
+    if (Array.isArray(decoded)) {
+      regions = decoded.filter(
+        (item): item is Region =>
+          item && typeof item.sido === "string" && typeof item.sigungu === "string",
+      );
+    }
+  } catch {
+    regions = [];
+  }
+
+  const parsed = parseSignup({
+    memberType: String(formData.get("memberType") ?? ""),
+    activityPurpose: String(formData.get("activityPurpose") ?? "both"),
+    companyName: String(formData.get("companyName") ?? ""),
+    contactName: String(formData.get("contactName") ?? ""),
+    phone: String(formData.get("phone") ?? ""),
+    baseLocation: String(formData.get("baseLocation") ?? ""),
+    email: String(formData.get("email") ?? ""),
+    password: String(formData.get("password") ?? ""),
+    regions,
+  });
+  if (!parsed.ok) return parsed;
+
+  const photoEntry = formData.get("idPhoto");
+  if (!(photoEntry instanceof File) || photoEntry.size <= 0) {
+    return {
+      ok: false as const,
+      message: "가입확인서 제출을 위해 업체 관계자 증명사진을 첨부해 주세요.",
+    };
+  }
+
+  const photoCheck = await validateIdPhotoFile(photoEntry);
+  if (!photoCheck.ok) {
+    return { ok: false as const, message: photoCheck.message };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.signUp({
+    email: parsed.value.email,
+    password: parsed.value.password,
+    options: {
+      data: {
+        member_type: parsed.value.memberType,
+        activity_purpose: parsed.value.activityPurpose,
+        company_name: parsed.value.companyName,
+        contact_name: parsed.value.contactName,
+        phone: parsed.value.phone,
+        base_location: parsed.value.baseLocation,
+        regions: parsed.value.regions,
+      },
+    },
+  });
+
+  if (error) return { ok: false as const, message: authMessage(error.message) };
+  if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
+
+  const uploaded = await uploadIdPhotoForUser(data.user.id, photoEntry);
+  const uploadedPath = uploaded.ok ? uploaded.path : null;
+
+  await ensureProfile(data.user.id, parsed.value, uploadedPath);
+  revalidatePath("/", "layout");
+  return {
+    ok: true as const,
+    needsEmailConfirm: !data.session,
+    photoSaved: uploaded.ok,
+  };
 }
 
 async function ensureProfile(
@@ -87,6 +170,7 @@ async function ensureProfile(
     baseLocation: string;
     regions: Region[];
   },
+  idPhotoPath: string | null,
 ) {
   const admin = createAdminClient();
   if (!admin) return;
@@ -96,6 +180,7 @@ async function ensureProfile(
     member_type: value.memberType,
     activity_purpose: value.activityPurpose,
     points: INITIAL_SIGNUP_POINTS,
+    id_photo_path: idPhotoPath,
     company_name: value.companyName,
     contact_name: value.contactName,
     phone: value.phone,
@@ -113,7 +198,8 @@ async function ensureProfile(
     (error.code === "42703" ||
       error.code === "PGRST204" ||
       error.message.includes("activity_purpose") ||
-      error.message.includes("points"))
+      error.message.includes("points") ||
+      error.message.includes("id_photo_path"))
   ) {
     const retry = await admin.from("profiles").upsert(
       {
@@ -134,6 +220,17 @@ async function ensureProfile(
   if (error) {
     console.error(`[signup] 프로필 보완 저장 실패: ${error.message}`);
     return;
+  }
+
+  // DB 트리거(handle_new_user)가 먼저 profiles 행을 생성한 경우에도 id_photo_path가 누락되지 않도록 보완 업데이트
+  if (idPhotoPath) {
+    const { error: photoErr } = await admin
+      .from("profiles")
+      .update({ id_photo_path: idPhotoPath })
+      .eq("id", userId);
+    if (photoErr) {
+      console.error(`[signup] 증명사진 경로 저장 실패: ${photoErr.message}`);
+    }
   }
 
   const rows = value.regions.map((region) => ({

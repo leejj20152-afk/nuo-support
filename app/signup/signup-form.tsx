@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { signUp } from "@/app/actions/auth";
+import { signUpWithForm } from "@/app/actions/auth";
 import { RegionPicker } from "@/components/region-picker";
 import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
-import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import { formatWon } from "@/lib/format";
+import { formatKilobytes, optimizeIdPhoto } from "@/lib/image-optimizer";
+import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import type { Region } from "@/lib/regions";
 import type { ActivityPurpose, MemberType } from "@/lib/types";
 
@@ -24,6 +25,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const router = useRouter();
   const consentBoxRef = useRef<HTMLLabelElement>(null);
   const checkboxRef = useRef<HTMLInputElement>(null);
+  const photoInputRef = useRef<HTMLInputElement>(null);
 
   const [agreed, setAgreed] = useState(initialAgreed);
   const [noticesExpanded, setNoticesExpanded] = useState(!initialAgreed);
@@ -31,9 +33,49 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const [memberType, setMemberType] = useState<MemberType>("company");
   const [activityPurpose, setActivityPurpose] = useState<ActivityPurpose>("both");
   const [regions, setRegions] = useState<Region[]>([]);
+  const [idPhotoFile, setIdPhotoFile] = useState<File | null>(null);
+  const [idPhotoPreview, setIdPhotoPreview] = useState<string | null>(null);
+  const [idPhotoInfo, setIdPhotoInfo] = useState("");
+  const [idPhotoError, setIdPhotoError] = useState("");
+  const [optimizingPhoto, setOptimizingPhoto] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    return () => {
+      if (idPhotoPreview) URL.revokeObjectURL(idPhotoPreview);
+    };
+  }, [idPhotoPreview]);
+
+  async function handlePhotoChange(file: File | null) {
+    setIdPhotoError("");
+    if (!file) return;
+    setOptimizingPhoto(true);
+    try {
+      const result = await optimizeIdPhoto(file);
+      if (!result.ok) {
+        setIdPhotoError(result.message);
+        return;
+      }
+      if (idPhotoPreview) URL.revokeObjectURL(idPhotoPreview);
+      const nextUrl = URL.createObjectURL(result.file);
+      setIdPhotoFile(result.file);
+      setIdPhotoPreview(nextUrl);
+      setIdPhotoInfo(`${result.width}×${result.height}px · ${formatKilobytes(result.bytes)} 최적화 완료`);
+    } finally {
+      setOptimizingPhoto(false);
+    }
+  }
+
+  function clearPhoto() {
+    if (idPhotoPreview) URL.revokeObjectURL(idPhotoPreview);
+    setIdPhotoFile(null);
+    setIdPhotoPreview(null);
+    setIdPhotoInfo("");
+    setIdPhotoError("");
+    if (photoInputRef.current) photoInputRef.current.value = "";
+  }
 
   function focusConsentCheckbox() {
     setNoticesExpanded(true);
@@ -59,21 +101,28 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           focusConsentCheckbox();
           return;
         }
+        if (!idPhotoFile) {
+          setIdPhotoError("가입확인서 제출을 위해 업체 관계자 증명사진을 첨부해 주세요.");
+          setError("업체 관계자 증명사진을 첨부해 주세요.");
+          return;
+        }
         const form = new FormData(event.currentTarget);
+        const submitData = new FormData();
+        submitData.set("memberType", memberType);
+        submitData.set("activityPurpose", activityPurpose);
+        submitData.set("companyName", String(form.get("companyName") ?? ""));
+        submitData.set("contactName", String(form.get("contactName") ?? ""));
+        submitData.set("phone", String(form.get("phone") ?? ""));
+        submitData.set("baseLocation", String(form.get("baseLocation") ?? ""));
+        submitData.set("email", String(form.get("email") ?? ""));
+        submitData.set("password", String(form.get("password") ?? ""));
+        submitData.set("regions", JSON.stringify(regions));
+        submitData.set("agreedToTerms", String(agreed));
+        submitData.set("idPhoto", idPhotoFile);
+
         setError("");
         startTransition(async () => {
-          const result = await signUp({
-            memberType,
-            activityPurpose,
-            companyName: String(form.get("companyName") ?? ""),
-            contactName: String(form.get("contactName") ?? ""),
-            phone: String(form.get("phone") ?? ""),
-            baseLocation: String(form.get("baseLocation") ?? ""),
-            email: String(form.get("email") ?? ""),
-            password: String(form.get("password") ?? ""),
-            regions,
-            agreedToTerms: agreed,
-          });
+          const result = await signUpWithForm(submitData);
           if (!result.ok) {
             setError(result.message);
             return;
@@ -291,6 +340,110 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 className={inputClass}
               />
             </Field>
+          </section>
+
+          {/* 1-2. 가입확인서 · 업체 관계자 증명사진 업로드 카드 */}
+          <section className="space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                가입확인서 · {memberType === "company" ? "업체 관계자 증명사진" : "담당자 증명사진"}
+              </h2>
+              <span className="rounded-md border border-[#c89516]/40 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
+                필수
+              </span>
+            </div>
+
+            <p className="text-xs leading-5 text-[#5c6d7e]">
+              관리자 가입 심사 및 현장 매칭 시 본인 확인용으로 사용됩니다. 사진 선택 시 3:4 증명사진 규격(최대 600×800px, 180KB 수준)으로 자동 최적화됩니다.
+            </p>
+
+            <div className="flex items-start gap-4">
+              {/* 3:4 증명사진 미리보기 */}
+              <div className="relative h-32 w-24 shrink-0 overflow-hidden rounded-xl border border-[#dfe6ee] bg-[#f8fafc] shadow-xs">
+                {idPhotoPreview ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={idPhotoPreview}
+                    alt="업로드 증명사진 미리보기"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-1 px-2 text-center text-[#7c8ea0]">
+                    <svg
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={1.6}
+                      className="h-7 w-7"
+                      aria-hidden="true"
+                    >
+                      <circle cx="12" cy="8.5" r="3.5" />
+                      <path
+                        strokeLinecap="round"
+                        d="M5.5 19.5a6.5 6.5 0 0 1 13 0"
+                      />
+                    </svg>
+                    <span className="text-[10px] font-semibold leading-3.5">3:4 증명사진</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1 space-y-2.5">
+                <input
+                  ref={photoInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(event) => {
+                    const selected = event.target.files?.[0] ?? null;
+                    void handlePhotoChange(selected);
+                  }}
+                  className="hidden"
+                />
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={optimizingPhoto}
+                    onClick={() => photoInputRef.current?.click()}
+                    className="flex h-10 items-center justify-center rounded-xl bg-[#092044] px-3.5 text-xs font-bold text-white transition active:bg-[#123163] disabled:opacity-50"
+                  >
+                    {optimizingPhoto
+                      ? "사진 최적화 중..."
+                      : idPhotoPreview
+                        ? "증명사진 변경"
+                        : "증명사진 선택"}
+                  </button>
+                  {idPhotoPreview ? (
+                    <button
+                      type="button"
+                      onClick={clearPhoto}
+                      className="flex h-10 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white px-3 text-xs font-bold text-[#5c6d7e] active:bg-[#f8fafc]"
+                    >
+                      삭제
+                    </button>
+                  ) : null}
+                </div>
+
+                {idPhotoInfo ? (
+                  <p className="text-xs font-semibold text-[#0f6b63]">{idPhotoInfo}</p>
+                ) : (
+                  <p className="text-[11px] leading-4 text-[#5c6d7e]">
+                    JPG · PNG · WEBP 지원 (원본 15MB 이하)
+                  </p>
+                )}
+
+                {idPhotoError ? (
+                  <p role="alert" className="text-xs font-semibold text-[#b42318]">
+                    {idPhotoError}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-2.5 text-[11px] leading-4.5 text-[#5c6d7e]">
+              증명사진은 비공개 보안 스토리지에 안전하게 보관되며, <strong className="font-bold text-[#092044]">관리자 승인 심사</strong> 및{" "}
+              <strong className="font-bold text-[#092044]">실제 매칭이 성사된 의뢰자</strong>에게만 제한적으로 공개됩니다.
+            </div>
           </section>
 
           {/* 2. 활동 가능 지역 선택 카드 */}

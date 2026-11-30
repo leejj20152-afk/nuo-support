@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
+import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { PurposeSelector } from "@/app/me/purpose-selector";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
@@ -102,6 +103,13 @@ export default async function MePage() {
               의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며, 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
             </p>
           </section>
+
+          {/* 가입확인서 · 증명사진 */}
+          <IdPhotoCard
+            profileId={profile.id}
+            hasIdPhoto={Boolean(profile.id_photo_path)}
+            memberStatus={profile.status}
+          />
 
           {/* 가입·활동 목적 변경 */}
           <PurposeSelector initialPurpose={profile.activity_purpose} />
