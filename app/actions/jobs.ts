@@ -916,6 +916,9 @@ export async function deleteRequesterJob(jobId: string) {
   });
 
   let deleted = false;
+  if (rpcError) {
+     console.error(`[jobs:deleteRequesterJob] RPC failed:`, rpcError);
+  }
   if (!rpcError && rpcData) {
     const body = rpcData as { ok?: boolean; code?: string };
     if (body.ok) {
@@ -924,14 +927,21 @@ export async function deleteRequesterJob(jobId: string) {
       return {
         ok: false as const,
         code: "cannot_cancel_matched" as const,
-        message: "작업자와 매칭되어 '진행중'인 의뢰는 삭제할 수 없습니다.",
+        message: "작업자와 매칭되어 '진행중'인 의뢰는 일방 삭제할 수 없습니다. 매칭된 작업자와 먼저 협의해 주세요.",
       };
+    } else if (body.code === "not_found") {
+       return {
+         ok: false as const,
+         code: "not_found" as const,
+         message: "이미 삭제되었거나 존재하지 않는 의뢰입니다.",
+       };
     }
   }
 
   // 2차 폴백: 서비스 롤로 하위 지원 레코드 및 jobs 행 직접 물리 삭제
   if (!deleted) {
     if (!admin) {
+      console.warn(`[jobs:deleteRequesterJob] Fallback failed: no admin client for job ${jobId}`);
       return {
         ok: false as const,
         code: "error" as const,
@@ -940,19 +950,35 @@ export async function deleteRequesterJob(jobId: string) {
     }
 
     // 연관 job_applications 고아 레코드 방지 정리 (테이블 미생성 환경 오류는 무시)
-    await admin.from("job_applications").delete().eq("job_id", jobId);
+    try {
+      await admin.from("job_applications").delete().eq("job_id", jobId);
+    } catch {
+      // ignore
+    }
 
-    const { error: delErr } = await admin
+    const { data: checkDeleted, error: delErr } = await admin
       .from("jobs")
       .delete()
       .eq("id", jobId)
-      .eq("status", "open");
+      .eq("status", "open")
+      .select("id");
 
     if (delErr) {
+      console.error(`[jobs:deleteRequesterJob] Fallback delete failed:`, delErr);
       return {
         ok: false as const,
         code: "error" as const,
         message: "의뢰 삭제 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+      };
+    }
+    
+    if (!checkDeleted || checkDeleted.length === 0) {
+      // 삭제 실패 (예: 외래키 얽힘, 삭제 권한 등 문제로 행이 반환되지 않음)
+      console.warn(`[jobs:deleteRequesterJob] deletion affected 0 rows for job ${jobId}`);
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "진행 중인 결제나 수락 기록 때문에 지금은 의뢰를 완전히 삭제할 수 없습니다. 관리자에게 문의해 주세요.",
       };
     }
   }
