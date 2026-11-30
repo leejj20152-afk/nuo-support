@@ -447,7 +447,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                     placeholder="우편번호"
                     aria-label="우편번호"
                     onClick={() => setAddressModalOpen(true)}
-                    className="h-12 min-w-0 flex-1 cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3.5 text-base text-[#122033] tabular-nums outline-none transition placeholder:text-[#94a3b8] focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12"
+                    className="h-12 min-w-0 flex-1 cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3.5 text-base text-[#122033] tabular-nums outline-none transition placeholder:text-sm sm:placeholder:text-base placeholder:text-[#94a3b8] focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12"
                   />
                   <button
                     type="button"
@@ -477,9 +477,10 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                   required
                   value={companyAddress}
                   onChange={(event) => setCompanyAddress(event.target.value)}
-                  placeholder="주소 검색 버튼을 눌러 도로명·지번 주소를 선택해 주세요"
+                  onClick={() => setAddressModalOpen(true)}
+                  placeholder="도로명 또는 지번 주소 선택"
                   aria-label="업체 기본 주소"
-                  className={inputClass}
+                  className={`${inputClass} cursor-pointer placeholder:text-sm sm:placeholder:text-base`}
                 />
 
                 <input
@@ -487,9 +488,9 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                   name="companyAddressDetail"
                   value={companyAddressDetail}
                   onChange={(event) => setCompanyAddressDetail(event.target.value)}
-                  placeholder="세부주소지 입력 (예: 3층 302호, 상가동 104호)"
+                  placeholder="세부주소 입력 (예: 3층 302호)"
                   aria-label="업체 세부주소지"
-                  className={inputClass}
+                  className={`${inputClass} placeholder:text-sm sm:placeholder:text-base`}
                 />
 
                 <p className="text-xs leading-5 text-[#5c6d7e]">
