@@ -44,6 +44,7 @@ export function JobCard({
   const displayStatus = job.completed_at ? "completed" : job.status;
   const requesterName = job.requester_label?.trim() || "회원사";
   const regionText = `${shortSido(job.sido)} ${job.sigungu}`;
+  const matchedCompany = job.matched_profile_id ? job.matched_worker_label?.trim() || null : null;
   const isOwner = Boolean(
     job.is_requester ||
       (currentUserId && job.requester_id && job.requester_id === currentUserId),
@@ -175,11 +176,19 @@ export function JobCard({
             <Link
               href={`/jobs/${job.id}`}
               prefetch
-              className="active:opacity-80"
+              className="flex flex-col items-end active:opacity-80"
             >
               <p className="whitespace-nowrap text-sm font-extrabold tracking-tight tabular-nums text-[#092044]">
                 {formatWon(job.fee)}원
               </p>
+              {matchedCompany ? (
+                <p
+                  className="max-w-[7.5rem] truncate text-[10.5px] font-semibold leading-tight text-[#946c0a]"
+                  title={`작업업체:${matchedCompany}`}
+                >
+                  작업업체:{matchedCompany}
+                </p>
+              ) : null}
             </Link>
 
             {hasRequesterApplicantsList && pendingApplicantList.length > 0 ? (

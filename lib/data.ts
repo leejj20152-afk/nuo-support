@@ -296,7 +296,6 @@ export async function listRegionJobs(userId?: string, limit = 400) {
     let query = admin
       .from("jobs")
       .select(JOB_SUMMARY_COLUMNS)
-      .neq("requester_id", userId)
       .neq("status", "cancelled")
       .is("archived_at", null)
       .order("created_at", { ascending: false })
@@ -307,7 +306,6 @@ export async function listRegionJobs(userId?: string, limit = 400) {
       query = admin
         .from("jobs")
         .select(JOB_SUMMARY_COLUMNS)
-        .neq("requester_id", userId)
         .neq("status", "cancelled")
         .order("created_at", { ascending: false })
         .limit(limit);

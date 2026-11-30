@@ -205,6 +205,14 @@ async function loadProfile(id: string, includeRegions: boolean) {
         .maybeSingle();
       data = retry.data;
       error = retry.error;
+
+      if (!error && data) {
+        const pointsRes = await supabase.from("profiles").select("points").eq("id", id).maybeSingle();
+        const points = (pointsRes.data as { points?: unknown } | null)?.points;
+        if (!pointsRes.error && typeof points === "number") {
+          data = { ...(data as object), points } as unknown as typeof data;
+        }
+      }
     }
   }
 

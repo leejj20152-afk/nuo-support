@@ -52,23 +52,71 @@ async function refundPoints(
 
   if (error) {
     console.warn(`[jobs:refund] RPC failed (${error.message}), applying direct fallback`);
-    const { data: prof } = await admin.from("profiles").select("points").eq("id", profileId).single();
-    if (prof) {
-      const nextPoints = (prof.points ?? 0) + amount;
-      await admin.from("profiles").update({ points: nextPoints }).eq("id", profileId);
-      try {
-        await admin.from("point_transactions").insert({
-          profile_id: profileId,
-          job_id: jobId,
-          amount,
-          balance_after: nextPoints,
-          reason,
-        });
-      } catch {
-        // ignore
-      }
+    const result = await adjustPointsDirect(admin, profileId, amount, jobId, reason);
+    if (!result.ok) {
+      console.error(`[jobs:refund] direct refund failed (${result.code}) profile=${profileId} amount=${amount}`);
     }
   }
+}
+
+type DirectPointsResult =
+  | { ok: true; balance: number; transactionId?: string }
+  | { ok: false; code: "insufficient_points"; balance: number }
+  | { ok: false; code: "schema_missing" | "conflict" | "error" };
+
+/**
+ * RPC가 없는 환경용 포인트 증감. 읽은 잔액과 같을 때만 갱신(낙관적 잠금)해 동시 요청의 이중 차감을 막습니다.
+ */
+async function adjustPointsDirect(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  profileId: string,
+  delta: number,
+  jobId: string | null,
+  reason: string,
+): Promise<DirectPointsResult> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { data: prof, error: readErr } = await admin
+      .from("profiles")
+      .select("points")
+      .eq("id", profileId)
+      .maybeSingle();
+    if (readErr) {
+      return { ok: false, code: isMissingColumnError(readErr.message, readErr.code) ? "schema_missing" : "error" };
+    }
+    if (!prof || typeof prof.points !== "number") return { ok: false, code: "error" };
+
+    const current = prof.points;
+    if (delta < 0 && current < -delta) return { ok: false, code: "insufficient_points", balance: current };
+
+    const next = current + delta;
+    const { data: updated, error: updErr } = await admin
+      .from("profiles")
+      .update({ points: next })
+      .eq("id", profileId)
+      .eq("points", current)
+      .select("id");
+    if (updErr) {
+      return { ok: false, code: isMissingColumnError(updErr.message, updErr.code) ? "schema_missing" : "error" };
+    }
+    if (!updated || updated.length === 0) continue;
+
+    const { data: txRow, error: txErr } = await admin
+      .from("point_transactions")
+      .insert({ profile_id: profileId, job_id: jobId, amount: delta, balance_after: next, reason })
+      .select("id")
+      .maybeSingle();
+    if (txErr) console.error(`[jobs:points] ledger insert failed (${txErr.message}) profile=${profileId}`);
+    return { ok: true, balance: next, transactionId: txRow?.id };
+  }
+  return { ok: false, code: "conflict" };
+}
+
+function spendPointsDirect(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  profileId: string,
+  amount: number,
+) {
+  return adjustPointsDirect(admin, profileId, -amount, null, "alimtalk_send");
 }
 
 export async function createJob(input: {
@@ -215,49 +263,28 @@ export async function createJob(input: {
 
     if (spendError) {
       console.warn(`[jobs:createJob] spend_points_for_alimtalk RPC failed (${spendError.message}), attempting direct fallback`);
-      const { data: freshProfile } = await admin.from("profiles").select("points").eq("id", session.user.id).single();
-      const currentPoints = typeof freshProfile?.points === "number" ? freshProfile.points : session.profile.points;
-      if (currentPoints < requiredPoints) {
-        return {
-          ok: false as const,
-          code: "insufficient_points" as const,
-          currentPoints,
-          requiredPoints,
-          message: "포인트를 충전 후 사용해주세요.",
-        };
-      }
-
-      const nextBal = currentPoints - requiredPoints;
-      const { error: deductErr } = await admin.from("profiles").update({ points: nextBal }).eq("id", session.user.id);
-      if (deductErr) {
-        console.error("[jobs:createJob] Direct point deduction failed:", deductErr);
-        if (isMissingColumnError(deductErr.message, deductErr.code) || deductErr.message?.includes("points")) {
-          console.warn("[jobs:createJob] 'points' column missing. Bypassing point deduction for backward compatibility.");
-          // 포인트 컬럼이 없는 구버전 스키마 환경이면, 결제를 성공한 것으로 취급하고 넘어감
-        } else {
+      const direct = await spendPointsDirect(admin, session.user.id, requiredPoints);
+      if (!direct.ok) {
+        if (direct.code === "insufficient_points") {
           return {
             ok: false as const,
-            code: "spend_failed" as const,
-            message: "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+            code: "insufficient_points" as const,
+            currentPoints: direct.balance,
+            requiredPoints,
+            message: "포인트를 충전 후 사용해주세요.",
           };
         }
-      } else {
-        pointsDeducted = true;
+        return {
+          ok: false as const,
+          code: "spend_failed" as const,
+          message:
+            direct.code === "schema_missing"
+              ? "포인트 차감 설정이 준비되지 않아 알림톡을 발송할 수 없습니다. '알림톡 미발송'으로 등록하거나 관리자에게 문의해 주세요."
+              : "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+        };
       }
-
-      if (pointsDeducted) {
-        try {
-          const { data: txRow } = await admin.from("point_transactions").insert({
-            profile_id: session.user.id,
-            amount: -requiredPoints,
-            balance_after: nextBal,
-            reason: "alimtalk_send",
-          }).select("id").maybeSingle();
-          spendTransactionId = txRow?.id;
-        } catch {
-          // ignore
-        }
-      }
+      pointsDeducted = true;
+      spendTransactionId = direct.transactionId;
     } else {
       const spendBody = (spendData ?? {}) as {
         ok?: boolean;

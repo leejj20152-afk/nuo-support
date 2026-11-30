@@ -491,8 +491,7 @@ set search_path = public
 as $$
   select j.*
   from public.jobs j
-  where j.requester_id <> auth.uid()
-    and j.completed_at is null
+  where j.completed_at is null
     and j.status in ('open', 'matched')
     and exists (
       select 1
