@@ -56,12 +56,18 @@ export default async function JobPage({
 
   if (!result.ok && result.code === "not_found") notFound();
 
+  const isRequesterOwner = Boolean(
+    result.ok &&
+      (result.job.isRequester ||
+        (session.user && result.job.requesterId === session.user.id)),
+  );
+
   const [applicantsResult, viewerApplied] = result.ok
     ? await Promise.all([
-        result.job.isRequester || isAdmin
+        isRequesterOwner || isAdmin
           ? listJobApplicants(id, { userId: session.user.id, isAdmin })
           : Promise.resolve({ applicants: [], schemaMissing: false }),
-        !result.job.isRequester && result.job.status === "open"
+        !isRequesterOwner && result.job.status === "open"
           ? hasViewerApplied(id, session.user.id)
           : Promise.resolve(false),
       ])
@@ -84,13 +90,16 @@ export default async function JobPage({
         </div>
       ) : (
         <JobBody
-          job={result.job}
+          job={{
+            ...result.job,
+            isRequester: isRequesterOwner,
+          }}
           approved={session.profile?.status === "approved"}
           status={session.profile?.status ?? null}
           applicants={applicantsResult.applicants}
           viewerApplied={viewerApplied}
           notice={
-            result.job.isRequester && noticeMode && noticeMode in notices
+            isRequesterOwner && noticeMode && noticeMode in notices
               ? notices[noticeMode](
                   Number.isFinite(noticeCount) ? noticeCount : 0,
                   Number.isFinite(noticeCharged) ? noticeCharged : 0,

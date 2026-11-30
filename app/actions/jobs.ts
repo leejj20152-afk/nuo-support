@@ -671,6 +671,10 @@ export async function applyForJob(jobId: string) {
     p_job_id: jobId,
   });
 
+  if (rpcError) {
+    console.warn(`[jobs:applyForJob] apply_for_job RPC failed (falling back to direct insert):`, rpcError);
+  }
+
   if (!rpcError && rpcData) {
     const body = rpcData as { ok?: boolean; code?: string };
     if (body.code === "requester_cannot_apply") {
@@ -680,81 +684,78 @@ export async function applyForJob(jobId: string) {
         message: "의뢰자는 작업을 희망할 수 없습니다.",
       };
     }
-    if (!body.ok) {
+    if (body.ok) {
+      const already = body.code === "already_applied";
+      if (!already) {
+        await notifyJobApplied(jobId, session.user.id);
+      }
+
+      revalidatePath("/");
+      revalidatePath("/jobs");
+      revalidatePath("/me");
+      revalidatePath(`/jobs/${jobId}`);
+
       return {
-        ok: false as const,
-        code: (body.code ?? "error") as "not_open" | "not_approved" | "error",
-        message: "지금은 작업희망을 신청할 수 없습니다.",
+        ok: true as const,
+        code: already ? ("already_applied" as const) : ("applied" as const),
+        message: already
+          ? "이미 작업희망을 신청한 의뢰입니다."
+          : "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
       };
+    } else {
+      console.warn(`[jobs:applyForJob] RPC returned not ok:`, body);
     }
+  }
 
-    const already = body.code === "already_applied";
-    if (!already) {
-      await notifyJobApplied(jobId, session.user.id);
-    }
+  // 2차 폴백: RPC 미반영 환경에서 서비스 롤 또는 일반 클라이언트로 job_applications 직접 기록
+  const writer = admin ?? supabase;
+  const { data: existing } = await writer
+    .from("job_applications")
+    .select("id")
+    .eq("job_id", jobId)
+    .eq("applicant_id", session.user.id)
+    .maybeSingle();
 
-    revalidatePath("/");
-    revalidatePath("/jobs");
-    revalidatePath("/me");
-    revalidatePath(`/jobs/${jobId}`);
-
+  if (existing?.id) {
     return {
       ok: true as const,
-      code: already ? ("already_applied" as const) : ("applied" as const),
-      message: already
-        ? "이미 작업희망을 신청한 의뢰입니다."
-        : "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
+      code: "already_applied" as const,
+      message: "이미 작업희망을 신청한 의뢰입니다.",
     };
   }
 
-  // 2차 폴백: RPC 미반영 환경에서 서비스 롤로 job_applications 직접 기록
-  if (admin) {
-    const { data: existing } = await admin
-      .from("job_applications")
-      .select("id")
-      .eq("job_id", jobId)
-      .eq("applicant_id", session.user.id)
-      .maybeSingle();
+  const { error: insertErr } = await writer.from("job_applications").insert({
+    job_id: jobId,
+    applicant_id: session.user.id,
+    status: "pending",
+  });
 
-    if (existing?.id) {
-      return {
-        ok: true as const,
-        code: "already_applied" as const,
-        message: "이미 작업희망을 신청한 의뢰입니다.",
-      };
-    }
-
-    const { error: insertErr } = await admin.from("job_applications").insert({
-      job_id: jobId,
-      applicant_id: session.user.id,
-      status: "pending",
-    });
-
-    if (insertErr && insertErr.code !== "42P01" && insertErr.code !== "PGRST205") {
+  if (insertErr) {
+    console.error(`[jobs:applyForJob] job_applications direct insert error:`, insertErr);
+    if (insertErr.code === "42P01" || insertErr.code === "PGRST205") {
       return {
         ok: false as const,
         code: "error" as const,
-        message: "작업희망 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+        message: "작업희망 테이블이 데이터베이스에 준비되지 않았습니다. 관리자에게 문의해 주세요.",
       };
     }
-
-    await notifyJobApplied(jobId, session.user.id);
-    revalidatePath("/");
-    revalidatePath("/jobs");
-    revalidatePath("/me");
-    revalidatePath(`/jobs/${jobId}`);
-
     return {
-      ok: true as const,
-      code: "applied" as const,
-      message: "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
+      ok: false as const,
+      code: "error" as const,
+      message: "작업희망 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
     };
   }
 
+  await notifyJobApplied(jobId, session.user.id);
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+
   return {
-    ok: false as const,
-    code: "error" as const,
-    message: "작업희망 처리 중 오류가 발생했습니다.",
+    ok: true as const,
+    code: "applied" as const,
+    message: "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
   };
 }
 
@@ -772,6 +773,10 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
     p_job_id: jobId,
     p_applicant_id: applicantId,
   });
+
+  if (rpcError) {
+    console.warn(`[jobs:selectJobApplicant] select_job_applicant RPC failed (falling back):`, rpcError);
+  }
 
   if (!rpcError && rpcData) {
     const body = rpcData as { ok?: boolean; code?: string };

@@ -320,7 +320,12 @@ export async function listRegionJobs(userId?: string, limit = 400) {
     const matched = ((data ?? []) as JobSummary[]).filter((row) =>
       regionKeys.has(`${row.sido}::${row.sigungu}`),
     );
-    return { jobs: await attachRequesterLabels(matched, userId), error: null };
+    return {
+      jobs: await attachRequesterLabels(matched, userId, {
+        includeRequesterManageDetails: Boolean(userId),
+      }),
+      error: null,
+    };
   }
 
   const supabase = await createClient();
@@ -329,7 +334,12 @@ export async function listRegionJobs(userId?: string, limit = 400) {
     .select(JOB_SUMMARY_COLUMNS)
     .limit(limit);
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId), error: null };
+  return {
+    jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId, {
+      includeRequesterManageDetails: Boolean(userId),
+    }),
+    error: null,
+  };
 }
 
 export async function listMyJobs(userId: string, limit = 400) {
@@ -518,25 +528,31 @@ export async function listJobApplicants(
   viewer: { userId: string; isAdmin: boolean },
 ): Promise<{ applicants: JobApplicant[]; schemaMissing: boolean }> {
   const admin = createAdminClient();
-  if (!admin) return { applicants: [], schemaMissing: false };
+  const supabase = await createClient();
+  const reader = admin ?? supabase;
 
-  const { data: job } = await admin
+  const { data: job, error: jobErr } = await reader
     .from("jobs")
     .select("requester_id")
     .eq("id", jobId)
     .maybeSingle();
 
+  if (jobErr) {
+    console.error(`[data:listJobApplicants] select job ${jobId} error:`, jobErr);
+  }
+
   if (!job || (!viewer.isAdmin && job.requester_id !== viewer.userId)) {
     return { applicants: [], schemaMissing: false };
   }
 
-  const { data: apps, error } = await admin
+  const { data: apps, error } = await reader
     .from("job_applications")
     .select("id, applicant_id, status, created_at")
     .eq("job_id", jobId)
     .order("created_at", { ascending: true });
 
   if (error) {
+    console.error(`[data:listJobApplicants] select job_applications error:`, error);
     if (isMissingApplicationsTable(error.message, error.code)) {
       return { applicants: [], schemaMissing: true };
     }
@@ -564,40 +580,58 @@ export async function listJobApplicants(
     id_photo_path?: string | null;
     id_photo_kind?: string | null;
     withdrawn_at?: string | null;
-    profile_regions?: RegionRow[];
   };
 
   let profileRows: ApplicantProfileRow[] = [];
-  const primary = await admin
+  // 관계 조인 임베딩(profile_regions) 에러를 방지하기 위해 profiles 단독 쿼리 실행
+  const { data: profData, error: profErr } = await reader
     .from("profiles")
     .select(
-      "id, member_type, company_name, contact_name, phone, company_phone, base_location, status, id_photo_path, id_photo_kind, profile_regions(sido, sigungu)",
+      "id, member_type, company_name, contact_name, phone, company_phone, base_location, status, id_photo_path, id_photo_kind, withdrawn_at",
     )
     .in("id", applicantIds);
 
   if (
-    primary.error &&
-    (primary.error.code === "42703" ||
-      primary.error.code === "PGRST204" ||
-      primary.error.message.includes("company_phone") ||
-      primary.error.message.includes("id_photo_kind") ||
-      primary.error.message.includes("id_photo_path"))
+    profErr &&
+    (profErr.code === "42703" ||
+      profErr.code === "PGRST204" ||
+      profErr.message.includes("company_phone") ||
+      profErr.message.includes("id_photo_kind") ||
+      profErr.message.includes("id_photo_path") ||
+      profErr.message.includes("withdrawn_at"))
   ) {
-    const mid = await admin
+    const mid = await reader
       .from("profiles")
-      .select("id, member_type, company_name, contact_name, phone, base_location, status, id_photo_path, profile_regions(sido, sigungu)")
+      .select("id, member_type, company_name, contact_name, phone, base_location, status, id_photo_path")
       .in("id", applicantIds);
     if (mid.error) {
-      const retry = await admin
+      const retry = await reader
         .from("profiles")
-        .select("id, member_type, company_name, contact_name, phone, base_location, status, profile_regions(sido, sigungu)")
+        .select("id, member_type, company_name, contact_name, phone, base_location, status")
         .in("id", applicantIds);
       profileRows = (retry.data as unknown as ApplicantProfileRow[]) ?? [];
     } else {
       profileRows = (mid.data as unknown as ApplicantProfileRow[]) ?? [];
     }
   } else {
-    profileRows = (primary.data as unknown as ApplicantProfileRow[]) ?? [];
+    profileRows = (profData as unknown as ApplicantProfileRow[]) ?? [];
+  }
+
+  // profile_regions는 별도 안전 쿼리로 조회하여 외래키 임베딩 오류를 원천 차단
+  const regionsMap = new Map<string, RegionRow[]>();
+  try {
+    const { data: regRows } = await reader
+      .from("profile_regions")
+      .select("profile_id, sido, sigungu")
+      .in("profile_id", applicantIds);
+    for (const r of (regRows ?? []) as Array<{ profile_id: string; sido: string; sigungu: string }>) {
+      if (!regionsMap.has(r.profile_id)) {
+        regionsMap.set(r.profile_id, []);
+      }
+      regionsMap.get(r.profile_id)?.push({ sido: r.sido, sigungu: r.sigungu });
+    }
+  } catch (regErr) {
+    console.warn(`[data:listJobApplicants] profile_regions query fallback:`, regErr);
   }
 
   const statsMap = await getWorkerRatingStatsMap(applicantIds);
@@ -606,7 +640,27 @@ export async function listJobApplicants(
 
   for (const app of appRows) {
     const p = byId.get(app.applicant_id);
-    if (!p) continue;
+    if (!p) {
+      // 프로필 조회가 누락되더라도 지원자 레코드 자체는 기본값으로 보존하여 노출
+      applicants.push({
+        applicationId: app.id,
+        applicantId: app.applicant_id,
+        memberType: "freelancer",
+        companyName: "회원",
+        contactName: "작업희망자",
+        phone: "-",
+        companyPhone: null,
+        baseLocation: "-",
+        status: app.status,
+        hasIdPhoto: false,
+        idPhotoKind: "id_photo",
+        createdAt: app.created_at,
+        regions: regionsMap.get(app.applicant_id) ?? [],
+        ratingStats: statsMap.get(app.applicant_id) ?? { ...EMPTY_WORKER_RATING_STATS },
+      });
+      continue;
+    }
+
     // 탈퇴 처리된 계정의 대기 중 지원서는 의뢰자 선택 목록에서 즉시 제외
     if (app.status === "pending" && (p.withdrawn_at || p.base_location === "탈퇴회원")) {
       continue;
@@ -634,7 +688,7 @@ export async function listJobApplicants(
       hasIdPhoto: Boolean(photoPath),
       idPhotoKind: isLogo,
       createdAt: app.created_at,
-      regions: Array.isArray(p.profile_regions) ? p.profile_regions : [],
+      regions: regionsMap.get(app.applicant_id) ?? [],
       ratingStats: statsMap.get(app.applicant_id) ?? { ...EMPTY_WORKER_RATING_STATS },
     });
   }
@@ -693,7 +747,12 @@ export async function listHomeJobs(options?: {
     }
 
     if (error) return { jobs: [] as JobSummary[], error: error.message };
-    return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], options?.userId), error: null };
+    return {
+      jobs: await attachRequesterLabels((data ?? []) as JobSummary[], options?.userId, {
+        includeRequesterManageDetails: Boolean(options?.userId),
+      }),
+      error: null,
+    };
   }
 
   const supabase = await createClient();
@@ -704,7 +763,12 @@ export async function listHomeJobs(options?: {
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], options?.userId), error: null };
+  return {
+    jobs: await attachRequesterLabels((data ?? []) as JobSummary[], options?.userId, {
+      includeRequesterManageDetails: Boolean(options?.userId),
+    }),
+    error: null,
+  };
 }
 
 export async function getJobDetail(id: string, viewer?: { userId?: string; approved?: boolean; isAdmin?: boolean }) {
@@ -811,6 +875,11 @@ export async function getJobDetail(id: string, viewer?: { userId?: string; appro
     return { ok: false as const, code: body?.code ?? "error", message: "의뢰를 찾지 못했습니다." };
   }
   const job = mapJobDetail(body.job);
+
+  // 접속 세션 회원 ID가 의뢰 등록자 ID와 일치할 경우 isRequester 권한을 항상 참으로 보장
+  if (viewer?.userId && (body.job.requester_id === viewer.userId || job.requesterId === viewer.userId)) {
+    job.isRequester = true;
+  }
 
   // 매칭 작업자 사진·로고 종류, 별점/수행 건수, 해당 건 평가 내역 조회
   if (job.matchedProfileId) {

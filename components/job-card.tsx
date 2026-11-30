@@ -55,7 +55,7 @@ export function JobCard({
   const showMatchedCancelPolicy = mode === "requested" && displayStatus === "matched";
 
   const hasRequesterApplicantsList =
-    mode === "requested" && isOwner && displayStatus === "open" && Array.isArray(job.applicants);
+    isOwner && displayStatus === "open" && Array.isArray(job.applicants);
   const pendingApplicantList = hasRequesterApplicantsList
     ? (job.applicants ?? []).filter((a) => a.status === "pending")
     : [];
@@ -190,6 +190,13 @@ export function JobCard({
               >
                 {showApplicants ? "지원자 닫기" : `지원자 ${pendingApplicantList.length}명`}
               </button>
+            ) : isOwner && displayStatus === "open" && (job.applicant_count ?? 0) > 0 ? (
+              <Link
+                href={`/jobs/${job.id}`}
+                className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#c89516] bg-[#fdf8ed] px-2 text-[11px] font-extrabold text-[#092044] transition hover:bg-[#f8edd4]"
+              >
+                지원자 {job.applicant_count}명
+              </Link>
             ) : null}
 
             {mode === "requested" &&

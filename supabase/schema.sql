@@ -1587,6 +1587,26 @@ create policy job_applications_select on public.job_applications
     )
   );
 
+drop policy if exists job_applications_insert on public.job_applications;
+create policy job_applications_insert on public.job_applications
+  for insert to authenticated
+  with check (
+    applicant_id = auth.uid()
+  );
+
+drop policy if exists job_applications_update on public.job_applications;
+create policy job_applications_update on public.job_applications
+  for update to authenticated
+  using (
+    public.is_admin_user()
+    or applicant_id = auth.uid()
+    or exists (
+      select 1 from public.jobs j
+      where j.id = job_applications.job_id
+        and j.requester_id = auth.uid()
+    )
+  );
+
 create or replace function public.apply_for_job(p_job_id uuid)
 returns jsonb
 language plpgsql
