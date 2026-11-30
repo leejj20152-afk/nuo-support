@@ -78,6 +78,7 @@ export async function createJob(input: {
   addressDetail?: string;
   workType: string;
   visitLocal: string;
+  isUrgent?: boolean;
   description: string;
   feeDigits: string;
   sendAlimtalk?: boolean;

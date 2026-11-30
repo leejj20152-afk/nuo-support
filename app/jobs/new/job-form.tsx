@@ -30,6 +30,7 @@ export function JobForm({
   const [sido, setSido] = useState("");
   const [sigungu, setSigungu] = useState("");
   const [workType, setWorkType] = useState<string>(WORK_TYPES[0]);
+  const [isUrgent, setIsUrgent] = useState(false);
   const [feeDigits, setFeeDigits] = useState("");
   const [sendAlimtalk, setSendAlimtalk] = useState(true);
   const [notifyCountDigits, setNotifyCountDigits] = useState("");
@@ -191,6 +192,7 @@ export function JobForm({
                 sigungu,
                 workType,
                 visitLocal: String(form.get("visitLocal") ?? ""),
+                isUrgent,
                 description: String(form.get("description") ?? ""),
                 feeDigits,
                 sendAlimtalk,
@@ -308,14 +310,27 @@ export function JobForm({
           </Field>
 
           <Field label="희망 방문 일시" hint="한국 시간 기준입니다.">
-            <input
-              name="visitLocal"
-              type="datetime-local"
-              required
-              min={minVisit}
-              defaultValue={seoulInputValue(2 * 60 * 60 * 1000)}
-              className={inputClass}
-            />
+            <div className="space-y-3">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={isUrgent}
+                  onChange={(e) => setIsUrgent(e.target.checked)}
+                  className="h-4 w-4 rounded border-[#dfe6ee] text-[#092044] focus:ring-[#092044]"
+                />
+                <span className="text-sm font-bold text-[#092044]">당일긴급 (날짜·시간 지정 없이 즉시 요청)</span>
+              </label>
+              {!isUrgent ? (
+                <input
+                  name="visitLocal"
+                  type="datetime-local"
+                  required
+                  min={minVisit}
+                  defaultValue={seoulInputValue(2 * 60 * 60 * 1000)}
+                  className={inputClass}
+                />
+              ) : null}
+            </div>
           </Field>
 
           <Field

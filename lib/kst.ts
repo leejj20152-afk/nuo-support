@@ -152,12 +152,15 @@ export function formatKstDateTime(input: Date | string | number): string {
 }
 
 /**
- * KST 기준 방문·일시 표시 포맷: "2026. 11. 30. (월) 15:30"
+ * KST 기준 방문·일시 표시 포맷 (분 단위 제외): "2026. 11. 30. (월) 15시"
+ * 만약 값이 당일긴급을 의미하면 "당일긴급"을 반환합니다.
  */
 export function formatKstVisit(input: Date | string | number): string {
-  const parts = getKstParts(input);
+  const ms = typeof input === "string" ? Date.parse(input) : (input instanceof Date ? input.getTime() : input);
+  if (ms === 0) return "당일긴급";
+  const parts = getKstParts(ms);
   if (!parts) return "-";
-  return `${parts.year}. ${pad2(parts.month)}. ${pad2(parts.day)}. (${parts.weekdayKo}) ${pad2(parts.hour)}:${pad2(parts.minute)}`;
+  return `${parts.year}. ${pad2(parts.month)}. ${pad2(parts.day)}. (${parts.weekdayKo}) ${pad2(parts.hour)}시`;
 }
 
 /**

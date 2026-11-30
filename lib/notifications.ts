@@ -34,17 +34,22 @@ function jobLink(jobId: string) {
 }
 
 function openTemplateVariables(
-  job: Pick<Job, "sido" | "sigungu" | "visit_at" | "work_type" | "description">,
+  job: Pick<Job, "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">,
   contact: string,
-  detail?: string,
+  requesterCompany?: string,
 ) {
   const regionLabel = `${shortSido(job.sido)} ${job.sigungu}`.trim();
+  const detail = clip(job.description) || "내용 없음";
+  const feeText = typeof job.fee === "number" && job.fee > 0 ? `${job.fee.toLocaleString()}원` : "협의";
+
   return {
-    "#{가맹점명}": clip(`${regionLabel} (${job.work_type})`, 80) || "현장",
+    "#{의뢰업체}": clip(requesterCompany || "회원사", 50),
+    "#{연락처}": contact || "연락처 없음",
+    "#{의뢰지역}": regionLabel,
     "#{업무희망일}": formatVisit(job.visit_at),
     "#{의뢰유형}": clip(job.work_type, 30) || "기타작업",
-    "#{연락처}": contact || "연락처 없음",
-    "#{의뢰내용}": detail || clip(job.description) || "내용 없음",
+    "#{의뢰내용}": detail,
+    "#{의뢰금액}": feeText,
   };
 }
 
@@ -57,7 +62,8 @@ export async function notifyJobOpened(
   if (members.length === 0) return { mode: "empty", sentCount: 0, dryRunCount: 0, failedCount: 0 };
 
   const requester = await loadRequester(job.requester_id);
-  const variables = openTemplateVariables(job, requester ? formatPhone(requester.phone) : "");
+  const requesterCompany = requester?.member_type === "freelancer" ? "개인 프리랜서" : requester?.company_name;
+  const variables = openTemplateVariables(job, requester ? formatPhone(requester.phone) : "", requesterCompany);
   const link = jobLink(job.id);
   let dryRunCount = 0;
   let sentCount = 0;
@@ -65,13 +71,17 @@ export async function notifyJobOpened(
 
   const sendPromises = members.map(async (member) => {
     const text = [
-      "[누오서포트] 새 현장 의뢰",
-      `가맹점명: ${variables["#{가맹점명}"]}`,
-      `업무희망일: ${variables["#{업무희망일}"]}`,
-      `의뢰유형: ${variables["#{의뢰유형}"]}`,
-      `연락처: ${variables["#{연락처}"]}`,
-      `의뢰내용: ${variables["#{의뢰내용}"]}`,
-      `수락 화면: ${link}`,
+      "[누오서포트] 업무의뢰서 접수 안내",
+      "",
+      `■ 의뢰업체 : ${variables["#{의뢰업체}"]}`,
+      `■ 의뢰자 연락처 : ${variables["#{연락처}"]}`,
+      `■ 의뢰지역 : ${variables["#{의뢰지역}"]}`,
+      `■ 작업희망일 : ${variables["#{업무희망일}"]}`,
+      `■ 의뢰유형 : ${variables["#{의뢰유형}"]}`,
+      `■ 의뢰내용 : ${variables["#{의뢰내용}"]}`,
+      `■ 의뢰금액 : ${variables["#{의뢰금액}"]}`,
+      "",
+      link,
     ].join("\n");
 
     try {
@@ -151,13 +161,12 @@ export async function notifyJobMatched(jobId: string) {
   const text = [
     "[누오서포트] 현장 의뢰 매칭이 성사되었습니다",
     "",
-    `업체명: ${companyDisplay}`,
-    `담당자: ${accepterProfile.contact_name}`,
-    `연락처: ${phone}`,
-    `평점/수행: ${ratingLine}`,
-    `활동 지역: ${activityAreas}`,
-    `현장 지역: ${area}`,
-    `작업 유형: ${job.work_type}`,
+    `■ 의뢰업체 : ${companyDisplay}`,
+    `■ 수락자 연락처 : ${phone}`,
+    `■ 활동 지역 : ${activityAreas}`,
+    `■ 현장 지역 : ${area}`,
+    `■ 작업 유형 : ${job.work_type}`,
+    `■ 평점/수행 : ${ratingLine}`,
     "",
     "아래 링크에서 매칭된 작업자의 등록 이미지·평점·프로필 상세를 바로 확인하실 수 있습니다.",
     workerProfileUrl,
@@ -220,15 +229,21 @@ async function notifyRequesterStatus(jobId: string, detail: string, templateId: 
 
   const typedJob = job as Job;
   const contactProfile = contact as Profile;
-  const variables = openTemplateVariables(typedJob, formatPhone(contactProfile.phone), clip(detail, 180));
+  const requesterCompany = requesterProfile?.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile?.company_name;
+  const variables = openTemplateVariables(typedJob, formatPhone(contactProfile.phone), requesterCompany);
   const text = [
-    "[누오서포트] 의뢰 상태",
-    `가맹점명: ${variables["#{가맹점명}"]}`,
-    `업무희망일: ${variables["#{업무희망일}"]}`,
-    `의뢰유형: ${variables["#{의뢰유형}"]}`,
-    `연락처: ${variables["#{연락처}"]}`,
-    `의뢰내용: ${variables["#{의뢰내용}"]}`,
-    `의뢰 화면: ${jobLink(jobId)}`,
+    "[누오서포트] 의뢰 상태 안내",
+    `■ 의뢰업체 : ${variables["#{의뢰업체}"]}`,
+    `■ 의뢰자 연락처 : ${variables["#{연락처}"]}`,
+    `■ 의뢰지역 : ${variables["#{의뢰지역}"]}`,
+    `■ 작업희망일 : ${variables["#{업무희망일}"]}`,
+    `■ 의뢰유형 : ${variables["#{의뢰유형}"]}`,
+    `■ 의뢰내용 : ${variables["#{의뢰내용}"]}`,
+    `■ 의뢰금액 : ${variables["#{의뢰금액}"]}`,
+    "",
+    `상태 변경: ${detail}`,
+    "",
+    jobLink(jobId),
   ].join("\n");
 
   return sendAlimtalk({
@@ -308,7 +323,7 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
     `의뢰 지역: ${area}`,
     `의뢰 유형: ${job.work_type}`,
     "",
-    "앱에서 작업희망자 정보를 확인하고 최종 매칭을 선택해 주세요.",
+    "의뢰 목록이나 앱 알림에서 희망자 프로필 및 평점을 확인하고 매칭을 수락해 주세요.",
     detailUrl,
   ].join("\n");
 

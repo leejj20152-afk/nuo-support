@@ -165,6 +165,7 @@ export function parseJob(input: {
   addressDetail?: string;
   workType: string;
   visitLocal: string;
+  isUrgent?: boolean;
   description: string;
   feeDigits: string;
 }) {
@@ -175,15 +176,20 @@ export function parseJob(input: {
   const workType = (WORK_TYPES as readonly string[]).includes(input.workType) ? input.workType : "";
   if (!workType) return { ok: false as const, message: "의뢰유형을 선택해 주세요." };
 
-  if (!input.visitLocal) {
-    return { ok: false as const, message: "희망 방문 일시를 선택해 주세요." };
-  }
-  const visitAt = seoulLocalToIso(input.visitLocal);
-  if (Number.isNaN(Date.parse(visitAt))) {
-    return { ok: false as const, message: "희망 방문 일시를 다시 선택해 주세요." };
-  }
-  if (Date.parse(visitAt) < Date.now() - 5 * 60 * 1000) {
-    return { ok: false as const, message: "희망 방문 일시는 현재 이후로 선택해 주세요." };
+  let visitAt = "";
+  if (input.isUrgent) {
+    visitAt = new Date(0).toISOString(); // 1970-01-01T00:00:00.000Z
+  } else {
+    if (!input.visitLocal) {
+      return { ok: false as const, message: "희망 방문 일시를 선택해 주세요." };
+    }
+    visitAt = seoulLocalToIso(input.visitLocal);
+    if (Number.isNaN(Date.parse(visitAt))) {
+      return { ok: false as const, message: "희망 방문 일시를 다시 선택해 주세요." };
+    }
+    if (Date.parse(visitAt) < Date.now() - 5 * 60 * 1000) {
+      return { ok: false as const, message: "희망 방문 일시는 현재 이후로 선택해 주세요." };
+    }
   }
 
   const description = input.description.trim();
