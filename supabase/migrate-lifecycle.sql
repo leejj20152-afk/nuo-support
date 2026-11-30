@@ -432,8 +432,9 @@ begin
 end;
 $$;
 
+-- 즉시 수락은 비활성화되었습니다. supabase/migrate-disable-instant-accept.sql 참고.
 revoke all on function public.accept_job(uuid) from public;
-grant execute on function public.accept_job(uuid) to authenticated;
+revoke all on function public.accept_job(uuid) from authenticated;
 
 revoke all on function public.complete_job(uuid) from public;
 grant execute on function public.complete_job(uuid) to authenticated;

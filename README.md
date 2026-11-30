@@ -53,7 +53,7 @@ npm run dev
 - 가입 직후 `profiles.status`는 `pending`입니다. 트리거와 화면, RLS, `accept_job`이 모두 승인 전 등록·수락을 막습니다.
 - 프리랜서 업체명은 `프리랜서`로 저장되고, 선착순 안내 이름은 담당자 이름을 씁니다.
 - 의뢰 등록 시 `matching_members(시/도, 시/군/구)`가 그 지역을 활동 지역으로 둔 `approved` 회원만 고릅니다.
-- 수락은 `accept_job` 한 트랜잭션에서 의뢰 행을 `FOR UPDATE`로 잠급니다. 먼저 잠근 사람만 `matched`가 되고, 이어서 들어온 호출은 `{이름}이/가 이미 수락하였습니다`를 받습니다.
+- 작업자의 `작업희망`은 `apply_for_job`으로 `job_applications`(pending)만 기록합니다. 지원자가 1명이어도 자동 매칭되지 않으며, 의뢰자가 `select_job_applicant`로 직접 선택할 때만 `matched` 전환과 매칭 완료 알림이 발생합니다. 선착순 `accept_job`은 `supabase/migrate-disable-instant-accept.sql`로 실행 권한이 회수됩니다.
 - 연락처는 매칭된 의뢰자와 수락자(그리고 관리자)에게만 `get_job_detail`이 돌려줍니다.
 - `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_FROM` 중 하나라도 없으면 예외 없이 서버 콘솔에 `[solapi:dry-run]` 문구가 출력됩니다.
 

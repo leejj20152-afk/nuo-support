@@ -79,7 +79,7 @@ export default async function JobPage({
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
-      <PageHeader title="현장 의뢰" description="작업희망 신청 또는 즉시 수락으로 매칭하며, 담당자 연락처는 매칭 완료 후에만 공개됩니다." />
+      <PageHeader title="현장 의뢰" description="작업희망 신청 후 의뢰자가 작업자를 직접 선택해야 매칭되며, 담당자 연락처는 매칭 완료 후에만 공개됩니다." />
       {!result.ok ? (
         <div className="px-4 pt-4">
           {result.code === "not_approved" ? (
@@ -179,9 +179,9 @@ function JobBody({
         <Notice tone="warn">이전 수락이 취소되어 다시 모집 중입니다.</Notice>
       ) : null}
       {job.status === "open" && !job.isRequester ? (
-        <Notice>같은 활동 지역의 승인 회원만 수락할 수 있습니다. 연락처는 수락한 뒤에 공개됩니다.</Notice>
+        <Notice>작업희망을 신청하면 의뢰자가 지원자 중에서 직접 선택해 매칭을 확정합니다. 연락처는 매칭 확정 후에 공개됩니다.</Notice>
       ) : null}
-      {job.isRequester && job.status === "open" && !job.lastCancelledAt ? <Notice>작업희망 신청 또는 수락을 기다리는 중입니다.</Notice> : null}
+      {job.isRequester && job.status === "open" && !job.lastCancelledAt ? <Notice>작업희망 신청을 기다리는 중입니다. 지원자가 1명이어도 아래에서 직접 선택해야 매칭이 확정됩니다.</Notice> : null}
       {job.completedAt ? <Notice tone="ok">작업 완료가 보고되었습니다.</Notice> : null}
       {job.completedAt && (job.isRequester || job.isAccepter) ? (
         <JobRatingCard

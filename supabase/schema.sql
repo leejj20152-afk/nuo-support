@@ -510,10 +510,9 @@ as $$
 $$;
 
 -- ---------------------------------------------------------------------------
--- 선착순 수락
--- 한 트랜잭션 안에서 의뢰 행을 FOR UPDATE로 잠급니다.
--- 먼저 잠근 호출만 open -> matched 로 바꾸고, 대기 중이던 호출은
--- 잠금이 풀린 뒤 matched 를 읽고 already_matched 를 반환합니다.
+-- 즉시 수락(선착순 자동 매칭) 비활성화
+-- 작업희망은 apply_for_job 으로 pending 지원만 남기고,
+-- matched 전환은 의뢰자가 select_job_applicant 로 직접 선택할 때만 일어납니다.
 -- ---------------------------------------------------------------------------
 
 create or replace function public.accept_job(p_job_id uuid)
@@ -522,96 +521,8 @@ language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-  v_user uuid := auth.uid();
-  v_profile public.profiles%rowtype;
-  v_job public.jobs%rowtype;
-  v_label text;
-  v_updated integer;
 begin
-  if v_user is null then
-    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
-  end if;
-
-  select * into v_profile from public.profiles where id = v_user;
-  if not found then
-    return jsonb_build_object('ok', false, 'code', 'no_profile');
-  end if;
-
-  if v_profile.status <> 'approved' then
-    return jsonb_build_object('ok', false, 'code', 'not_approved');
-  end if;
-
-  select * into v_job
-  from public.jobs
-  where id = p_job_id
-  for update;
-
-  if not found then
-    return jsonb_build_object('ok', false, 'code', 'not_found');
-  end if;
-
-  if v_job.requester_id = v_user then
-    return jsonb_build_object('ok', false, 'code', 'own_job');
-  end if;
-
-  if not exists (
-    select 1 from public.profile_regions r
-    where r.profile_id = v_user
-      and r.sido = v_job.sido
-      and r.sigungu = v_job.sigungu
-  ) then
-    return jsonb_build_object('ok', false, 'code', 'outside_region');
-  end if;
-
-  if v_job.status = 'matched' or v_job.completed_at is not null then
-    select public.profile_label(p.member_type, p.company_name, p.contact_name)
-      into v_label
-    from public.profiles p
-    where p.id = v_job.matched_profile_id;
-
-    return jsonb_build_object(
-      'ok', false,
-      'code', 'already_matched',
-      'accepter_label', coalesce(v_label, '다른 회원')
-    );
-  end if;
-
-  if v_job.status <> 'open' then
-    return jsonb_build_object('ok', false, 'code', 'not_open');
-  end if;
-
-  update public.jobs
-  set status = 'matched',
-      matched_profile_id = v_user,
-      matched_at = now()
-  where id = p_job_id
-    and status = 'open'
-    and requester_id <> v_user;
-
-  get diagnostics v_updated = row_count;
-
-  if v_updated <> 1 then
-    select * into v_job from public.jobs where id = p_job_id;
-    if not found then
-      return jsonb_build_object('ok', false, 'code', 'not_found');
-    end if;
-    if v_job.status = 'matched' then
-      select public.profile_label(p.member_type, p.company_name, p.contact_name)
-        into v_label
-      from public.profiles p
-      where p.id = v_job.matched_profile_id;
-
-      return jsonb_build_object(
-        'ok', false,
-        'code', 'already_matched',
-        'accepter_label', coalesce(v_label, '다른 회원')
-      );
-    end if;
-    return jsonb_build_object('ok', false, 'code', 'not_open');
-  end if;
-
-  return jsonb_build_object('ok', true, 'code', 'matched');
+  return jsonb_build_object('ok', false, 'code', 'requester_selection_required');
 end;
 $$;
 
@@ -888,8 +799,10 @@ $$;
 revoke all on function public.matching_members(text, text, uuid) from public;
 grant execute on function public.matching_members(text, text, uuid) to service_role;
 
+-- 즉시 수락(선착순 자동 매칭)은 사용하지 않습니다. 매칭은 select_job_applicant 로 의뢰자가 직접 확정합니다.
 revoke all on function public.accept_job(uuid) from public;
-grant execute on function public.accept_job(uuid) to authenticated;
+revoke all on function public.accept_job(uuid) from anon;
+revoke all on function public.accept_job(uuid) from authenticated;
 
 revoke all on function public.complete_job(uuid) from public;
 grant execute on function public.complete_job(uuid) to authenticated;

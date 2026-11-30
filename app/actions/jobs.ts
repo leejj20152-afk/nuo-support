@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { alreadyAcceptedMessage } from "@/lib/format";
 import { getRatingEligibility, nowKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
 import {
@@ -460,51 +459,6 @@ async function insertJobRow(
   return { ok: true as const, job: data as Job };
 }
 
-export async function acceptJob(jobId: string) {
-  const session = await getSessionContext({ includeRegions: false });
-  if (!session.user || !session.profile) {
-    return { ok: false as const, code: "unauthenticated", message: "로그인한 뒤 수락할 수 있습니다." };
-  }
-  if (session.profile.status !== "approved") {
-    return { ok: false as const, code: "not_approved", message: "승인된 회원만 작업을 수락할 수 있습니다." };
-  }
-
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("accept_job", { p_job_id: jobId });
-  if (error) {
-    return { ok: false as const, code: "error", message: "수락 처리 중 오류가 났습니다. 잠시 후 다시 시도해 주세요." };
-  }
-
-  const body = (data ?? {}) as { ok?: boolean; code?: string; accepter_label?: string };
-  if (body.code === "already_matched") {
-    const label = body.accepter_label || "다른 회원";
-    return {
-      ok: false as const,
-      code: "already_matched",
-      accepterLabel: label,
-      message: alreadyAcceptedMessage(label),
-    };
-  }
-  if (body.code === "own_job") {
-    return { ok: false as const, code: "own_job", message: "본인이 등록한 의뢰는 수락할 수 없습니다." };
-  }
-  if (body.code === "not_approved") {
-    return { ok: false as const, code: "not_approved", message: "승인된 회원만 작업을 수락할 수 있습니다." };
-  }
-  if (body.code === "outside_region") {
-    return { ok: false as const, code: "outside_region", message: "이 의뢰의 활동 지역에 등록된 승인 회원만 수락할 수 있습니다." };
-  }
-  if (!body.ok) {
-    return { ok: false as const, code: body.code ?? "error", message: "지금은 이 의뢰를 수락할 수 없습니다." };
-  }
-
-  await notifyJobMatched(jobId);
-  revalidatePath("/");
-  revalidatePath("/jobs");
-  revalidatePath(`/jobs/${jobId}`);
-  return { ok: true as const, code: "matched" as const, message: "작업을 수락했습니다. 의뢰자 연락처가 공개되었습니다." };
-}
-
 export async function completeJob(jobId: string) {
   const session = await getSessionContext({ includeRegions: false });
   if (!session.user) {
@@ -815,7 +769,19 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
       return { ok: false as const, message: "선택한 작업희망자는 현재 매칭 가능한 승인 상태가 아닙니다." };
     }
 
-    const { error: updErr } = await admin
+    const { data: application } = await admin
+      .from("job_applications")
+      .select("id")
+      .eq("job_id", jobId)
+      .eq("applicant_id", applicantId)
+      .eq("status", "pending")
+      .maybeSingle();
+
+    if (!application) {
+      return { ok: false as const, message: "작업희망을 신청한 회원만 매칭할 수 있습니다." };
+    }
+
+    const { data: updatedRows, error: updErr } = await admin
       .from("jobs")
       .update({
         status: "matched",
@@ -823,10 +789,14 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
         matched_at: nowKstIso(),
       })
       .eq("id", jobId)
-      .eq("status", "open");
+      .eq("status", "open")
+      .select("id");
 
     if (updErr) {
       return { ok: false as const, message: "매칭 상태 저장 중 오류가 발생했습니다." };
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      return { ok: false as const, message: "이미 매칭되었거나 완료된 의뢰입니다." };
     }
 
     await admin
