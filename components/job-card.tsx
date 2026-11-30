@@ -128,16 +128,16 @@ export function JobCard({
             className="min-w-0 flex-1 space-y-1 py-0.5 active:opacity-80"
           >
             <div className="flex items-center gap-x-1.5 leading-tight">
-              <span className="min-w-0 max-w-[45%] truncate text-[13.5px] font-bold text-[#092044]">
+              <span className="min-w-0 shrink truncate text-[13.5px] font-bold text-[#092044]">
                 {requesterName}
               </span>
               <span className="shrink-0 text-[#cbd5e1]" aria-hidden="true">
                 ·
               </span>
-              <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#475569]">
+              <span className="min-w-0 shrink-[2] truncate text-xs font-medium text-[#475569]">
                 {regionText}
               </span>
-              <span className="ml-auto shrink-0 whitespace-nowrap pl-1 text-[10.5px] font-medium text-[#94a3b8]">
+              <span className="ml-auto shrink-0 whitespace-nowrap pl-1 text-[10px] font-medium text-[#94a3b8]">
                 {job.created_at ? formatDateDot(job.created_at) : "-"}
               </span>
             </div>

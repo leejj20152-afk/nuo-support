@@ -76,6 +76,7 @@ export async function sendAlimtalk(message: AlimtalkMessage) {
         message: {
           to: message.to.replace(/\D/g, ""),
           from,
+          text: message.text,
           kakaoOptions,
         },
       }),
