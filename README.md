@@ -55,6 +55,23 @@ npm run dev
 - 의뢰 등록 시 `matching_members(시/도, 시/군/구)`가 그 지역을 활동 지역으로 둔 `approved` 회원만 고릅니다.
 - 수락은 `accept_job` 한 트랜잭션에서 의뢰 행을 `FOR UPDATE`로 잠급니다. 먼저 잠근 사람만 `matched`가 되고, 이어서 들어온 호출은 `{이름}이/가 이미 수락하였습니다`를 받습니다.
 - 연락처는 매칭된 의뢰자와 수락자(그리고 관리자)에게만 `get_job_detail`이 돌려줍니다.
-- `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_FROM`, `SOLAPI_PF_ID`, 템플릿 ID 중 하나라도 없으면 예외 없이 서버 콘솔에 `[solapi:dry-run]` 문구가 출력됩니다.
+- `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_FROM` 중 하나라도 없으면 예외 없이 서버 콘솔에 `[solapi:dry-run]` 문구가 출력됩니다.
 
-새 의뢰 알림 변수는 `#{가맹점명}` `#{업무희망일}` `#{의뢰유형}` `#{연락처}` `#{의뢰내용}` 입니다. 현재 템플릿에는 링크 변수가 없어 수락은 앱의 내 지역 의뢰로 들어갑니다. 수락 알림은 `#{수락자}` `#{담당자}` `#{연락처}` `#{지역}` `#{작업}` `#{링크}` 입니다. 완료·취소 알림은 템플릿 ID가 없으면 dry-run입니다.
+### 알림톡 템플릿
+
+템플릿 원문(본문·변수·버튼)은 `lib/alimtalk-templates.ts` 한 곳에서 관리합니다.
+
+| 용도 | 환경변수 | 변수 |
+| --- | --- | --- |
+| 신규 의뢰 접수 | `SOLAPI_TPL_JOB_OPEN` | `#{의뢰업체}` `#{연락처}` `#{의뢰지역}` `#{작업희망일}` `#{의뢰유형}` `#{의뢰내용}` `#{의뢰금액}` `#{의뢰번호}` |
+| 작업자 매칭 완료 | `SOLAPI_TPL_JOB_MATCHED` | `#{의뢰업체명}` `#{의뢰자전화번호}` `#{의뢰자명}` `#{작업희망자명}` `#{의뢰번호}` |
+
+두 템플릿 모두 본문 하단과 `의뢰 상세 보기` 웹링크 버튼에 `https://nuo.positkorea.co.kr/jobs/#{의뢰번호}` 가 들어갑니다.
+
+발송 직전 솔라피에서 템플릿을 조회해 `APPROVED` 이고 본문이 `lib/alimtalk-templates.ts` 와 같을 때만 알림톡으로 보냅니다. 미승인·구버전 템플릿이면 같은 본문을 LMS로 대체 발송합니다(`SOLAPI_LMS_FALLBACK=off` 로 끌 수 있음). 완료·취소 알림은 승인 템플릿이 없어 서버 로그로만 남습니다.
+
+```bash
+node scripts/solapi-templates.mjs list            # 등록 템플릿·승인 상태·변수 조회 (ID 마스킹)
+node scripts/solapi-templates.mjs create open     # 원문으로 템플릿 등록, ID는 .env.solapi-open 에 저장
+node scripts/solapi-templates.mjs inspect open    # 카카오 검수 요청
+```

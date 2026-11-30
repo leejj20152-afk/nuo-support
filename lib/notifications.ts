@@ -1,6 +1,7 @@
 import "server-only";
 
-import { appBaseUrl, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { JOB_DETAIL_BASE_URL } from "@/lib/alimtalk-templates";
+import { formatPhone, formatVisit, shortSido } from "@/lib/format";
 import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Job, MatchingMember, Profile } from "@/lib/types";
@@ -28,11 +29,11 @@ function clip(text: string, max = 180) {
 }
 
 function jobLink(jobId: string) {
-  return `${appBaseUrl()}/jobs/${jobId}`;
+  return `${JOB_DETAIL_BASE_URL}${jobId}`;
 }
 
 function openTemplateVariables(
-  job: Pick<Job, "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">,
+  job: Pick<Job, "id" | "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">,
   contact: string,
   requesterCompany?: string,
 ) {
@@ -44,10 +45,11 @@ function openTemplateVariables(
     "#{의뢰업체}": clip(requesterCompany || "회원사", 50),
     "#{연락처}": contact || "연락처 없음",
     "#{의뢰지역}": regionLabel,
-    "#{업무희망일}": formatVisit(job.visit_at),
+    "#{작업희망일}": formatVisit(job.visit_at),
     "#{의뢰유형}": clip(job.work_type, 30) || "기타작업",
     "#{의뢰내용}": detail,
     "#{의뢰금액}": feeText,
+    "#{의뢰번호}": job.id,
   };
 }
 
@@ -62,33 +64,13 @@ export async function notifyJobOpened(
   const requester = await loadRequester(job.requester_id);
   const requesterCompany = requester?.member_type === "freelancer" ? "개인 프리랜서" : requester?.company_name;
   const variables = openTemplateVariables(job, requester ? formatPhone(requester.phone) : "", requesterCompany);
-  const link = jobLink(job.id);
   let dryRunCount = 0;
   let sentCount = 0;
   let failedCount = 0;
 
   const sendPromises = members.map(async (member) => {
-    const text = [
-      "[누오서포트] 업무의뢰서 접수 안내",
-      "",
-      `■ 의뢰업체 : ${variables["#{의뢰업체}"]}`,
-      `■ 의뢰자 연락처 : ${variables["#{연락처}"]}`,
-      `■ 의뢰지역 : ${variables["#{의뢰지역}"]}`,
-      `■ 작업희망일 : ${variables["#{업무희망일}"]}`,
-      `■ 의뢰유형 : ${variables["#{의뢰유형}"]}`,
-      `■ 의뢰내용 : ${variables["#{의뢰내용}"]}`,
-      `■ 의뢰금액 : ${variables["#{의뢰금액}"]}`,
-      "",
-      link,
-    ].join("\n");
-
     try {
-      return await sendAlimtalk({
-        to: member.phone,
-        text,
-        templateId: process.env.SOLAPI_TPL_JOB_OPEN,
-        variables,
-      });
+      return await sendAlimtalk({ to: member.phone, kind: "open", variables });
     } catch (sendErr) {
       console.error(`[notifications:sendAlimtalk] ${member.phone} 전송 실패:`, sendErr);
       return { ok: false, dryRun: false, reason: sendErr instanceof Error ? sendErr.message : "전송 오류" };
@@ -134,47 +116,27 @@ export async function notifyJobMatched(jobId: string) {
   const requesterProfile = requester as Profile;
   const accepterProfile = accepter as Profile;
   
-  const jobDetailUrl = `${appBaseUrl()}/jobs/${jobId}`;
-
   const requesterCompany =
     requesterProfile.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile.company_name;
 
-  const requesterPhone = formatPhone(requesterProfile.phone);
-
-  const text = [
-    "* 작업자 매칭 완료 알림 *",
-    "",
-    `■ 의뢰업체명 : ${requesterCompany}`,
-    `■ 의뢰자 전화번호 : ${requesterPhone}`,
-    "",
-    `${requesterProfile.contact_name}님이 ${accepterProfile.contact_name}님을 선택하였습니다. ${requesterProfile.contact_name}님과 즉시 소통하시고 작업 수행을 진행해주세요.`,
-    "",
-    jobDetailUrl,
-  ].join("\n");
-
-  await sendAlimtalk({
+  const result = await sendAlimtalk({
     to: accepterProfile.phone,
-    text,
-    templateId: process.env.SOLAPI_TPL_JOB_MATCHED,
+    kind: "matched",
     variables: {
-      "#{의뢰업체명}": requesterCompany,
-      "#{의뢰자 전화번호}": requesterPhone,
-      "#{의뢰자명}": requesterProfile.contact_name,
-      "#{작업희망자명}": accepterProfile.contact_name,
-      "#{의뢰링크}": jobDetailUrl,
+      "#{의뢰업체명}": clip(requesterCompany || "회원사", 50),
+      "#{의뢰자전화번호}": formatPhone(requesterProfile.phone) || "연락처 없음",
+      "#{의뢰자명}": requesterProfile.contact_name || "의뢰자",
+      "#{작업희망자명}": accepterProfile.contact_name || "작업자",
+      "#{의뢰번호}": jobId,
     },
-    buttons: [
-      {
-        buttonType: "WL",
-        buttonName: "의뢰 상세 보기",
-        linkMo: jobDetailUrl,
-        linkPc: jobDetailUrl,
-      },
-    ],
   });
+  if (!result.ok) console.error(`[solapi] 매칭 완료 알림 실패 (job ${jobId}): ${result.reason}`);
 }
 
-async function notifyRequesterStatus(jobId: string, detail: string, templateId: string | undefined, contactProfileId: string) {
+/**
+ * 완료·취소 상태 알림은 카카오 승인 템플릿이 없어 서버 로그로만 남깁니다.
+ */
+async function notifyRequesterStatus(jobId: string, detail: string, contactProfileId: string) {
   const admin = createAdminClient();
   if (!admin) {
     console.info(`[solapi:dry-run] 상태 알림을 건너뜁니다. SUPABASE_SERVICE_ROLE_KEY 없음 (job ${jobId})`);
@@ -210,41 +172,26 @@ async function notifyRequesterStatus(jobId: string, detail: string, templateId: 
     `■ 의뢰업체 : ${variables["#{의뢰업체}"]}`,
     `■ 의뢰자 연락처 : ${variables["#{연락처}"]}`,
     `■ 의뢰지역 : ${variables["#{의뢰지역}"]}`,
-    `■ 작업희망일 : ${variables["#{업무희망일}"]}`,
+    `■ 작업희망일 : ${variables["#{작업희망일}"]}`,
     `■ 의뢰유형 : ${variables["#{의뢰유형}"]}`,
     `■ 의뢰내용 : ${variables["#{의뢰내용}"]}`,
     `■ 의뢰금액 : ${variables["#{의뢰금액}"]}`,
     "",
     `상태 변경: ${detail}`,
     "",
-    jobLink(jobId),
+    `▶ 의뢰 상세: ${jobLink(jobId)}`,
   ].join("\n");
 
-  return sendAlimtalk({
-    to: (requesterProfile as Profile).phone,
-    text,
-    templateId,
-    variables,
-  });
+  console.info(`[solapi:dry-run] to=${(requesterProfile as Profile).phone} reason=상태 알림 템플릿 없음\n${text}`);
+  return { dryRun: true as const };
 }
 
 export async function notifyJobCompleted(jobId: string, accepterId: string) {
-  const result = await notifyRequesterStatus(
-    jobId,
-    "작업이 완료되었습니다.",
-    process.env.SOLAPI_TPL_JOB_COMPLETED,
-    accepterId,
-  );
-  return result;
+  return notifyRequesterStatus(jobId, "작업이 완료되었습니다.", accepterId);
 }
 
 export async function notifyJobCancelled(jobId: string, cancellerId: string, reason: string) {
-  return notifyRequesterStatus(
-    jobId,
-    `수락이 취소되었습니다. 사유: ${reason}`,
-    process.env.SOLAPI_TPL_JOB_CANCELLED,
-    cancellerId,
-  );
+  return notifyRequesterStatus(jobId, `수락이 취소되었습니다. 사유: ${reason}`, cancellerId);
 }
 
 /**
