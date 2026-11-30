@@ -36,7 +36,8 @@ create policy jobs_insert on public.jobs
     )
   );
 
--- 승인 회원이 작업완료 건도 목록에서 선택 열람할 수 있도록 select 정책 확장 (연락처는 여전히 비공개)
+-- 당사자·관리자 외에는 같은 지역의 진행 중(미보관) 의뢰만 직접 조회 가능.
+-- 전체 목록·완료 의뢰 열람은 서버(service_role) 조회로 처리합니다.
 drop policy if exists jobs_select on public.jobs;
 create policy jobs_select on public.jobs
   for select to authenticated
@@ -45,11 +46,16 @@ create policy jobs_select on public.jobs
     or requester_id = auth.uid()
     or matched_profile_id = auth.uid()
     or (
-      status in ('open', 'matched', 'completed')
+      status in ('open', 'matched')
+      and completed_at is null
       and archived_at is null
       and exists (
         select 1 from public.profiles p
         where p.id = auth.uid() and p.status = 'approved'
+      )
+      and exists (
+        select 1 from public.profile_regions r
+        where r.profile_id = auth.uid() and r.sido = jobs.sido and r.sigungu = jobs.sigungu
       )
     )
   );
