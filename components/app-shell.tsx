@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 
 const items = [
   { href: "/", label: "홈", icon: "home" },
-  { href: "/jobs", label: "의뢰", icon: "list" },
-  { href: "/jobs/new", label: "등록", icon: "plus" },
+  { href: "/jobs", label: "내 의뢰", icon: "list" },
+  { href: "/market", label: "마켓", icon: "market" },
   { href: "/me", label: "내 정보", icon: "user" },
 ] as const;
 
@@ -15,8 +15,8 @@ type IconName = (typeof items)[number]["icon"];
 
 function isActive(href: string, pathname: string) {
   if (href === "/") return pathname === "/";
-  if (href === "/jobs/new") return pathname.startsWith("/jobs/new");
-  if (href === "/jobs") return pathname === "/jobs" || /^\/jobs\/[^/]+$/.test(pathname);
+  if (href === "/jobs") return pathname === "/jobs" || pathname.startsWith("/jobs/");
+  if (href === "/market") return pathname === "/market" || pathname.startsWith("/ads/");
   return pathname === href;
 }
 
@@ -106,11 +106,13 @@ function NavIcon({ name, active }: { name: IconName; active: boolean }) {
       </svg>
     );
   }
-  if (name === "plus") {
+  if (name === "market") {
     return (
       <svg {...common} aria-hidden="true">
-        <rect x="4" y="4" width="16" height="16" rx="5" fill={active ? "#092044" : "none"} stroke={stroke} />
-        <path d="M12 8v8M8 12h8" stroke={active ? "#fff" : stroke} />
+        <path d="M3.5 9.5 5.2 4.5h13.6l1.7 5" />
+        <path d="M3.5 9.5a2.8 2.8 0 0 0 5.6 0 2.8 2.8 0 0 0 5.8 0 2.8 2.8 0 0 0 5.6 0" />
+        <path d="M5 12v7.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V12" />
+        <path d="M10 20.5v-5h4v5" />
       </svg>
     );
   }

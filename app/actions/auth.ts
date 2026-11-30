@@ -8,7 +8,7 @@ import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-import type { ActivityPurpose } from "@/lib/types";
+import type { ActivityPurpose, IdPhotoKind } from "@/lib/types";
 import { parseSignup } from "@/lib/validators";
 import type { Region } from "@/lib/regions";
 
@@ -24,18 +24,39 @@ function authMessage(message: string) {
     return "이메일 인증을 마친 뒤 로그인해 주세요.";
   }
   if (lower.includes("database error")) {
-    return "가입을 저장하지 못했습니다. 전화번호가 이미 등록됐거나 schema.sql 실행 여부를 확인해 주세요.";
+    return "가입을 저장하지 못했습니다. 전화번호가 이미 등록됐거나 DB 설정 여부를 확인해 주세요.";
   }
   return "요청을 처리하지 못했습니다. 입력값을 다시 확인해 주세요.";
 }
+
+type ParsedSignupValue = {
+  memberType: "company" | "freelancer";
+  activityPurpose: ActivityPurpose;
+  idPhotoKind: IdPhotoKind;
+  companyName: string;
+  businessNumber: string | null;
+  contactName: string;
+  phone: string;
+  companyPhone: string;
+  postcode: string | null;
+  companyAddress: string;
+  companyAddressDetail: string | null;
+  baseLocation: string;
+  regions: Region[];
+};
 
 export async function signUp(input: {
   memberType: string;
   activityPurpose?: string;
   companyName: string;
+  businessNumber?: string;
   contactName: string;
   phone: string;
-  baseLocation: string;
+  companyPhone?: string;
+  postcode?: string;
+  companyAddress?: string;
+  companyAddressDetail?: string;
+  baseLocation?: string;
   email: string;
   password: string;
   regions: Region[];
@@ -61,9 +82,15 @@ export async function signUp(input: {
         member_type: parsed.value.memberType,
         activity_purpose: parsed.value.activityPurpose,
         company_name: parsed.value.companyName,
+        business_number: parsed.value.businessNumber,
         contact_name: parsed.value.contactName,
         phone: parsed.value.phone,
+        company_phone: parsed.value.companyPhone,
+        postcode: parsed.value.postcode,
+        company_address: parsed.value.companyAddress,
+        company_address_detail: parsed.value.companyAddressDetail,
         base_location: parsed.value.baseLocation,
+        id_photo_kind: parsed.value.idPhotoKind,
         regions: parsed.value.regions,
       },
     },
@@ -105,9 +132,15 @@ export async function signUpWithForm(formData: FormData) {
     memberType: String(formData.get("memberType") ?? ""),
     activityPurpose: String(formData.get("activityPurpose") ?? "both"),
     companyName: String(formData.get("companyName") ?? ""),
+    businessNumber: String(formData.get("businessNumber") ?? ""),
     contactName: String(formData.get("contactName") ?? ""),
     phone: String(formData.get("phone") ?? ""),
+    companyPhone: String(formData.get("companyPhone") ?? ""),
+    postcode: String(formData.get("postcode") ?? ""),
+    companyAddress: String(formData.get("companyAddress") ?? ""),
+    companyAddressDetail: String(formData.get("companyAddressDetail") ?? ""),
     baseLocation: String(formData.get("baseLocation") ?? ""),
+    idPhotoKind: String(formData.get("idPhotoKind") ?? "id_photo"),
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
     regions,
@@ -118,11 +151,17 @@ export async function signUpWithForm(formData: FormData) {
   if (!(photoEntry instanceof File) || photoEntry.size <= 0) {
     return {
       ok: false as const,
-      message: "가입확인서 제출을 위해 업체 관계자 증명사진을 첨부해 주세요.",
+      message:
+        parsed.value.memberType === "freelancer"
+          ? "가입확인서 제출을 위해 본인 증명사진을 첨부해 주세요."
+          : "가입확인서 제출을 위해 업체 관계자 증명사진 또는 업체 로고를 첨부해 주세요.",
     };
   }
 
-  const photoCheck = await validateIdPhotoFile(photoEntry);
+  const photoCheck = await validateIdPhotoFile(photoEntry, {
+    memberType: parsed.value.memberType,
+    photoKind: parsed.value.idPhotoKind,
+  });
   if (!photoCheck.ok) {
     return { ok: false as const, message: photoCheck.message };
   }
@@ -136,9 +175,15 @@ export async function signUpWithForm(formData: FormData) {
         member_type: parsed.value.memberType,
         activity_purpose: parsed.value.activityPurpose,
         company_name: parsed.value.companyName,
+        business_number: parsed.value.businessNumber,
         contact_name: parsed.value.contactName,
         phone: parsed.value.phone,
+        company_phone: parsed.value.companyPhone,
+        postcode: parsed.value.postcode,
+        company_address: parsed.value.companyAddress,
+        company_address_detail: parsed.value.companyAddressDetail,
         base_location: parsed.value.baseLocation,
+        id_photo_kind: parsed.value.idPhotoKind,
         regions: parsed.value.regions,
       },
     },
@@ -147,7 +192,10 @@ export async function signUpWithForm(formData: FormData) {
   if (error) return { ok: false as const, message: authMessage(error.message) };
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
-  const uploaded = await uploadIdPhotoForUser(data.user.id, photoEntry);
+  const uploaded = await uploadIdPhotoForUser(data.user.id, photoEntry, {
+    memberType: parsed.value.memberType,
+    photoKind: parsed.value.idPhotoKind,
+  });
   const uploadedPath = uploaded.ok ? uploaded.path : null;
 
   await ensureProfile(data.user.id, parsed.value, uploadedPath);
@@ -159,31 +207,44 @@ export async function signUpWithForm(formData: FormData) {
   };
 }
 
+function isMissingExtendedProfileCol(message: string, code?: string) {
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("business_number") ||
+    message.includes("company_phone") ||
+    message.includes("postcode") ||
+    message.includes("company_address") ||
+    message.includes("id_photo_kind") ||
+    message.includes("activity_purpose") ||
+    message.includes("points") ||
+    message.includes("id_photo_path")
+  );
+}
+
 async function ensureProfile(
   userId: string,
-  value: {
-    memberType: "company" | "freelancer";
-    activityPurpose: ActivityPurpose;
-    companyName: string;
-    contactName: string;
-    phone: string;
-    baseLocation: string;
-    regions: Region[];
-  },
+  value: ParsedSignupValue,
   idPhotoPath: string | null,
 ) {
   const admin = createAdminClient();
   if (!admin) return;
 
-  const fullPayload = {
+  const extendedPayload = {
     id: userId,
     member_type: value.memberType,
     activity_purpose: value.activityPurpose,
     points: INITIAL_SIGNUP_POINTS,
     id_photo_path: idPhotoPath,
+    id_photo_kind: value.idPhotoKind,
     company_name: value.companyName,
+    business_number: value.businessNumber,
     contact_name: value.contactName,
     phone: value.phone,
+    company_phone: value.companyPhone,
+    postcode: value.postcode,
+    company_address: value.companyAddress,
+    company_address_detail: value.companyAddressDetail,
     base_location: value.baseLocation,
     status: "pending" as const,
     is_admin: false,
@@ -191,30 +252,43 @@ async function ensureProfile(
 
   let { error } = await admin
     .from("profiles")
-    .upsert(fullPayload, { onConflict: "id", ignoreDuplicates: true });
+    .upsert(extendedPayload, { onConflict: "id", ignoreDuplicates: true });
 
-  if (
-    error &&
-    (error.code === "42703" ||
-      error.code === "PGRST204" ||
-      error.message.includes("activity_purpose") ||
-      error.message.includes("points") ||
-      error.message.includes("id_photo_path"))
-  ) {
-    const retry = await admin.from("profiles").upsert(
+  if (error && isMissingExtendedProfileCol(error.message, error.code)) {
+    const midRetry = await admin.from("profiles").upsert(
       {
         id: userId,
         member_type: value.memberType,
+        activity_purpose: value.activityPurpose,
+        points: INITIAL_SIGNUP_POINTS,
+        id_photo_path: idPhotoPath,
         company_name: value.companyName,
         contact_name: value.contactName,
         phone: value.phone,
         base_location: value.baseLocation,
-        status: "pending",
+        status: "pending" as const,
         is_admin: false,
       },
       { onConflict: "id", ignoreDuplicates: true },
     );
-    error = retry.error;
+    error = midRetry.error;
+
+    if (error && isMissingExtendedProfileCol(error.message, error.code)) {
+      const legacyRetry = await admin.from("profiles").upsert(
+        {
+          id: userId,
+          member_type: value.memberType,
+          company_name: value.companyName,
+          contact_name: value.contactName,
+          phone: value.phone,
+          base_location: value.baseLocation,
+          status: "pending" as const,
+          is_admin: false,
+        },
+        { onConflict: "id", ignoreDuplicates: true },
+      );
+      error = legacyRetry.error;
+    }
   }
 
   if (error) {
@@ -222,14 +296,31 @@ async function ensureProfile(
     return;
   }
 
-  // DB 트리거(handle_new_user)가 먼저 profiles 행을 생성한 경우에도 id_photo_path가 누락되지 않도록 보완 업데이트
+  // DB 트리거(handle_new_user)가 먼저 profiles 행을 생성한 경우에도 확장 필드 및 id_photo_path를 보완 업데이트
+  const patchExtended: Record<string, unknown> = {
+    business_number: value.businessNumber,
+    company_phone: value.companyPhone,
+    postcode: value.postcode,
+    company_address: value.companyAddress,
+    company_address_detail: value.companyAddressDetail,
+    id_photo_kind: value.idPhotoKind,
+  };
   if (idPhotoPath) {
-    const { error: photoErr } = await admin
+    patchExtended.id_photo_path = idPhotoPath;
+  }
+
+  const { error: patchErr } = await admin
+    .from("profiles")
+    .update(patchExtended)
+    .eq("id", userId);
+
+  if (patchErr && isMissingExtendedProfileCol(patchErr.message, patchErr.code) && idPhotoPath) {
+    const { error: photoOnlyErr } = await admin
       .from("profiles")
       .update({ id_photo_path: idPhotoPath })
       .eq("id", userId);
-    if (photoErr) {
-      console.error(`[signup] 증명사진 경로 저장 실패: ${photoErr.message}`);
+    if (photoOnlyErr) {
+      console.error(`[signup] 증명사진 경로 저장 실패: ${photoOnlyErr.message}`);
     }
   }
 
@@ -268,6 +359,7 @@ export async function updateMyActivityPurpose(purpose: string) {
       return { ok: false as const, message: "활동 목적을 변경하지 못했습니다." };
     }
     revalidatePath("/me");
+    revalidatePath("/jobs");
     revalidatePath("/jobs/new");
     revalidatePath("/admin");
     return { ok: true as const, activityPurpose: purpose };
@@ -283,6 +375,7 @@ export async function updateMyActivityPurpose(purpose: string) {
 
     if (!adminError) {
       revalidatePath("/me");
+      revalidatePath("/jobs");
       revalidatePath("/jobs/new");
       revalidatePath("/admin");
       return { ok: true as const, activityPurpose: purpose };

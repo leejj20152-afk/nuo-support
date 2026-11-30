@@ -8,7 +8,14 @@ import { grantMemberAdPermission } from "@/app/actions/ads";
 import { BannerSlot } from "@/components/banner-slot";
 import { Notice, StatusPill, inputClass } from "@/components/ui";
 import { AD_DURATION_MONTHS_LIST, MAX_HOME_AD_SLIDES } from "@/lib/ads-constants";
-import { formatDateDot, formatPhone, formatWon, shortSido } from "@/lib/format";
+import {
+  formatBusinessNumber,
+  formatDateDot,
+  formatLandlineOrPhone,
+  formatPhone,
+  formatWon,
+  shortSido,
+} from "@/lib/format";
 import { activityPurposeLabel } from "@/lib/points-constants";
 import type {
   AdDurationMonths,
@@ -185,8 +192,16 @@ function MemberCard({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={`/api/id-photo/${member.id}`}
-                alt={`${member.contact_name} 증명사진`}
-                className="h-full w-full object-cover transition-transform group-hover:scale-105"
+                alt={
+                  member.id_photo_kind === "company_logo"
+                    ? `${member.company_name} 업체 로고`
+                    : `${member.contact_name} 증명사진`
+                }
+                className={`h-full w-full transition-transform group-hover:scale-105 ${
+                  member.id_photo_kind === "company_logo"
+                    ? "bg-white object-contain p-1"
+                    : "object-cover"
+                }`}
               />
               <span className="absolute inset-x-0 bottom-0 bg-[#092044]/75 py-0.5 text-center text-[9px] font-bold text-white">
                 확대
@@ -224,7 +239,11 @@ function MemberCard({
           >
             <div className="flex items-center justify-between gap-2 pb-3">
               <div>
-                <p className="text-xs font-bold text-[#c89516]">가입확인서 증명사진</p>
+                <p className="text-xs font-bold text-[#c89516]">
+                  {member.id_photo_kind === "company_logo"
+                    ? "가입확인서 · 업체 로고"
+                    : "가입확인서 · 증명사진"}
+                </p>
                 <p className="text-sm font-extrabold text-[#092044]">
                   {member.company_name} · {member.contact_name}
                 </p>
@@ -235,8 +254,16 @@ function MemberCard({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={`/api/id-photo/${member.id}`}
-                alt={`${member.contact_name} 증명사진 원본`}
-                className="h-full w-full object-cover"
+                alt={
+                  member.id_photo_kind === "company_logo"
+                    ? `${member.company_name} 업체 로고 원본`
+                    : `${member.contact_name} 증명사진 원본`
+                }
+                className={`h-full w-full ${
+                  member.id_photo_kind === "company_logo"
+                    ? "bg-white object-contain p-3"
+                    : "object-cover"
+                }`}
               />
             </div>
             <button
@@ -250,13 +277,39 @@ function MemberCard({
         </div>
       ) : null}
       <dl className="mt-3 space-y-1.5 border-t border-[#e8eef3] pt-3 text-sm">
+        {member.member_type === "company" && member.business_number ? (
+          <div className="flex justify-between gap-3">
+            <dt className="text-[#5c6d7e]">사업자번호</dt>
+            <dd className="font-semibold tabular-nums text-[#122033]">
+              {formatBusinessNumber(member.business_number)}
+            </dd>
+          </div>
+        ) : null}
         <div className="flex justify-between gap-3">
-          <dt className="text-[#5c6d7e]">연락처</dt>
-          <dd className="font-semibold text-[#122033]">{formatPhone(member.phone)}</dd>
+          <dt className="text-[#5c6d7e]">휴대전화</dt>
+          <dd className="font-semibold tabular-nums text-[#122033]">{formatPhone(member.phone)}</dd>
         </div>
+        {member.company_phone ? (
+          <div className="flex justify-between gap-3">
+            <dt className="text-[#5c6d7e]">업체 전화번호</dt>
+            <dd className="font-semibold tabular-nums text-[#122033]">
+              {formatLandlineOrPhone(member.company_phone)}
+            </dd>
+          </div>
+        ) : null}
         <div className="flex justify-between gap-3">
-          <dt className="text-[#5c6d7e]">소재지</dt>
-          <dd className="text-right font-semibold text-[#122033]">{member.base_location}</dd>
+          <dt className="shrink-0 text-[#5c6d7e]">업체 주소지</dt>
+          <dd className="text-right font-semibold text-[#122033]">
+            {member.company_address
+              ? [
+                  member.postcode ? `(${member.postcode})` : "",
+                  member.company_address,
+                  member.company_address_detail ?? "",
+                ]
+                  .filter(Boolean)
+                  .join(" ")
+              : member.base_location}
+          </dd>
         </div>
         <div className="flex justify-between gap-3">
           <dt className="text-[#5c6d7e]">가입 목적</dt>

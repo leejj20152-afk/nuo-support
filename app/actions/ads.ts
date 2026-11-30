@@ -7,11 +7,13 @@ import {
   MAX_HOME_AD_SLIDES,
   getMyAdPermission,
   isAdsTableMissingError,
+  isCategoryColumnMissingError,
 } from "@/lib/ads";
+import { isAdMarketCategory } from "@/lib/ads-constants";
 import { addCalendarMonths, normalizePhone } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
-import type { AdDurationMonths } from "@/lib/types";
+import type { AdDurationMonths, AdMarketCategory } from "@/lib/types";
 import { optionalHttpUrl } from "@/lib/validators";
 
 function isValidUuid(value: string) {
@@ -69,6 +71,7 @@ export async function grantMemberAdPermission(input: {
 
     revalidateTag("ads", { expire: 0 });
     revalidatePath("/");
+    revalidatePath("/market");
     revalidatePath("/admin");
     revalidatePath("/me");
     revalidatePath("/ads/manage");
@@ -102,6 +105,7 @@ export async function grantMemberAdPermission(input: {
 
   revalidateTag("ads", { expire: 0 });
   revalidatePath("/");
+  revalidatePath("/market");
   revalidatePath("/admin");
   revalidatePath("/me");
   revalidatePath("/ads/manage");
@@ -111,7 +115,8 @@ export async function grantMemberAdPermission(input: {
 export async function saveAdSlide(input: {
   id?: string;
   slotOrder: number;
-  badge: string;
+  category: string;
+  badge?: string;
   title: string;
   subtitle: string;
   bannerImageUrl: string;
@@ -144,12 +149,20 @@ export async function saveAdSlide(input: {
     return { ok: false as const, message: "슬라이드 순서는 1~4 사이로 선택해 주세요." };
   }
 
+  if (!isAdMarketCategory(input.category)) {
+    return {
+      ok: false as const,
+      message: "마켓 카테고리(POS 및 주변기기 · 소모품 · 대행.서비스 · 업무제휴 · 기타)를 선택해 주세요.",
+    };
+  }
+  const category: AdMarketCategory = input.category;
+
   const durationMonths = Number(input.durationMonths);
   if (!isValidDurationMonths(durationMonths)) {
     return { ok: false as const, message: "노출 기간은 최소 1개월~최대 6개월 사이로 선택해 주세요." };
   }
 
-  const badge = input.badge.trim() || "제휴 안내";
+  const badge = (input.badge ?? "").trim() || category;
   if (badge.length > 24) {
     return { ok: false as const, message: "배지 문구는 24자 이하로 입력해 주세요." };
   }
@@ -212,36 +225,6 @@ export async function saveAdSlide(input: {
   }
 
   const now = new Date();
-  const nowIso = now.toISOString();
-
-  // 활성 노출 상태로 저장할 때 이미 다른 활성 배너 4개가 꽉 차 있는지 확인합니다.
-  if (input.active) {
-    let activeQuery = supabase
-      .from("ad_slides")
-      .select("id", { count: "exact", head: true })
-      .eq("active", true)
-      .lte("starts_at", nowIso)
-      .gt("expires_at", nowIso);
-
-    if (editingId) {
-      activeQuery = activeQuery.neq("id", editingId);
-    }
-
-    const { count, error: countError } = await activeQuery;
-    if (countError && isAdsTableMissingError(countError.message, countError.code)) {
-      return {
-        ok: false as const,
-        message: "DB에 광고 테이블이 아직 없습니다. supabase/migrate-ads.sql을 먼저 실행해 주세요.",
-      };
-    }
-    if ((count ?? 0) >= MAX_HOME_AD_SLIDES) {
-      return {
-        ok: false as const,
-        message: "홈 슬라이드 광고는 최대 4페이지까지만 동시에 노출됩니다. 기존 배너를 비활성화한 뒤 켜 주세요.",
-      };
-    }
-  }
-
   let startsAt = now;
   let expiresAt = addCalendarMonths(startsAt, durationMonths);
 
@@ -259,7 +242,11 @@ export async function saveAdSlide(input: {
       return { ok: false as const, message: "본인의 광고만 수정할 수 있습니다." };
     }
 
-    if (!input.resetPeriod && existing.duration_months === durationMonths && Date.parse(existing.expires_at) > now.getTime()) {
+    if (
+      !input.resetPeriod &&
+      existing.duration_months === durationMonths &&
+      Date.parse(existing.expires_at) > now.getTime()
+    ) {
       startsAt = new Date(existing.starts_at);
       expiresAt = new Date(existing.expires_at);
     } else {
@@ -275,7 +262,7 @@ export async function saveAdSlide(input: {
     }
   }
 
-  const payload = {
+  const basePayload = {
     slot_order: slotOrder,
     badge,
     title,
@@ -296,20 +283,48 @@ export async function saveAdSlide(input: {
   let savedId = editingId;
 
   if (editingId) {
-    const { error } = await supabase.from("ad_slides").update(payload).eq("id", editingId);
+    let { error } = await supabase
+      .from("ad_slides")
+      .update({ ...basePayload, category })
+      .eq("id", editingId);
+
+    if (error && isCategoryColumnMissingError(error.message, error.code)) {
+      const fallback = await supabase
+        .from("ad_slides")
+        .update({ ...basePayload, badge: category })
+        .eq("id", editingId);
+      error = fallback.error;
+    }
+
     if (error) {
       return { ok: false as const, message: "광고 배너 수정에 실패했습니다." };
     }
   } else {
-    const { data: inserted, error } = await supabase
+    let { data: inserted, error } = await supabase
       .from("ad_slides")
       .insert({
-        ...payload,
+        ...basePayload,
+        category,
         owner_id: session.user.id,
         created_by: session.user.id,
       })
       .select("id")
       .single();
+
+    if (error && isCategoryColumnMissingError(error.message, error.code)) {
+      const fallback = await supabase
+        .from("ad_slides")
+        .insert({
+          ...basePayload,
+          badge: category,
+          owner_id: session.user.id,
+          created_by: session.user.id,
+        })
+        .select("id")
+        .single();
+      inserted = fallback.data;
+      error = fallback.error;
+    }
 
     if (error || !inserted) {
       if (error && isAdsTableMissingError(error.message, error.code)) {
@@ -325,6 +340,7 @@ export async function saveAdSlide(input: {
 
   revalidateTag("ads", { expire: 0 });
   revalidatePath("/");
+  revalidatePath("/market");
   revalidatePath("/admin");
   revalidatePath("/ads/manage");
   if (savedId) revalidatePath(`/ads/${savedId}`);
@@ -353,6 +369,7 @@ export async function deleteAdSlide(id: string) {
 
   revalidateTag("ads", { expire: 0 });
   revalidatePath("/");
+  revalidatePath("/market");
   revalidatePath("/admin");
   revalidatePath("/ads/manage");
   revalidatePath(`/ads/${id}`);

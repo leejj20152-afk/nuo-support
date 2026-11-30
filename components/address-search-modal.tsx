@@ -1,0 +1,167 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+type DaumPostcodeData = {
+  zonecode: string;
+  address: string;
+  roadAddress: string;
+  jibunAddress: string;
+  bname?: string;
+  buildingName?: string;
+  addressType?: "R" | "J";
+};
+
+type DaumPostcodeInstance = {
+  embed: (element: HTMLElement, options?: { autoClose?: boolean }) => void;
+};
+
+declare global {
+  interface Window {
+    daum?: {
+      Postcode?: new (options: {
+        oncomplete: (data: DaumPostcodeData) => void;
+        width?: string | number;
+        height?: string | number;
+      }) => DaumPostcodeInstance;
+    };
+  }
+}
+
+const DAUM_POSTCODE_SCRIPT_URL =
+  "https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js";
+
+function loadDaumPostcodeScript(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (window.daum?.Postcode) return Promise.resolve();
+
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${DAUM_POSTCODE_SCRIPT_URL}"]`,
+    );
+    if (existing) {
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error("주소 검색 스크립트를 불러오지 못했습니다.")), {
+        once: true,
+      });
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = DAUM_POSTCODE_SCRIPT_URL;
+    script.async = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("주소 검색 스크립트를 불러오지 못했습니다."));
+    document.head.appendChild(script);
+  });
+}
+
+export function AddressSearchModal({
+  open,
+  onClose,
+  onSelect,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSelect: (result: { postcode: string; address: string }) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    if (!open) return;
+
+    let cancelled = false;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    loadDaumPostcodeScript()
+      .then(() => {
+        if (cancelled) return;
+        const container = containerRef.current;
+        const PostcodeCtor = window.daum?.Postcode;
+        if (!container || !PostcodeCtor) {
+          setLoadError("주소 검색 모듈을 초기화하지 못했습니다. 주소를 직접 입력해 주세요.");
+          return;
+        }
+        container.innerHTML = "";
+        setLoadError("");
+
+        const instance = new PostcodeCtor({
+          width: "100%",
+          height: "100%",
+          oncomplete: (data) => {
+            const baseAddr = data.roadAddress || data.jibunAddress || data.address || "";
+            const extras: string[] = [];
+            if (data.bname && /[동로가]$/.test(data.bname)) extras.push(data.bname);
+            if (data.buildingName) extras.push(data.buildingName);
+            const fullAddr =
+              extras.length > 0 ? `${baseAddr} (${extras.join(", ")})` : baseAddr;
+
+            onSelect({
+              postcode: data.zonecode ?? "",
+              address: fullAddr.trim(),
+            });
+            onClose();
+          },
+        });
+        instance.embed(container, { autoClose: false });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setLoadError("네트워크 환경으로 인해 자동 주소 검색창을 열지 못했습니다. 기본 주소란에 직접 입력하실 수 있습니다.");
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open, onClose, onSelect]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="우편번호 및 도로명·지번 주소 검색"
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#092044]/65 px-4 backdrop-blur-[2px]"
+    >
+      <div
+        onClick={(event) => event.stopPropagation()}
+        className="flex h-[min(540px,84dvh)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-2xl"
+      >
+        <div className="flex items-center justify-between border-b border-[#e8eef3] px-4 py-3.5">
+          <div>
+            <p className="text-[11px] font-bold text-[#c89516]">도로명 · 지번 · 우편번호</p>
+            <h3 className="text-sm font-extrabold text-[#092044]">업체 주소지 검색</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg border border-[#dfe6ee] bg-[#f8fafc] px-2.5 py-1 text-xs font-bold text-[#5c6d7e] hover:text-[#092044]"
+          >
+            닫기
+          </button>
+        </div>
+
+        {loadError ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            <p className="text-sm font-semibold leading-6 text-[#b42318]">{loadError}</p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-10 rounded-xl bg-[#092044] px-4 text-xs font-bold text-white"
+            >
+              직접 입력하기
+            </button>
+          </div>
+        ) : (
+          <div ref={containerRef} className="min-h-0 flex-1 bg-white" />
+        )}
+      </div>
+    </div>
+  );
+}

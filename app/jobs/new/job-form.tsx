@@ -19,7 +19,13 @@ type RecipientState =
   | { status: "ready"; count: number; skipped: boolean }
   | { status: "error"; message: string };
 
-export function JobForm({ initialPoints }: { initialPoints: number }) {
+export function JobForm({
+  initialPoints,
+  onSubmitted,
+}: {
+  initialPoints: number;
+  onSubmitted?: () => void;
+}) {
   const router = useRouter();
   const [sido, setSido] = useState("");
   const [sigungu, setSigungu] = useState("");
@@ -193,6 +199,7 @@ export function JobForm({ initialPoints }: { initialPoints: number }) {
               count: String(result.notifiedCount),
               charged: String(result.chargedPoints),
             });
+            onSubmitted?.();
             router.push(`/jobs/${result.id}?${query.toString()}`);
             router.refresh();
           });
@@ -224,7 +231,7 @@ export function JobForm({ initialPoints }: { initialPoints: number }) {
                 <option value="">시/도</option>
                 {SIDO_ORDER.map((item) => (
                   <option key={item} value={item}>
-                    {item}
+                    {shortSido(item)}
                   </option>
                 ))}
               </select>

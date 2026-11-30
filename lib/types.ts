@@ -1,19 +1,32 @@
 export type MemberType = "company" | "freelancer";
 export type MemberStatus = "pending" | "approved" | "rejected";
 export type ActivityPurpose = "request" | "perform" | "both";
+export type IdPhotoKind = "id_photo" | "company_logo";
 export type JobStatus = "open" | "matched" | "cancelled" | "completed";
 export type BannerSlot = "top" | "bottom";
+export type AdMarketCategory =
+  | "POS 및 주변기기"
+  | "소모품"
+  | "대행.서비스"
+  | "업무제휴"
+  | "기타";
 
 export type Profile = {
   id: string;
   member_type: MemberType;
   company_name: string;
+  business_number?: string | null;
   contact_name: string;
   phone: string;
+  company_phone?: string | null;
+  postcode?: string | null;
+  company_address?: string | null;
+  company_address_detail?: string | null;
   base_location: string;
   activity_purpose: ActivityPurpose;
   points: number;
   id_photo_path: string | null;
+  id_photo_kind?: IdPhotoKind;
   status: MemberStatus;
   is_admin: boolean;
   created_at: string;
@@ -133,9 +146,13 @@ export type MatchedWorkerProfile = {
   companyName: string;
   contactName: string;
   phone: string;
+  companyPhone?: string | null;
+  companyAddress?: string | null;
+  companyAddressDetail?: string | null;
   baseLocation: string;
   status: MemberStatus;
   hasIdPhoto: boolean;
+  idPhotoKind: IdPhotoKind;
   regions: RegionRow[];
 };
 
@@ -165,6 +182,7 @@ export type AdSlide = {
   owner_id: string | null;
   created_by: string | null;
   slot_order: number;
+  category: AdMarketCategory;
   badge: string;
   title: string;
   subtitle: string;

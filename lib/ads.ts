@@ -1,15 +1,19 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { isAdMarketCategory } from "@/lib/ads-constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
-import type { AdDurationMonths, AdPermission, AdSlide } from "@/lib/types";
+import type { AdDurationMonths, AdMarketCategory, AdPermission, AdSlide } from "@/lib/types";
 
 export const AD_DURATION_OPTIONS: readonly AdDurationMonths[] = [1, 2, 3, 4, 5, 6];
 export const MAX_HOME_AD_SLIDES = 4;
 export const MAX_AD_DETAIL_IMAGES = 5;
 
 const AD_SLIDE_COLUMNS =
+  "id, owner_id, created_by, slot_order, category, badge, title, subtitle, banner_image_url, body, detail_image_urls, cta_label, cta_url, contact_name, contact_phone, active, duration_months, starts_at, expires_at, created_at, updated_at";
+
+const LEGACY_AD_SLIDE_COLUMNS =
   "id, owner_id, created_by, slot_order, badge, title, subtitle, banner_image_url, body, detail_image_urls, cta_label, cta_url, contact_name, contact_phone, active, duration_months, starts_at, expires_at, created_at, updated_at";
 
 const AD_PERMISSION_COLUMNS =
@@ -25,6 +29,15 @@ export function isAdsTableMissingError(message?: string, code?: string) {
   );
 }
 
+export function isCategoryColumnMissingError(message?: string, code?: string) {
+  if (!message && !code) return false;
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    Boolean(message?.includes("category"))
+  );
+}
+
 const PLACEHOLDER_EXPIRES = "2099-12-31T23:59:59.000Z";
 const PLACEHOLDER_STARTS = "2025-01-01T00:00:00.000Z";
 
@@ -34,11 +47,12 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     owner_id: null,
     created_by: null,
     slot_order: 1,
-    badge: "제휴 안내",
-    title: "전국 POS·키오스크 제휴 파트너 홍보 안내",
+    category: "POS 및 주변기기",
+    badge: "POS 및 주변기기",
+    title: "전국 POS·키오스크·단말기 제휴 총판 안내",
     subtitle: "배너를 누르면 상세 안내 이미지와 문의처가 포함된 전용 페이지로 연결됩니다.",
     banner_image_url: null,
-    body: "누오서포트 홈 상단 슬라이드 제휴 안내 영역입니다.\n\n관리자 또는 광고 등록 권한(1~6개월)을 부여받은 회원이 와이드 배너 이미지(권장 1200×360px)와 상세 이미지를 등록하면 실제 제휴 안내로 즉시 노출됩니다.",
+    body: "누오서포트 홈 및 마켓 제휴 홍보 배너 영역입니다.\n\n관리자 또는 광고 등록 권한(1~6개월)을 부여받은 회원이 와이드 배너 이미지(권장 1200×360px)와 상세 이미지를 등록하면 선택한 카테고리에 즉시 노출됩니다.",
     detail_image_urls: [],
     cta_label: "광고 관리 바로가기",
     cta_url: null,
@@ -57,11 +71,12 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     owner_id: null,
     created_by: null,
     slot_order: 2,
-    badge: "파트너 소식",
-    title: "장비·부자재 총판 및 유지보수 협력사 안내",
-    subtitle: "단말기·프린터·네트워크 장비 제휴 소식을 한눈에 확인하세요.",
+    category: "소모품",
+    badge: "소모품",
+    title: "영수증 감열지·라벨지·매장 소모품 도매 공급 안내",
+    subtitle: "고품질 감열지 및 주변 소모품 파트너 특가 공급 소식을 확인하세요.",
     banner_image_url: null,
-    body: "POS 단말기, 영수증프린터, 키오스크, 네트워크 장비 프로모션 및 지역 협력사 모집 소식을 상세 이미지와 함께 안내할 수 있는 공간입니다.",
+    body: "영수증 감열지, 라벨지, 서명패드 케이블, 리더기 브라켓 등 매장 운영 필수 소모품 공급사 홍보 배너 공간입니다.",
     detail_image_urls: [],
     cta_label: "상세 안내 확인",
     cta_url: null,
@@ -80,11 +95,12 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     owner_id: null,
     created_by: null,
     slot_order: 3,
-    badge: "장비·솔루션",
-    title: "결제 인프라 및 매장 운영 솔루션 제휴 안내",
+    category: "대행.서비스",
+    badge: "대행.서비스",
+    title: "가맹점 개통 대행 및 전국 유지보수 협력 서비스",
     subtitle: "1개월~6개월 노출 기간 설정 · 만료 시 자동 비노출 처리",
     banner_image_url: null,
-    body: "제휴 배너는 최소 1개월부터 최대 6개월까지 노출 기간을 설정해 운영할 수 있으며, 만료일이 지나면 홈 화면에서 자동으로 숨김 처리됩니다.",
+    body: "VAN/PG 개통 대행, 메뉴 등록 대행, 원격 기술지원 및 전국 현장 유지보수 서비스 제휴 안내를 등록할 수 있습니다.",
     detail_image_urls: [],
     cta_label: "상세 안내 확인",
     cta_url: null,
@@ -103,11 +119,12 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     owner_id: null,
     created_by: null,
     slot_order: 4,
-    badge: "네트워크 안내",
-    title: "전국 현장 엔지니어 커뮤니티 제휴 배너",
+    category: "업무제휴",
+    badge: "업무제휴",
+    title: "전국 현장 엔지니어 및 지역 대리점 업무제휴 모집",
     subtitle: "상단 배너 및 세부 랜딩페이지 상세 이미지 첨부 지원",
     banner_image_url: null,
-    body: "상단 와이드 배너 이미지와 본문 상세 이미지, 담당자 연락처 및 외부 연결 링크를 함께 구성해 제휴 소식을 깔끔하게 전달할 수 있습니다.",
+    body: "지역별 설치·A/S 협력사 모집, 인터넷·CCTV·테이블오더 결합 업무제휴 등 다양한 파트너십 소식을 안내할 수 있습니다.",
     detail_image_urls: [],
     cta_label: "상세 안내 확인",
     cta_url: null,
@@ -123,20 +140,46 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
   },
 ];
 
-function normalizeSlideRow(raw: Partial<AdSlide> & { id: string; title: string; expires_at: string }): AdSlide {
+function inferCategoryFromRow(raw: {
+  category?: unknown;
+  badge?: string | null;
+  title?: string | null;
+}): AdMarketCategory {
+  if (isAdMarketCategory(raw.category)) {
+    return raw.category;
+  }
+  const trimmedBadge = raw.badge?.trim() ?? "";
+  if (isAdMarketCategory(trimmedBadge)) {
+    return trimmedBadge;
+  }
+  const combined = `${trimmedBadge} ${raw.title ?? ""}`.toLowerCase();
+  if (/pos|포스|키오스크|단말기|프린터|주변기기|리더기/.test(combined)) return "POS 및 주변기기";
+  if (/소모품|감열지|용지|라벨|케이블|부자재/.test(combined)) return "소모품";
+  if (/대행|서비스|개통|렌탈|유지보수/.test(combined)) return "대행.서비스";
+  if (/제휴|파트너|총판|모집|협력/.test(combined)) return "업무제휴";
+  return "기타";
+}
+
+function normalizeSlideRow(
+  raw: Partial<AdSlide> & { id: string; title: string; expires_at: string },
+): AdSlide {
   const months = Number(raw.duration_months ?? 1);
   const safeMonths = (months >= 1 && months <= 6 ? months : 1) as AdDurationMonths;
+  const category = inferCategoryFromRow(raw);
   return {
     id: raw.id,
     owner_id: raw.owner_id ?? null,
     created_by: raw.created_by ?? null,
     slot_order: Math.min(4, Math.max(1, Number(raw.slot_order ?? 1))),
-    badge: raw.badge?.trim() || "제휴 안내",
+    category,
+    badge: raw.badge?.trim() || category,
     title: raw.title,
     subtitle: raw.subtitle ?? "",
     banner_image_url: raw.banner_image_url ?? null,
     body: raw.body ?? "",
-    detail_image_urls: Array.isArray(raw.detail_image_urls) ? raw.detail_image_urls.filter(Boolean).slice(0, MAX_AD_DETAIL_IMAGES) : [],
+    detail_image_urls: Array.isArray(raw.detail_image_urls)
+      ? raw.detail_image_urls.filter(Boolean).slice(0, MAX_AD_DETAIL_IMAGES)
+      : [],
     cta_label: raw.cta_label?.trim() || "상담·문의하기",
     cta_url: raw.cta_url ?? null,
     contact_name: raw.contact_name ?? "",
@@ -166,7 +209,7 @@ export function isAdSlideCurrentlyLive(slide: AdSlide, nowMs = Date.now()) {
   return startsMs <= nowMs && expiresMs > nowMs;
 }
 
-const fetchHomeSlidesSnapshot = unstable_cache(
+const fetchActiveSlidesSnapshot = unstable_cache(
   async (): Promise<{
     schemaMissing: boolean;
     hasRegisteredRows: boolean;
@@ -180,32 +223,53 @@ const fetchHomeSlidesSnapshot = unstable_cache(
     }
 
     const nowIso = new Date().toISOString();
-    const [activeRes, anyCountRes] = await Promise.all([
-      client
+    const activeRes = await client
+      .from("ad_slides")
+      .select(AD_SLIDE_COLUMNS)
+      .eq("active", true)
+      .lte("starts_at", nowIso)
+      .gt("expires_at", nowIso)
+      .order("slot_order", { ascending: true })
+      .order("updated_at", { ascending: false })
+      .limit(120);
+
+    let activeData: unknown = activeRes.data;
+    let activeError = activeRes.error;
+
+    if (activeError && isCategoryColumnMissingError(activeError.message, activeError.code)) {
+      const fallbackRes = await client
         .from("ad_slides")
-        .select(AD_SLIDE_COLUMNS)
+        .select(LEGACY_AD_SLIDE_COLUMNS)
         .eq("active", true)
         .lte("starts_at", nowIso)
         .gt("expires_at", nowIso)
         .order("slot_order", { ascending: true })
         .order("updated_at", { ascending: false })
-        .limit(MAX_HOME_AD_SLIDES),
-      (admin ?? client).from("ad_slides").select("id", { count: "exact", head: true }),
-    ]);
+        .limit(120);
+      activeData = fallbackRes.data;
+      activeError = fallbackRes.error;
+    }
 
-    if (activeRes.error) {
-      if (isAdsTableMissingError(activeRes.error.message, activeRes.error.code)) {
+    const anyCountRes = await (admin ?? client)
+      .from("ad_slides")
+      .select("id", { count: "exact", head: true });
+
+    if (activeError) {
+      if (isAdsTableMissingError(activeError.message, activeError.code)) {
         return { schemaMissing: true, hasRegisteredRows: false, slides: [] };
       }
       return { schemaMissing: false, hasRegisteredRows: false, slides: [] };
     }
 
-    const rawRows = (activeRes.data ?? []) as Array<Partial<AdSlide> & { id: string; title: string; expires_at: string }>;
+    const rawRows = (activeData ?? []) as Array<
+      Partial<AdSlide> & { id: string; title: string; expires_at: string }
+    >;
     let normalized = rawRows.map(normalizeSlideRow);
 
-    // admin 클라이언트로 읽은 경우에도 비관리자 소유자의 권한 만료 여부를 한 번 더 검증합니다.
     if (admin && normalized.some((item) => item.owner_id)) {
-      const ownerIds = Array.from(new Set(normalized.map((item) => item.owner_id).filter(Boolean))) as string[];
+      const ownerIds = Array.from(
+        new Set(normalized.map((item) => item.owner_id).filter(Boolean)),
+      ) as string[];
       const [{ data: ownerProfiles }, { data: ownerPerms }] = await Promise.all([
         admin.from("profiles").select("id, is_admin").in("id", ownerIds),
         admin.from("ad_permissions").select(AD_PERMISSION_COLUMNS).in("profile_id", ownerIds),
@@ -241,7 +305,7 @@ export async function getHomeAdSlides(): Promise<{
   usingPlaceholders: boolean;
   schemaMissing: boolean;
 }> {
-  const snapshot = await fetchHomeSlidesSnapshot();
+  const snapshot = await fetchActiveSlidesSnapshot();
   const nowMs = Date.now();
   const liveSlides = snapshot.slides
     .filter((slide) => isAdSlideCurrentlyLive(slide, nowMs))
@@ -255,8 +319,38 @@ export async function getHomeAdSlides(): Promise<{
     };
   }
 
-  // 아직 등록된 광고가 한 건도 없거나 마이그레이션 전이면 기본 슬롯 프리뷰(1~4)를 표시하고,
-  // 등록된 광고가 있었는데 기간이 모두 만료된 경우에는 만료된 광고를 자동으로 숨깁니다.
+  if (!snapshot.hasRegisteredRows) {
+    return {
+      slides: PLACEHOLDER_AD_SLIDES,
+      usingPlaceholders: true,
+      schemaMissing: snapshot.schemaMissing,
+    };
+  }
+
+  return {
+    slides: [],
+    usingPlaceholders: false,
+    schemaMissing: snapshot.schemaMissing,
+  };
+}
+
+export async function getMarketAdSlides(): Promise<{
+  slides: AdSlide[];
+  usingPlaceholders: boolean;
+  schemaMissing: boolean;
+}> {
+  const snapshot = await fetchActiveSlidesSnapshot();
+  const nowMs = Date.now();
+  const liveSlides = snapshot.slides.filter((slide) => isAdSlideCurrentlyLive(slide, nowMs));
+
+  if (liveSlides.length > 0) {
+    return {
+      slides: liveSlides,
+      usingPlaceholders: false,
+      schemaMissing: snapshot.schemaMissing,
+    };
+  }
+
   if (!snapshot.hasRegisteredRows) {
     return {
       slides: PLACEHOLDER_AD_SLIDES,
@@ -296,11 +390,21 @@ export async function getAdSlideDetail(
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("ad_slides")
     .select(AD_SLIDE_COLUMNS)
     .eq("id", id)
     .maybeSingle();
+
+  if (error && isCategoryColumnMissingError(error.message, error.code)) {
+    const fallback = await supabase
+      .from("ad_slides")
+      .select(LEGACY_AD_SLIDE_COLUMNS)
+      .eq("id", id)
+      .maybeSingle();
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
 
   if (error) {
     return {
@@ -314,7 +418,9 @@ export async function getAdSlideDetail(
     return { slide: null, canEdit: false, isExpired: false, schemaMissing: false };
   }
 
-  const slide = normalizeSlideRow(data as Partial<AdSlide> & { id: string; title: string; expires_at: string });
+  const slide = normalizeSlideRow(
+    data as Partial<AdSlide> & { id: string; title: string; expires_at: string },
+  );
   const nowMs = Date.now();
   const isOwner = Boolean(viewer?.userId && slide.owner_id === viewer.userId);
   const canPrivilegeView = Boolean(viewer?.isAdmin || isOwner);
@@ -398,19 +504,22 @@ export async function listManageableAdSlides(options: {
 }> {
   const fetchedAtMs = Date.now();
   const supabase = await createClient();
-  let query = supabase
-    .from("ad_slides")
-    .select(AD_SLIDE_COLUMNS)
-    .order("slot_order", { ascending: true })
-    .order("updated_at", { ascending: false });
 
-  if (!options.isAdmin) {
-    query = query.eq("owner_id", options.userId);
-  }
+  const buildQuery = (cols: string) => {
+    let q = supabase
+      .from("ad_slides")
+      .select(cols)
+      .order("slot_order", { ascending: true })
+      .order("updated_at", { ascending: false });
+    if (!options.isAdmin) {
+      q = q.eq("owner_id", options.userId);
+    }
+    return q;
+  };
 
   const nowIso = new Date(fetchedAtMs).toISOString();
-  const [{ data, error }, activeCountRes] = await Promise.all([
-    query,
+  const [initialRes, activeCountRes] = await Promise.all([
+    buildQuery(AD_SLIDE_COLUMNS),
     supabase
       .from("ad_slides")
       .select("id", { count: "exact", head: true })
@@ -418,6 +527,15 @@ export async function listManageableAdSlides(options: {
       .lte("starts_at", nowIso)
       .gt("expires_at", nowIso),
   ]);
+
+  let data = initialRes.data;
+  let error = initialRes.error;
+
+  if (error && isCategoryColumnMissingError(error.message, error.code)) {
+    const fallback = await buildQuery(LEGACY_AD_SLIDE_COLUMNS);
+    data = fallback.data as typeof data;
+    error = fallback.error;
+  }
 
   if (error) {
     if (isAdsTableMissingError(error.message, error.code)) {
@@ -427,7 +545,9 @@ export async function listManageableAdSlides(options: {
   }
 
   const slides = (
-    (data ?? []) as Array<Partial<AdSlide> & { id: string; title: string; expires_at: string }>
+    (data ?? []) as unknown as Array<
+      Partial<AdSlide> & { id: string; title: string; expires_at: string }
+    >
   ).map(normalizeSlideRow);
 
   return {

@@ -1,7 +1,12 @@
-import { WORK_TYPES, normalizePhone, seoulLocalToIso } from "@/lib/format";
+import {
+  WORK_TYPES,
+  normalizeBusinessNumber,
+  normalizePhone,
+  seoulLocalToIso,
+} from "@/lib/format";
 import { isActivityPurpose } from "@/lib/points-constants";
 import { isKnownRegion, uniqueRegions, type Region } from "@/lib/regions";
-import type { ActivityPurpose } from "@/lib/types";
+import type { ActivityPurpose, IdPhotoKind } from "@/lib/types";
 
 export function validateEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -9,6 +14,14 @@ export function validateEmail(email: string) {
 
 export function validatePhone(phone: string) {
   return /^01[016789]\d{7,8}$/.test(phone);
+}
+
+export function validateCompanyPhone(phoneDigits: string) {
+  return /^(0\d{8,11}|1[568]\d{6})$/.test(phoneDigits);
+}
+
+export function validateBusinessNumber(digits: string) {
+  return /^\d{10}$/.test(digits);
 }
 
 export function optionalHttpUrl(value: string) {
@@ -29,9 +42,15 @@ export function parseSignup(input: {
   memberType: string;
   activityPurpose?: string;
   companyName: string;
+  businessNumber?: string;
   contactName: string;
   phone: string;
-  baseLocation: string;
+  companyPhone?: string;
+  postcode?: string;
+  companyAddress?: string;
+  companyAddressDetail?: string;
+  baseLocation?: string;
+  idPhotoKind?: string;
   email: string;
   password: string;
   regions: Region[];
@@ -47,15 +66,35 @@ export function parseSignup(input: {
   }
   const activityPurpose: ActivityPurpose = rawPurpose;
 
+  const rawPhotoKind = input.idPhotoKind ?? "id_photo";
+  if (memberType === "freelancer" && rawPhotoKind !== "id_photo") {
+    return {
+      ok: false as const,
+      message: "프리랜서 회원은 업체 로고를 등록할 수 없으며 본인 증명사진만 업로드할 수 있습니다.",
+    };
+  }
+  const idPhotoKind: IdPhotoKind =
+    memberType === "company" && rawPhotoKind === "company_logo" ? "company_logo" : "id_photo";
+
   const companyName = memberType === "freelancer" ? "프리랜서" : input.companyName.trim();
+  const businessNumber =
+    memberType === "freelancer" ? null : normalizeBusinessNumber(input.businessNumber ?? "");
   const contactName = input.contactName.trim();
   const phone = normalizePhone(input.phone);
-  const baseLocation = input.baseLocation.trim();
+  const companyPhoneDigits = normalizePhone(input.companyPhone ?? "");
+  const postcode = (input.postcode ?? "").replace(/\D/g, "").slice(0, 6) || null;
+  const companyAddress = (input.companyAddress ?? "").trim();
+  const companyAddressDetail = (input.companyAddressDetail ?? "").trim();
   const email = input.email.trim().toLowerCase();
   const regions = uniqueRegions(input.regions);
 
   if (memberType === "company" && (companyName.length < 2 || companyName.length > 80)) {
     return { ok: false as const, message: "업체명을 2자 이상 입력해 주세요." };
+  }
+  if (memberType === "company") {
+    if (!businessNumber || !validateBusinessNumber(businessNumber)) {
+      return { ok: false as const, message: "사업자번호 10자리를 정확히 입력해 주세요." };
+    }
   }
   if (contactName.length < 2 || contactName.length > 40) {
     return { ok: false as const, message: "담당자 이름을 2자 이상 입력해 주세요." };
@@ -63,9 +102,28 @@ export function parseSignup(input: {
   if (!validatePhone(phone)) {
     return { ok: false as const, message: "휴대전화번호는 010으로 시작하는 숫자로 입력해 주세요." };
   }
-  if (baseLocation.length < 2 || baseLocation.length > 120) {
-    return { ok: false as const, message: "기본 소재지를 입력해 주세요." };
+  if (!companyPhoneDigits || !validateCompanyPhone(companyPhoneDigits)) {
+    return {
+      ok: false as const,
+      message: "업체 전화번호(지역번호·070·대표번호·연락번호)를 정확히 입력해 주세요.",
+    };
   }
+
+  const resolvedPrimaryAddr = companyAddress || (input.baseLocation ?? "").trim();
+  if (resolvedPrimaryAddr.length < 2 || resolvedPrimaryAddr.length > 160) {
+    return { ok: false as const, message: "업체 주소지를 주소 검색 또는 직접 입력해 주세요." };
+  }
+  if (companyAddressDetail.length > 120) {
+    return { ok: false as const, message: "세부주소지는 120자 이내로 입력해 주세요." };
+  }
+
+  // 기존 base_location 컬럼 및 트리거 호환용 요약 주소 (최대 120자)
+  const composedAddress = [resolvedPrimaryAddr, companyAddressDetail]
+    .filter(Boolean)
+    .join(" ")
+    .trim()
+    .slice(0, 120);
+
   if (!validateEmail(email)) {
     return { ok: false as const, message: "로그인에 사용할 이메일을 확인해 주세요." };
   }
@@ -84,10 +142,16 @@ export function parseSignup(input: {
     value: {
       memberType,
       activityPurpose,
+      idPhotoKind,
       companyName,
+      businessNumber,
       contactName,
       phone,
-      baseLocation,
+      companyPhone: companyPhoneDigits,
+      postcode,
+      companyAddress: resolvedPrimaryAddr,
+      companyAddressDetail: companyAddressDetail || null,
+      baseLocation: composedAddress,
       email,
       password: input.password,
       regions,

@@ -22,6 +22,9 @@ export type SessionContext = {
 };
 
 const PROFILE_COLUMNS =
+  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at";
+
+const MID_PROFILE_COLUMNS =
   "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
 
 const LEGACY_PROFILE_COLUMNS =
@@ -33,7 +36,12 @@ function isMissingColumnError(message: string, code?: string) {
     code === "PGRST204" ||
     message.includes("activity_purpose") ||
     message.includes("points") ||
-    message.includes("id_photo_path")
+    message.includes("id_photo_path") ||
+    message.includes("id_photo_kind") ||
+    message.includes("business_number") ||
+    message.includes("company_phone") ||
+    message.includes("postcode") ||
+    message.includes("company_address")
   );
 }
 
@@ -175,16 +183,29 @@ async function loadProfile(id: string, includeRegions: boolean) {
     .maybeSingle();
 
   if (error && isMissingColumnError(error.message, error.code)) {
-    const legacyColumns = includeRegions
-      ? `${LEGACY_PROFILE_COLUMNS}, profile_regions(sido, sigungu)`
-      : LEGACY_PROFILE_COLUMNS;
-    const retry = await supabase
+    const midColumns = includeRegions
+      ? `${MID_PROFILE_COLUMNS}, profile_regions(sido, sigungu)`
+      : MID_PROFILE_COLUMNS;
+    const midRetry = await supabase
       .from("profiles")
-      .select(legacyColumns)
+      .select(midColumns)
       .eq("id", id)
       .maybeSingle();
-    data = retry.data;
-    error = retry.error;
+    data = midRetry.data;
+    error = midRetry.error;
+
+    if (error && isMissingColumnError(error.message, error.code)) {
+      const legacyColumns = includeRegions
+        ? `${LEGACY_PROFILE_COLUMNS}, profile_regions(sido, sigungu)`
+        : LEGACY_PROFILE_COLUMNS;
+      const retry = await supabase
+        .from("profiles")
+        .select(legacyColumns)
+        .eq("id", id)
+        .maybeSingle();
+      data = retry.data;
+      error = retry.error;
+    }
   }
 
   if (error) {
@@ -202,6 +223,16 @@ async function loadProfile(id: string, includeRegions: boolean) {
 
   const raw = data as unknown as Partial<Profile> & { profile_regions?: RegionRow[] };
   const { profile_regions: regionRows, ...profileFields } = raw;
+  const trimmedPhotoPath =
+    typeof profileFields.id_photo_path === "string" && profileFields.id_photo_path.trim().length > 0
+      ? profileFields.id_photo_path.trim()
+      : null;
+  const inferredKind =
+    profileFields.member_type !== "freelancer" &&
+    (profileFields.id_photo_kind === "company_logo" || Boolean(trimmedPhotoPath?.includes("/company-logo-")))
+      ? ("company_logo" as const)
+      : ("id_photo" as const);
+
   const normalizedProfile: Profile = {
     ...(profileFields as Profile),
     activity_purpose:
@@ -212,10 +243,8 @@ async function loadProfile(id: string, includeRegions: boolean) {
       typeof profileFields.points === "number" && Number.isFinite(profileFields.points)
         ? profileFields.points
         : INITIAL_SIGNUP_POINTS,
-    id_photo_path:
-      typeof profileFields.id_photo_path === "string" && profileFields.id_photo_path.trim().length > 0
-        ? profileFields.id_photo_path.trim()
-        : null,
+    id_photo_path: trimmedPhotoPath,
+    id_photo_kind: inferredKind,
   };
   return {
     profile: normalizedProfile,

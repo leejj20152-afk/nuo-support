@@ -43,20 +43,33 @@ create table if not exists public.profiles (
   activity_purpose public.activity_purpose not null default 'both',
   points integer not null default 1500,
   id_photo_path text,
+  id_photo_kind text not null default 'id_photo',
   company_name text not null,
+  business_number text,
   contact_name text not null,
   phone text not null unique,
+  company_phone text,
+  postcode text,
+  company_address text,
+  company_address_detail text,
   base_location text not null,
   status public.member_status not null default 'pending',
   is_admin boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint profiles_company_len check (char_length(company_name) between 1 and 80),
+  constraint profiles_business_number_format check (business_number is null or business_number ~ '^[0-9]{10}$'),
   constraint profiles_name_len check (char_length(contact_name) between 1 and 40),
   constraint profiles_phone_format check (phone ~ '^01[016789][0-9]{7,8}$'),
+  constraint profiles_company_phone_len check (company_phone is null or char_length(company_phone) between 8 and 20),
+  constraint profiles_postcode_len check (postcode is null or char_length(postcode) <= 10),
+  constraint profiles_company_address_len check (company_address is null or char_length(company_address) between 2 and 160),
+  constraint profiles_company_address_detail_len check (company_address_detail is null or char_length(company_address_detail) <= 120),
   constraint profiles_base_len check (char_length(base_location) between 2 and 120),
   constraint profiles_points_non_negative check (points >= 0),
-  constraint profiles_id_photo_path_len check (id_photo_path is null or char_length(id_photo_path) <= 300)
+  constraint profiles_id_photo_path_len check (id_photo_path is null or char_length(id_photo_path) <= 300),
+  constraint profiles_id_photo_kind_valid check (id_photo_kind in ('id_photo', 'company_logo')),
+  constraint profiles_freelancer_id_photo_only check (member_type <> 'freelancer' or id_photo_kind = 'id_photo')
 );
 
 create table if not exists public.profile_regions (
@@ -239,9 +252,15 @@ declare
   v_purpose_text text;
   v_purpose public.activity_purpose;
   v_company text;
+  v_biz text;
   v_name text;
   v_phone text;
+  v_company_phone text;
+  v_postcode text;
+  v_addr text;
+  v_addr_detail text;
   v_base text;
+  v_photo_kind text;
   v_regions jsonb;
   v_count integer;
 begin
@@ -259,12 +278,31 @@ begin
 
   v_name := trim(coalesce(new.raw_user_meta_data->>'contact_name', ''));
   v_phone := regexp_replace(coalesce(new.raw_user_meta_data->>'phone', ''), '[^0-9]', '', 'g');
-  v_base := trim(coalesce(new.raw_user_meta_data->>'base_location', ''));
+  v_company_phone := nullif(regexp_replace(coalesce(new.raw_user_meta_data->>'company_phone', ''), '[^0-9]', '', 'g'), '');
+  v_postcode := nullif(regexp_replace(coalesce(new.raw_user_meta_data->>'postcode', ''), '[^0-9]', '', 'g'), '');
+  v_addr := nullif(trim(coalesce(new.raw_user_meta_data->>'company_address', '')), '');
+  v_addr_detail := nullif(trim(coalesce(new.raw_user_meta_data->>'company_address_detail', '')), '');
   v_company := trim(coalesce(new.raw_user_meta_data->>'company_name', ''));
+  v_biz := nullif(regexp_replace(coalesce(new.raw_user_meta_data->>'business_number', ''), '[^0-9]', '', 'g'), '');
+  v_photo_kind := coalesce(new.raw_user_meta_data->>'id_photo_kind', 'id_photo');
 
   if v_type = 'freelancer' then
     v_company := '프리랜서';
+    v_biz := null;
+    v_photo_kind := 'id_photo';
+  elsif v_photo_kind not in ('id_photo', 'company_logo') then
+    v_photo_kind := 'id_photo';
   end if;
+
+  v_base := left(
+    trim(
+      coalesce(
+        nullif(concat_ws(' ', v_addr, v_addr_detail), ''),
+        coalesce(new.raw_user_meta_data->>'base_location', '')
+      )
+    ),
+    120
+  );
 
   if v_type = 'company' and char_length(v_company) < 1 then
     raise exception '업체명이 필요합니다';
@@ -276,7 +314,7 @@ begin
     raise exception '휴대전화번호 형식이 올바르지 않습니다';
   end if;
   if char_length(v_base) < 2 then
-    raise exception '기본 소재지가 필요합니다';
+    raise exception '업체 주소지가 필요합니다';
   end if;
 
   v_regions := new.raw_user_meta_data->'regions';
@@ -290,9 +328,15 @@ begin
   end if;
 
   insert into public.profiles (
-    id, member_type, activity_purpose, points, company_name, contact_name, phone, base_location, status, is_admin
+    id, member_type, activity_purpose, points, id_photo_kind,
+    company_name, business_number, contact_name, phone, company_phone,
+    postcode, company_address, company_address_detail, base_location,
+    status, is_admin
   ) values (
-    new.id, v_type, v_purpose, 1500, v_company, v_name, v_phone, v_base, 'pending', false
+    new.id, v_type, v_purpose, 1500, v_photo_kind,
+    v_company, v_biz, v_name, v_phone, v_company_phone,
+    v_postcode, v_addr, v_addr_detail, v_base,
+    'pending', false
   );
 
   insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)

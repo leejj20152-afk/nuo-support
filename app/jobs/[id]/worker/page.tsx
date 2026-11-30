@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMatchedWorkerProfile } from "@/lib/data";
-import { displayLabel, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { displayLabel, formatLandlineOrPhone, formatPhone, formatVisit, shortSido } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "매칭 작업자 증명사진 · 프로필" };
@@ -60,24 +60,38 @@ export default async function MatchedWorkerPage({
         </div>
       ) : (
         <div className="space-y-4 px-4 pt-4">
-          {/* 1. 증명사진 선명 확인 카드 */}
+          {/* 1. 증명사진 / 업체 로고 선명 확인 카드 */}
           <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <div className="flex items-center justify-between gap-2">
               <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-                작업자 증명사진
+                {result.data.idPhotoKind === "company_logo" ? "업체 로고 (증명사진 대체)" : "작업자 증명사진"}
               </h2>
               <StatusPill status={result.data.status} />
             </div>
 
             <div className="mt-4 flex flex-col items-center">
-              <div className="w-full max-w-[240px] overflow-hidden rounded-2xl border border-[#dfe6ee] bg-[#f8fafc] shadow-sm">
-                <div className="aspect-[3/4] w-full">
+              <div
+                className={
+                  result.data.idPhotoKind === "company_logo"
+                    ? "w-full max-w-[260px] overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-sm"
+                    : "w-full max-w-[240px] overflow-hidden rounded-2xl border border-[#dfe6ee] bg-[#f8fafc] shadow-sm"
+                }
+              >
+                <div className={result.data.idPhotoKind === "company_logo" ? "aspect-[4/3] w-full p-3" : "aspect-[3/4] w-full"}>
                   {result.data.hasIdPhoto ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img
                       src={`/api/id-photo/${result.data.workerId}?jobId=${result.data.jobId}`}
-                      alt={`${result.data.contactName} 작업자 증명사진`}
-                      className="h-full w-full object-cover"
+                      alt={
+                        result.data.idPhotoKind === "company_logo"
+                          ? `${result.data.companyName} 업체 로고`
+                          : `${result.data.contactName} 작업자 증명사진`
+                      }
+                      className={
+                        result.data.idPhotoKind === "company_logo"
+                          ? "h-full w-full object-contain"
+                          : "h-full w-full object-cover"
+                      }
                     />
                   ) : (
                     <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-4 text-center text-[#64748b]">
@@ -92,9 +106,9 @@ export default async function MatchedWorkerPage({
                         <circle cx="12" cy="8.5" r="3.5" />
                         <path strokeLinecap="round" d="M5.5 19.5a6.5 6.5 0 0 1 13 0" />
                       </svg>
-                      <p className="text-xs font-bold text-[#092044]">등록된 증명사진이 없습니다.</p>
+                      <p className="text-xs font-bold text-[#092044]">등록된 증명사진·로고가 없습니다.</p>
                       <p className="text-[11px] leading-4 text-[#5c6d7e]">
-                        기존 가입 회원이거나 사진 미등록 상태입니다.
+                        기존 가입 회원이거나 이미지 미등록 상태입니다.
                       </p>
                     </div>
                   )}
@@ -138,8 +152,18 @@ export default async function MatchedWorkerPage({
                 value={result.data.memberType === "freelancer" ? "프리랜서" : result.data.companyName}
               />
               <InfoRow label="담당자명" value={result.data.contactName} />
-              <InfoRow label="연락처" value={formatPhone(result.data.phone)} />
-              <InfoRow label="기본 소재지" value={result.data.baseLocation} />
+              <InfoRow label="휴대폰" value={formatPhone(result.data.phone)} />
+              {result.data.companyPhone ? (
+                <InfoRow label="업체 전화번호" value={formatLandlineOrPhone(result.data.companyPhone)} />
+              ) : null}
+              <InfoRow
+                label="업체 주소지"
+                value={
+                  [result.data.companyAddress, result.data.companyAddressDetail]
+                    .filter((part) => typeof part === "string" && part.trim().length > 0)
+                    .join(" ") || result.data.baseLocation
+                }
+              />
             </dl>
 
             <div className="mt-4 border-t border-[#e8eef3] pt-4">

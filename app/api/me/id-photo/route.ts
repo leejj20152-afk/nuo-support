@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser } from "@/lib/id-photo";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
+import type { IdPhotoKind } from "@/lib/types";
 
 export async function POST(request: Request) {
   const session = await getSessionContext({ includeRegions: false });
@@ -22,10 +23,29 @@ export async function POST(request: Request) {
 
   const entry = formData.get("file");
   if (!(entry instanceof File)) {
-    return NextResponse.json({ ok: false, message: "증명사진 파일을 선택해 주세요." }, { status: 400 });
+    return NextResponse.json({ ok: false, message: "업로드할 파일을 선택해 주세요." }, { status: 400 });
   }
 
-  const uploaded = await uploadIdPhotoForUser(session.user.id, entry);
+  const rawKind = String(formData.get("photoKind") ?? "id_photo");
+  if (session.profile.member_type === "freelancer" && rawKind !== "id_photo") {
+    return NextResponse.json(
+      {
+        ok: false,
+        message: "프리랜서 회원은 업체 로고로 대체할 수 없으며 본인 증명사진만 등록할 수 있습니다.",
+      },
+      { status: 400 },
+    );
+  }
+
+  const photoKind: IdPhotoKind =
+    session.profile.member_type === "company" && rawKind === "company_logo"
+      ? "company_logo"
+      : "id_photo";
+
+  const uploaded = await uploadIdPhotoForUser(session.user.id, entry, {
+    memberType: session.profile.member_type,
+    photoKind,
+  });
   if (!uploaded.ok) {
     return NextResponse.json({ ok: false, message: uploaded.message }, { status: 400 });
   }
@@ -36,10 +56,23 @@ export async function POST(request: Request) {
   }
 
   const previousPath = session.profile.id_photo_path;
-  const { error: updateError } = await admin
+  let { error: updateError } = await admin
     .from("profiles")
-    .update({ id_photo_path: uploaded.path })
+    .update({ id_photo_path: uploaded.path, id_photo_kind: photoKind })
     .eq("id", session.user.id);
+
+  if (
+    updateError &&
+    (updateError.code === "42703" ||
+      updateError.code === "PGRST204" ||
+      updateError.message.includes("id_photo_kind"))
+  ) {
+    const retry = await admin
+      .from("profiles")
+      .update({ id_photo_path: uploaded.path })
+      .eq("id", session.user.id);
+    updateError = retry.error;
+  }
 
   if (updateError) {
     await admin.storage.from(ID_PHOTO_BUCKET).remove([uploaded.path]).catch(() => undefined);
@@ -52,7 +85,7 @@ export async function POST(request: Request) {
         ok: false,
         message: missingCol
           ? "DB에 증명사진 컬럼(id_photo_path)이 아직 반영되지 않았습니다. supabase/migrate-id-photo.sql을 실행해 주세요."
-          : "증명사진 정보 저장에 실패했습니다.",
+          : "이미지 정보 저장에 실패했습니다.",
       },
       { status: 500 },
     );
@@ -68,6 +101,7 @@ export async function POST(request: Request) {
   return NextResponse.json({
     ok: true,
     bytes: uploaded.bytes,
-    message: "증명사진이 등록되었습니다.",
+    photoKind,
+    message: photoKind === "company_logo" ? "업체 로고가 등록되었습니다." : "증명사진이 등록되었습니다.",
   });
 }

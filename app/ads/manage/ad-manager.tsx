@@ -7,12 +7,13 @@ import { deleteAdSlide, saveAdSlide } from "@/app/actions/ads";
 import { Field, Notice, inputClass } from "@/components/ui";
 import {
   AD_DURATION_MONTHS_LIST,
+  AD_MARKET_CATEGORIES,
   MAX_AD_DETAIL_IMAGES,
   MAX_HOME_AD_SLIDES,
 } from "@/lib/ads-constants";
 import { formatDateDot } from "@/lib/format";
 import { formatKilobytes, optimizeAdImage } from "@/lib/image-optimizer";
-import type { AdDurationMonths, AdSlide } from "@/lib/types";
+import type { AdDurationMonths, AdMarketCategory, AdSlide } from "@/lib/types";
 
 type Props = {
   slides: AdSlide[];
@@ -35,13 +36,16 @@ export function AdManager({
   const initialSlide = initialEditId ? slides.find((item) => item.id === initialEditId) ?? null : null;
 
   const [editingId, setEditingId] = useState<string | null>(initialSlide?.id ?? null);
+  const [category, setCategory] = useState<AdMarketCategory>(
+    initialSlide?.category ?? "POS 및 주변기기",
+  );
   const [slotOrder, setSlotOrder] = useState<number>(initialSlide?.slot_order ?? 1);
   const [durationMonths, setDurationMonths] = useState<AdDurationMonths>(
     initialSlide?.duration_months ?? 1,
   );
   const [resetPeriod, setResetPeriod] = useState(false);
   const [active, setActive] = useState<boolean>(initialSlide?.active ?? true);
-  const [badge, setBadge] = useState(initialSlide?.badge ?? "제휴 안내");
+  const [badge, setBadge] = useState(initialSlide?.badge ?? "POS 및 주변기기");
   const [title, setTitle] = useState(initialSlide?.title ?? "");
   const [subtitle, setSubtitle] = useState(initialSlide?.subtitle ?? "");
   const [bannerImageUrl, setBannerImageUrl] = useState(initialSlide?.banner_image_url ?? "");
@@ -63,6 +67,7 @@ export function AdManager({
 
   function loadSlideIntoForm(slide: AdSlide) {
     setEditingId(slide.id);
+    setCategory(slide.category);
     setSlotOrder(slide.slot_order);
     setDurationMonths(slide.duration_months);
     setResetPeriod(false);
@@ -85,11 +90,12 @@ export function AdManager({
 
   function resetToNewForm() {
     setEditingId(null);
+    setCategory("POS 및 주변기기");
     setSlotOrder(Math.min(MAX_HOME_AD_SLIDES, activeHomeCount + 1));
     setDurationMonths(1);
     setResetPeriod(false);
     setActive(true);
-    setBadge("제휴 안내");
+    setBadge("POS 및 주변기기");
     setTitle("");
     setSubtitle("");
     setBannerImageUrl("");
@@ -199,20 +205,31 @@ export function AdManager({
       {/* 현재 슬롯 현황 배너 */}
       <div className="flex items-center justify-between rounded-2xl border border-[#e3eaf0] bg-white px-4 py-3.5 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
         <div>
-          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">홈 상단 슬라이드 노출 현황</p>
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+            마켓 · 홈 배너 노출 현황
+          </p>
           <p className="mt-1 text-sm font-extrabold text-[#122033]">
-            활성 {activeHomeCount} / 최대 {MAX_HOME_AD_SLIDES}페이지
+            홈 슬라이드 {activeHomeCount}/{MAX_HOME_AD_SLIDES} · 마켓 카테고리 상시 연동
           </p>
         </div>
-        {editingId ? (
-          <button
-            type="button"
-            onClick={resetToNewForm}
-            className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-2 text-xs font-bold text-[#092044]"
+        <div className="flex items-center gap-1.5">
+          <Link
+            href="/market"
+            prefetch
+            className="rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] px-3 py-2 text-xs font-bold text-[#092044]"
           >
-            + 새 광고 작성
-          </button>
-        ) : null}
+            마켓 보기
+          </Link>
+          {editingId ? (
+            <button
+              type="button"
+              onClick={resetToNewForm}
+              className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-2 text-xs font-bold text-[#092044]"
+            >
+              + 새 배너
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {/* 광고 등록/수정 폼 */}
@@ -225,6 +242,7 @@ export function AdManager({
             const result = await saveAdSlide({
               id: editingId ?? undefined,
               slotOrder,
+              category,
               badge,
               title,
               subtitle,
@@ -245,7 +263,9 @@ export function AdManager({
             }
             setFeedback({
               tone: "ok",
-              text: editingId ? "광고 배너와 랜딩페이지를 수정했습니다." : "새 광고 배너를 등록했습니다.",
+              text: editingId
+                ? "제휴 배너와 마켓 카테고리 설정을 수정했습니다."
+                : "새 제휴 배너를 등록했습니다. 마켓 화면에서 바로 확인할 수 있습니다.",
             });
             if (!editingId) {
               resetToNewForm();
@@ -256,7 +276,7 @@ export function AdManager({
       >
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base font-extrabold text-ink">
-            {editingId ? "광고 배너 · 랜딩페이지 수정" : "새 광고 배너 · 랜딩페이지 등록"}
+            {editingId ? "제휴 배너 · 랜딩페이지 수정" : "새 제휴 배너 · 랜딩페이지 등록"}
           </h2>
           <label className="flex cursor-pointer items-center gap-2 text-sm font-bold text-navy">
             <input
@@ -269,8 +289,39 @@ export function AdManager({
           </label>
         </div>
 
+        {/* 5가지 마켓 카테고리 선택 (필수) */}
+        <Field
+          label="마켓 카테고리 선택 (필수)"
+          hint="마켓 화면 상단 카테고리 탭과 동일하게 분류되어 노출됩니다."
+        >
+          <div className="flex flex-wrap gap-1.5">
+            {AD_MARKET_CATEGORIES.map((item) => {
+              const selected = category === item;
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => {
+                    setCategory(item);
+                    if (!badge.trim() || (AD_MARKET_CATEGORIES as readonly string[]).includes(badge.trim()) || badge === "제휴 안내") {
+                      setBadge(item);
+                    }
+                  }}
+                  className={`h-10 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                    selected
+                      ? "border-[#092044] bg-[#092044] text-white shadow-xs"
+                      : "border-[#dfe6ee] bg-[#f8fafc] text-[#5c6d7e] hover:border-[#cbd5e1] hover:text-[#092044]"
+                  }`}
+                >
+                  {item}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+
         <div className="grid grid-cols-2 gap-3">
-          <Field label="슬라이드 순서 (1~4)">
+          <Field label="홈 슬라이드 우선순위 (1~4)">
             <select
               value={slotOrder}
               onChange={(event) => setSlotOrder(Number(event.target.value))}
@@ -278,7 +329,7 @@ export function AdManager({
             >
               {[1, 2, 3, 4].map((num) => (
                 <option key={num} value={num}>
-                  {num}번 페이지
+                  {num}순위 슬롯
                 </option>
               ))}
             </select>
@@ -289,7 +340,7 @@ export function AdManager({
             hint={
               permissionExpiresAt
                 ? `권한 만료일(${formatDateDot(permissionExpiresAt)}) 이내로 자동 제한됩니다.`
-                : "만료일 경과 시 홈에서 자동 숨김"
+                : "만료일 경과 시 자동 숨김"
             }
           >
             <select
@@ -319,12 +370,12 @@ export function AdManager({
         ) : null}
 
         <div className="grid grid-cols-1 gap-3">
-          <Field label="상단 분류 라벨" hint="예: 제휴 안내, 프로모션, 총판 모집">
+          <Field label="상단 보조 라벨 (선택)" hint="비워두면 선택한 마켓 카테고리가 표시됩니다.">
             <input
               value={badge}
               onChange={(event) => setBadge(event.target.value)}
               maxLength={24}
-              placeholder="제휴 안내"
+              placeholder={category}
               className={inputClass}
             />
           </Field>
@@ -353,7 +404,7 @@ export function AdManager({
 
         {/* 배너 이미지 첨부 */}
         <Field
-          label="상단 배너 이미지 첨부"
+          label="홍보 배너 이미지 첨부"
           hint="권장 1200×360px 와이드 비율 · JPG/PNG/WEBP · 업로드 시 약 200KB 이하로 자동 리사이즈·압축"
         >
           <div className="space-y-2.5">
@@ -487,7 +538,9 @@ export function AdManager({
 
         {/* 문의 · 연결 버튼 정보 */}
         <div className="space-y-3 border-t border-[#e8eef3] pt-4">
-          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">랜딩페이지 문의 · 연결 설정</p>
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+            랜딩페이지 문의 · 연결 설정
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <Field label="담당자 / 업체명">
               <input
@@ -537,18 +590,18 @@ export function AdManager({
           disabled={pending || uploadingBanner || uploadingDetail}
           className="flex h-13 w-full items-center justify-center rounded-2xl bg-navy text-sm font-extrabold text-white disabled:opacity-50"
         >
-          {pending ? "저장 중..." : editingId ? "광고 수정 저장" : "슬라이드 광고 등록"}
+          {pending ? "저장 중..." : editingId ? "제휴 배너 수정 저장" : "제휴 배너 등록"}
         </button>
       </form>
 
       {/* 등록된 광고 배너 목록 */}
       <section className="space-y-3">
         <h2 className="text-base font-extrabold text-ink">
-          {isAdmin ? "전체 등록 광고 목록" : "내가 등록한 광고 목록"} ({slides.length})
+          {isAdmin ? "전체 등록 제휴 배너 목록" : "내가 등록한 제휴 배너 목록"} ({slides.length})
         </h2>
 
         {slides.length === 0 ? (
-          <Notice>아직 등록된 슬라이드 광고가 없습니다.</Notice>
+          <Notice>아직 등록된 제휴 배너가 없습니다.</Notice>
         ) : (
           slides.map((slide) => {
             const expired = Date.parse(slide.expires_at) <= nowMs;
@@ -562,8 +615,11 @@ export function AdManager({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full border border-[#c89516]/40 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-extrabold text-[#092044]">
+                        {slide.category}
+                      </span>
                       <span className="rounded-full bg-navy/10 px-2 py-0.5 text-[11px] font-extrabold text-navy">
-                        #{slide.slot_order}번 슬롯
+                        #{slide.slot_order}순위
                       </span>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
@@ -574,7 +630,7 @@ export function AdManager({
                               : "bg-amber/15 text-amber-2"
                         }`}
                       >
-                        {live ? "홈 노출 중" : expired ? "기간 만료(자동 숨김)" : "비노출"}
+                        {live ? "노출 중" : expired ? "기간 만료(자동 숨김)" : "비노출"}
                       </span>
                     </div>
                     <h3 className="mt-1.5 break-keep text-base font-extrabold text-ink">

@@ -9,10 +9,12 @@ export const metadata = { title: "제휴·광고 안내" };
 
 export default async function AdDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string }>;
 }) {
-  const { id } = await params;
+  const [{ id }, { from }] = await Promise.all([params, searchParams]);
   const session = await getSessionContext({ includeRegions: false });
   if (!session.configured) return <SetupGuide />;
 
@@ -24,10 +26,9 @@ export default async function AdDetailPage({
   if (!detail.slide) notFound();
   const { slide, canEdit, isExpired } = detail;
 
-  const cleanBadge =
-    slide.badge && !/^(AD\s*SLOT|PARTNER\s*AD)/i.test(slide.badge.trim())
-      ? slide.badge.trim()
-      : "제휴 안내";
+  const cleanBadge = slide.category || "기타";
+  const backHref = from === "market" ? "/market" : "/";
+  const backLabel = from === "market" ? "마켓으로" : "홈으로";
 
   const hasContactInfo = Boolean(
     slide.contact_name.trim() || slide.contact_phone.trim() || slide.cta_url || (slide.is_placeholder && canEdit),
@@ -39,11 +40,11 @@ export default async function AdDetailPage({
       <header className="sticky top-0 z-20 border-b border-[#e5ebf1] bg-white/95 px-4 py-3 backdrop-blur">
         <div className="flex items-center justify-between gap-2">
           <Link
-            href="/"
+            href={backHref}
             prefetch
             className="inline-flex items-center gap-1 rounded-lg border border-[#d7e1e8] bg-white px-3 py-1.5 text-xs font-bold text-[#092044] active:bg-slate-50"
           >
-            <span aria-hidden="true">‹</span> 홈으로
+            <span aria-hidden="true">‹</span> {backLabel}
           </Link>
 
           {canEdit ? (

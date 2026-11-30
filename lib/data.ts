@@ -24,6 +24,9 @@ const JOB_SUMMARY_COLUMNS =
 const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
 
+const EXTENDED_MEMBER_COLUMNS =
+  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
+
 const MEMBER_COLUMNS =
   "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
@@ -752,9 +755,13 @@ export async function getMatchedWorkerProfile(
     company_name: string;
     contact_name: string;
     phone: string;
+    company_phone?: string | null;
+    company_address?: string | null;
+    company_address_detail?: string | null;
     base_location: string;
     status: MemberStatus;
     id_photo_path?: string | null;
+    id_photo_kind?: string | null;
     profile_regions?: RegionRow[];
   };
 
@@ -762,11 +769,41 @@ export async function getMatchedWorkerProfile(
 
   const primary = await admin
     .from("profiles")
-    .select("id, member_type, company_name, contact_name, phone, base_location, status, id_photo_path, profile_regions(sido, sigungu)")
+    .select(
+      "id, member_type, company_name, contact_name, phone, company_phone, company_address, company_address_detail, base_location, status, id_photo_path, id_photo_kind, profile_regions(sido, sigungu)",
+    )
     .eq("id", job.matched_profile_id)
     .maybeSingle();
 
   if (
+    primary.error &&
+    (primary.error.code === "42703" ||
+      primary.error.code === "PGRST204" ||
+      primary.error.message.includes("company_phone") ||
+      primary.error.message.includes("company_address") ||
+      primary.error.message.includes("id_photo_kind"))
+  ) {
+    const mid = await admin
+      .from("profiles")
+      .select("id, member_type, company_name, contact_name, phone, base_location, status, id_photo_path, profile_regions(sido, sigungu)")
+      .eq("id", job.matched_profile_id)
+      .maybeSingle();
+    if (
+      mid.error &&
+      (mid.error.code === "42703" ||
+        mid.error.code === "PGRST204" ||
+        mid.error.message.includes("id_photo_path"))
+    ) {
+      const retry = await admin
+        .from("profiles")
+        .select("id, member_type, company_name, contact_name, phone, base_location, status, profile_regions(sido, sigungu)")
+        .eq("id", job.matched_profile_id)
+        .maybeSingle();
+      workerRaw = (retry.data as unknown as WorkerRow | null) ?? null;
+    } else {
+      workerRaw = (mid.data as unknown as WorkerRow | null) ?? null;
+    }
+  } else if (
     primary.error &&
     (primary.error.code === "42703" ||
       primary.error.code === "PGRST204" ||
@@ -794,6 +831,14 @@ export async function getMatchedWorkerProfile(
     };
   }
 
+  const photoPath =
+    typeof workerRaw.id_photo_path === "string" && workerRaw.id_photo_path.trim().length > 0
+      ? workerRaw.id_photo_path.trim()
+      : null;
+  const isLogo =
+    workerRaw.member_type !== "freelancer" &&
+    (workerRaw.id_photo_kind === "company_logo" || Boolean(photoPath?.includes("/company-logo-")));
+
   return {
     ok: true,
     data: {
@@ -809,10 +854,13 @@ export async function getMatchedWorkerProfile(
       companyName: workerRaw.company_name,
       contactName: workerRaw.contact_name,
       phone: workerRaw.phone,
+      companyPhone: workerRaw.company_phone ?? null,
+      companyAddress: workerRaw.company_address ?? null,
+      companyAddressDetail: workerRaw.company_address_detail ?? null,
       baseLocation: workerRaw.base_location,
       status: workerRaw.status,
-      hasIdPhoto:
-        typeof workerRaw.id_photo_path === "string" && workerRaw.id_photo_path.trim().length > 0,
+      hasIdPhoto: Boolean(photoPath),
+      idPhotoKind: isLogo ? "company_logo" : "id_photo",
       regions: Array.isArray(workerRaw.profile_regions) ? workerRaw.profile_regions : [],
     },
   };
@@ -822,11 +870,28 @@ export async function listMembers() {
   const supabase = await createClient();
   const primary = await supabase
     .from("profiles")
-    .select(MEMBER_COLUMNS)
+    .select(EXTENDED_MEMBER_COLUMNS)
     .order("created_at", { ascending: false });
 
   let rawData: unknown = primary.data;
   let error = primary.error;
+
+  if (
+    error &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      error.message.includes("business_number") ||
+      error.message.includes("company_phone") ||
+      error.message.includes("company_address") ||
+      error.message.includes("id_photo_kind"))
+  ) {
+    const mid = await supabase
+      .from("profiles")
+      .select(MEMBER_COLUMNS)
+      .order("created_at", { ascending: false });
+    rawData = mid.data;
+    error = mid.error;
+  }
 
   if (
     error &&
@@ -845,20 +910,30 @@ export async function listMembers() {
   }
 
   if (error) return { members: [] as ProfileWithRegions[], error: error.message };
-  const members = ((rawData ?? []) as Array<Partial<ProfileWithRegions>>).map((row) => ({
-    ...(row as ProfileWithRegions),
-    activity_purpose:
-      typeof row.activity_purpose === "string" && isActivityPurpose(row.activity_purpose)
-        ? row.activity_purpose
-        : "both",
-    points:
-      typeof row.points === "number" && Number.isFinite(row.points)
-        ? row.points
-        : INITIAL_SIGNUP_POINTS,
-    id_photo_path:
-      typeof row.id_photo_path === "string" && row.id_photo_path.trim().length > 0
-        ? row.id_photo_path.trim()
-        : null,
-  }));
+  const members: ProfileWithRegions[] = ((rawData ?? []) as Array<Partial<ProfileWithRegions>>).map(
+    (row): ProfileWithRegions => {
+      const photoPath =
+        typeof row.id_photo_path === "string" && row.id_photo_path.trim().length > 0
+          ? row.id_photo_path.trim()
+          : null;
+      const isLogo =
+        row.member_type !== "freelancer" &&
+        (row.id_photo_kind === "company_logo" || Boolean(photoPath?.includes("/company-logo-")));
+
+      return {
+        ...(row as ProfileWithRegions),
+        activity_purpose:
+          typeof row.activity_purpose === "string" && isActivityPurpose(row.activity_purpose)
+            ? row.activity_purpose
+            : "both",
+        points:
+          typeof row.points === "number" && Number.isFinite(row.points)
+            ? row.points
+            : INITIAL_SIGNUP_POINTS,
+        id_photo_path: photoPath,
+        id_photo_kind: isLogo ? "company_logo" : "id_photo",
+      };
+    },
+  );
   return { members, error: null };
 }

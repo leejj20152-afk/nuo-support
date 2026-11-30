@@ -7,7 +7,15 @@ import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMyAdPermission } from "@/lib/ads";
 import { listMyRequestedJobs, listMyWorkedJobs } from "@/lib/data";
-import { displayLabel, formatDateDot, formatPhone, formatWon, shortSido } from "@/lib/format";
+import {
+  displayLabel,
+  formatBusinessNumber,
+  formatDateDot,
+  formatLandlineOrPhone,
+  formatPhone,
+  formatWon,
+  shortSido,
+} from "@/lib/format";
 import { ALIMTALK_POINT_COST, activityPurposeLabel } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
 
@@ -81,9 +89,28 @@ export default async function MePage() {
               <StatusPill status={profile.status} />
             </div>
             <dl className="mt-4 space-y-2.5 border-t border-[#e8eef3] pt-4 text-sm">
+              {profile.member_type === "company" && profile.business_number ? (
+                <Info label="사업자번호" value={formatBusinessNumber(profile.business_number)} />
+              ) : null}
               <Info label="담당자" value={profile.contact_name} />
-              <Info label="연락처" value={formatPhone(profile.phone)} />
-              <Info label="소재지" value={profile.base_location} />
+              <Info label="휴대전화" value={formatPhone(profile.phone)} />
+              {profile.company_phone ? (
+                <Info label="업체 전화번호" value={formatLandlineOrPhone(profile.company_phone)} />
+              ) : null}
+              <Info
+                label="업체 주소지"
+                value={
+                  profile.company_address
+                    ? [
+                        profile.postcode ? `(${profile.postcode})` : "",
+                        profile.company_address,
+                        profile.company_address_detail ?? "",
+                      ]
+                        .filter(Boolean)
+                        .join(" ")
+                    : profile.base_location
+                }
+              />
               <Info label="이메일" value={session.user.email ?? "-"} />
               <Info label="활동 목적" value={activityPurposeLabel(profile.activity_purpose)} />
             </dl>
@@ -117,10 +144,12 @@ export default async function MePage() {
             currentUserId={session.user.id}
           />
 
-          {/* 가입확인서 · 증명사진 */}
+          {/* 가입확인서 · 증명사진 / 업체 로고 */}
           <IdPhotoCard
             profileId={profile.id}
+            memberType={profile.member_type}
             hasIdPhoto={Boolean(profile.id_photo_path)}
+            initialPhotoKind={profile.id_photo_kind}
             memberStatus={profile.status}
           />
 

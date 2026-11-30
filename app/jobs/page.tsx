@@ -1,13 +1,15 @@
 import Link from "next/link";
 import { ApprovalGate } from "@/components/approval-gate";
+import { JobCreateTrigger } from "@/components/job-create-modal";
 import { JobsListClient } from "@/components/jobs-list-client";
 import type { JobCardMode } from "@/components/job-card";
 import { SetupGuide } from "@/components/setup-guide";
-import { Notice, PageHeader } from "@/components/ui";
+import { Notice } from "@/components/ui";
 import { listMyRequestedJobs, listMyWorkedJobs, listRegionJobs } from "@/lib/data";
+import { INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import { getLocalSessionUserId, getSessionContext } from "@/lib/session";
 
-export const metadata = { title: "의뢰" };
+export const metadata = { title: "내 의뢰" };
 
 type JobsTab = "region" | "requested" | "worked";
 
@@ -20,9 +22,9 @@ function resolveTab(raw?: string): JobsTab {
 export default async function JobsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; compose?: string }>;
 }) {
-  const [{ tab: rawTab }, localUserId] = await Promise.all([
+  const [{ tab: rawTab, compose }, localUserId] = await Promise.all([
     searchParams,
     getLocalSessionUserId(),
   ]);
@@ -61,11 +63,26 @@ export default async function JobsPage({
       ? "본인이 등록한 의뢰 목록입니다. 요청중 상태 의뢰는 취소하여 앱에서 완전히 삭제할 수 있습니다."
       : activeTab === "worked"
         ? "본인이 작업희망 신청했거나 매칭되어 진행·완료한 작업 목록입니다."
-        : "같은 활동 지역의 승인 회원이 등록한 의뢰를 확인하고 작업희망을 신청합니다.";
+        : "활동 지역 의뢰 확인·작업희망 신청 및 새 현장 의뢰등록을 진행할 수 있습니다.";
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-6">
-      <PageHeader title="의뢰 · 내 활동" description={headerDescription} />
+      <header className="border-b border-[#e5ebf1] bg-white px-5 pt-6 pb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-extrabold tracking-tight text-[#092044]">내 의뢰</h1>
+            <p className="mt-1.5 text-sm leading-5 text-[#5c6d7e]">{headerDescription}</p>
+          </div>
+          <JobCreateTrigger
+            isLoggedIn={Boolean(session.user)}
+            approved={approved}
+            memberStatus={session.profile?.status ?? null}
+            initialPoints={session.profile?.points ?? INITIAL_SIGNUP_POINTS}
+            initialOpen={compose === "1"}
+          />
+        </div>
+      </header>
+
       <div className="px-4 pt-4">
         <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
           <Tab href="/jobs" active={activeTab === "region"} label="내 지역 의뢰" />
@@ -81,6 +98,7 @@ export default async function JobsPage({
           />
         </div>
       </div>
+
       <div className="mt-3.5 space-y-3 px-4">
         {!session.user ? <ApprovalGate status={null} /> : null}
         {session.user && !approved && !isMyActivityTab ? (
