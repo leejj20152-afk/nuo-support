@@ -127,20 +127,17 @@ export function JobCard({
             prefetch
             className="min-w-0 flex-1 space-y-1 py-0.5 active:opacity-80"
           >
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 leading-tight">
-              <span className="max-w-[10.5rem] truncate text-[13.5px] font-bold text-[#092044]">
+            <div className="flex items-center gap-x-1.5 leading-tight">
+              <span className="min-w-0 max-w-[8.5rem] truncate text-[13.5px] font-bold text-[#092044] sm:max-w-[10.5rem]">
                 {requesterName}
               </span>
-              <span className="text-[#cbd5e1]" aria-hidden="true">
+              <span className="shrink-0 text-[#cbd5e1]" aria-hidden="true">
                 ·
               </span>
-              <span className="whitespace-nowrap text-xs font-medium text-[#475569]">
+              <span className="min-w-0 truncate text-xs font-medium text-[#475569]">
                 {regionText}
               </span>
-              <span className="text-[#cbd5e1]" aria-hidden="true">
-                ·
-              </span>
-              <span className="whitespace-nowrap text-[10.5px] font-medium text-[#94a3b8]">
+              <span className="ml-auto shrink-0 whitespace-nowrap pl-1 text-[10.5px] font-medium text-[#94a3b8]">
                 {job.created_at ? formatDateDot(job.created_at) : "-"} 등록
               </span>
             </div>
