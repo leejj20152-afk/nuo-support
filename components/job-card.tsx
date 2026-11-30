@@ -120,7 +120,7 @@ export function JobCard({
   return (
     <>
       <article className="overflow-hidden rounded-xl border border-[#e3eaf0] bg-white shadow-[0_1px_4px_rgba(9,32,68,0.03)] transition hover:border-[#cbd5e1]">
-        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+        <div className="flex items-start justify-between gap-2 px-3.5 py-2.5">
           {/* 좌측 정보 영역: 클릭 시 의뢰 상세 화면 이동 */}
           <Link
             href={`/jobs/${job.id}`}
@@ -136,9 +136,6 @@ export function JobCard({
               </span>
               <span className="min-w-0 shrink-[2] truncate text-xs font-medium text-[#475569]">
                 {regionText}
-              </span>
-              <span className="ml-auto shrink-0 whitespace-nowrap pl-1 text-[10px] font-medium text-[#94a3b8]">
-                {job.created_at ? formatDateDot(job.created_at) : "-"}
               </span>
             </div>
 
@@ -169,91 +166,96 @@ export function JobCard({
             </div>
           </Link>
 
-          {/* 우측 액션 버튼 + 의뢰금액 */}
-          <div className="flex shrink-0 items-center gap-2 pl-1">
-            {hasRequesterApplicantsList && pendingApplicantList.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setShowApplicants((prev) => !prev)}
-                className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#c89516] bg-[#fdf8ed] px-2 text-[11px] font-extrabold text-[#092044] transition hover:bg-[#f8edd4]"
+          {/* 우측 액션 영역 (최상단 날짜 + 하단 금액/버튼) */}
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <span className="whitespace-nowrap text-[10px] font-medium text-[#94a3b8]">
+              {job.created_at ? formatDateDot(job.created_at) : "-"}
+            </span>
+            <div className="flex items-center gap-2 pl-1">
+              <Link
+                href={`/jobs/${job.id}`}
+                prefetch
+                className="active:opacity-80"
               >
-                {showApplicants ? "지원자 닫기" : `지원자 ${pendingApplicantList.length}명`}
-              </button>
-            ) : null}
+                <p className="whitespace-nowrap text-sm font-extrabold tracking-tight tabular-nums text-[#092044]">
+                  {formatWon(job.fee)}원
+                </p>
+              </Link>
 
-            {mode === "requested" &&
-            isOwner &&
-            displayStatus === "completed" &&
-            typeof job.rating_score !== "number" ? (
-              <button
-                type="button"
-                onClick={() => setShowRatingForm((prev) => !prev)}
-                className={`inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg px-2 text-[11px] font-bold transition ${
-                  ratingEligibility?.canRate
-                    ? "bg-[#092044] text-white"
-                    : "border border-[#e7d6aa] bg-[#fdfaf2] text-[#946c0a]"
-                }`}
-              >
-                {ratingEligibility?.canRate ? "별점평가" : "익일12시평가"}
-              </button>
-            ) : null}
+              {hasRequesterApplicantsList && pendingApplicantList.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicants((prev) => !prev)}
+                  className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#c89516] bg-[#fdf8ed] px-2 text-[11px] font-extrabold text-[#092044] transition hover:bg-[#f8edd4]"
+                >
+                  {showApplicants ? "지원자 닫기" : `지원자 ${pendingApplicantList.length}명`}
+                </button>
+              ) : null}
 
-            {(showApplyButton || showRequesterCancel || showMatchedCancelPolicy) ? (
-              <div className="flex items-center gap-1">
-                {showRequesterCancel ? (
-                  <button
-                    type="button"
-                    disabled={pendingCancel}
-                    onClick={() => setConfirmCancelOpen(true)}
-                    className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#f1c4c0] bg-[#fef5f4] px-2 text-[11px] font-bold text-[#b42318] transition hover:bg-[#fde8e6] active:scale-[0.98] disabled:opacity-50"
-                  >
-                    취소
-                  </button>
-                ) : null}
+              {mode === "requested" &&
+              isOwner &&
+              displayStatus === "completed" &&
+              typeof job.rating_score !== "number" ? (
+                <button
+                  type="button"
+                  onClick={() => setShowRatingForm((prev) => !prev)}
+                  className={`inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg px-2 text-[11px] font-bold transition ${
+                    ratingEligibility?.canRate
+                      ? "bg-[#092044] text-white"
+                      : "border border-[#e7d6aa] bg-[#fdfaf2] text-[#946c0a]"
+                  }`}
+                >
+                  {ratingEligibility?.canRate ? "별점평가" : "익일12시평가"}
+                </button>
+              ) : null}
 
-                {showMatchedCancelPolicy ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setAlertModal({
-                        title: "진행중 의뢰 취소 정책 안내",
-                        body: "작업자와 매칭이 완료되어 '진행중'인 의뢰는 앱에서 일방 삭제할 수 없습니다. 의뢰 상세 화면의 연락처로 작업자와 먼저 협의해 주세요.",
-                      })
-                    }
-                    className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-100 px-2 text-[10.5px] font-semibold text-slate-500"
-                  >
-                    취소불가
-                  </button>
-                ) : null}
-
-                {showApplyButton ? (
-                  applied && !isOwner ? (
-                    <span className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#bfe3dc] bg-[#f2fbf9] px-2.5 text-[11px] font-bold text-[#0f6b63]">
-                      희망완료
-                    </span>
-                  ) : (
+              {(showApplyButton || showRequesterCancel || showMatchedCancelPolicy) ? (
+                <div className="flex items-center gap-1">
+                  {showRequesterCancel ? (
                     <button
                       type="button"
-                      disabled={pendingApply}
-                      onClick={handleApplyClick}
-                      className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg bg-[#092044] px-2.5 text-[11px] font-bold text-white shadow-[0_1px_3px_rgba(9,32,68,0.12)] transition active:scale-[0.98] active:bg-[#123163] disabled:opacity-50"
+                      disabled={pendingCancel}
+                      onClick={() => setConfirmCancelOpen(true)}
+                      className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#f1c4c0] bg-[#fef5f4] px-2 text-[11px] font-bold text-[#b42318] transition hover:bg-[#fde8e6] active:scale-[0.98] disabled:opacity-50"
                     >
-                      {pendingApply ? "처리중" : "작업희망"}
+                      취소
                     </button>
-                  )
-                ) : null}
-              </div>
-            ) : null}
+                  ) : null}
 
-            <Link
-              href={`/jobs/${job.id}`}
-              prefetch
-              className="active:opacity-80"
-            >
-              <p className="whitespace-nowrap text-sm font-extrabold tracking-tight tabular-nums text-[#092044]">
-                {formatWon(job.fee)}원
-              </p>
-            </Link>
+                  {showMatchedCancelPolicy ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAlertModal({
+                          title: "진행중 의뢰 취소 정책 안내",
+                          body: "작업자와 매칭이 완료되어 '진행중'인 의뢰는 앱에서 일방 삭제할 수 없습니다. 의뢰 상세 화면의 연락처로 작업자와 먼저 협의해 주세요.",
+                        })
+                      }
+                      className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-slate-200 bg-slate-100 px-2 text-[10.5px] font-semibold text-slate-500"
+                    >
+                      취소불가
+                    </button>
+                  ) : null}
+
+                  {showApplyButton ? (
+                    applied && !isOwner ? (
+                      <span className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#bfe3dc] bg-[#f2fbf9] px-2.5 text-[11px] font-bold text-[#0f6b63]">
+                        희망완료
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={pendingApply}
+                        onClick={handleApplyClick}
+                        className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg bg-[#092044] px-2.5 text-[11px] font-bold text-white shadow-[0_1px_3px_rgba(9,32,68,0.12)] transition active:scale-[0.98] active:bg-[#123163] disabled:opacity-50"
+                      >
+                        {pendingApply ? "처리중" : "작업희망"}
+                      </button>
+                    )
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
 
