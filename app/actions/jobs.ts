@@ -29,7 +29,7 @@ function isMissingColumnError(message?: string, code?: string) {
 export async function createJob(input: {
   sido: string;
   sigungu: string;
-  addressDetail: string;
+  addressDetail?: string;
   workType: string;
   visitLocal: string;
   description: string;

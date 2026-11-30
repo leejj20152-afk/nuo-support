@@ -55,7 +55,11 @@ export type Job = {
 export type JobSummary = Pick<
   Job,
   "id" | "sido" | "sigungu" | "work_type" | "visit_at" | "description" | "fee" | "status" | "completed_at"
->;
+> & {
+  requester_id?: string;
+  requester_label?: string;
+  created_at?: string;
+};
 
 export type Banner = {
   id: string;

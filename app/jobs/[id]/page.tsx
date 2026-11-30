@@ -36,14 +36,19 @@ export default async function JobPage({
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
-  const [session, result, query] = await Promise.all([
+  const [session, query] = await Promise.all([
     getSessionContext({ includeRegions: false }),
-    getJobDetail(id),
     searchParams,
   ]);
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (!session.user) redirect(`/login?next=/jobs/${id}`);
+
+  const result = await getJobDetail(id, {
+    userId: session.user.id,
+    approved: session.profile?.status === "approved",
+    isAdmin: Boolean(session.profile?.is_admin),
+  });
 
   if (!result.ok && result.code === "not_found") notFound();
 
@@ -123,7 +128,10 @@ function JobBody({
         <p className="mt-4 text-2xl font-extrabold tracking-tight text-[#092044]">{formatWon(job.fee)}원</p>
         <dl className="mt-4 space-y-3 border-t border-[#e8eef3] pt-4 text-sm">
           <Row label="희망 방문" value={formatVisit(job.visitAt)} />
-          <Row label="현장 주소" value={`${job.sido} ${job.sigungu} ${job.addressDetail}`} />
+          <Row
+            label="현장 지역"
+            value={`${shortSido(job.sido)} ${job.sigungu}\n세부 주소 및 현장 위치 조율은 매칭 후 당사자 간 직접 소통으로 진행됩니다.`}
+          />
           <Row label="작업 내용" value={job.description} />
           {job.isRequester ? <Row label="알림 발송 대상" value={`${job.notifiedCount}명`} /> : null}
         </dl>

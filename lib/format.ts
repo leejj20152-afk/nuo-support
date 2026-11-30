@@ -74,10 +74,10 @@ export function memberStatusLabel(status: MemberStatus) {
 }
 
 export function jobStatusLabel(status: JobStatus) {
-  if (status === "matched") return "매칭 완료";
-  if (status === "completed") return "작업 완료";
+  if (status === "matched") return "진행중";
+  if (status === "completed") return "작업완료";
   if (status === "cancelled") return "취소";
-  return "모집 중";
+  return "요청중";
 }
 
 export function appBaseUrl() {

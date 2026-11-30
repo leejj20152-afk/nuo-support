@@ -98,23 +98,18 @@ export function parseSignup(input: {
 export function parseJob(input: {
   sido: string;
   sigungu: string;
-  addressDetail: string;
+  addressDetail?: string;
   workType: string;
   visitLocal: string;
   description: string;
   feeDigits: string;
 }) {
   if (!isKnownRegion(input.sido, input.sigungu)) {
-    return { ok: false as const, message: "현장 지역을 선택해 주세요." };
-  }
-
-  const addressDetail = input.addressDetail.trim();
-  if (addressDetail.length < 2 || addressDetail.length > 200) {
-    return { ok: false as const, message: "상세 주소를 입력해 주세요." };
+    return { ok: false as const, message: "현장 지역(시/도, 시/군/구)을 선택해 주세요." };
   }
 
   const workType = (WORK_TYPES as readonly string[]).includes(input.workType) ? input.workType : "";
-  if (!workType) return { ok: false as const, message: "작업 유형을 선택해 주세요." };
+  if (!workType) return { ok: false as const, message: "의뢰유형을 선택해 주세요." };
 
   if (!input.visitLocal) {
     return { ok: false as const, message: "희망 방문 일시를 선택해 주세요." };
@@ -145,7 +140,8 @@ export function parseJob(input: {
     value: {
       sido: input.sido,
       sigungu: input.sigungu,
-      addressDetail,
+      // 지역 보안 정책: 세부 주소(번지·매장명 등)는 수집·저장하지 않고 매칭 후 당사자 간 직접 안내
+      addressDetail: "매칭 후 당사자 직접 안내",
       workType,
       visitAt,
       description,

@@ -37,16 +37,18 @@ export default async function HomePage() {
     );
   }
 
-  // 로그인 후 홈 화면: 상단 헤더 + 2초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터)
+  const isAdmin = Boolean(session.profile?.is_admin);
+  const approved = session.profile?.status === "approved";
+
+  // 로그인 후 홈 화면: 상단 헤더 + 2초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터 + 상태 필터 + 20개 페이징)
   const [adResult, myPerm, jobsResult] = await Promise.all([
     getHomeAdSlides(),
-    session.profile?.is_admin
+    isAdmin
       ? Promise.resolve({ active: true, permission: null })
       : getMyAdPermission(session.user.id),
-    listHomeJobs(80),
+    listHomeJobs({ limit: 400, approved, isAdmin }),
   ]);
 
-  const isAdmin = Boolean(session.profile?.is_admin);
   const canManageAds = isAdmin || myPerm.active;
   const memberName = session.profile
     ? displayLabel(session.profile.member_type, session.profile.company_name, session.profile.contact_name)

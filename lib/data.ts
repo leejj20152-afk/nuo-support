@@ -1,6 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { displayLabel } from "@/lib/format";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
@@ -17,7 +18,7 @@ import type {
 } from "@/lib/types";
 
 const JOB_SUMMARY_COLUMNS =
-  "id, sido, sigungu, work_type, visit_at, description, fee, status, completed_at";
+  "id, requester_id, sido, sigungu, work_type, visit_at, description, fee, status, completed_at, created_at";
 
 const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
@@ -119,29 +120,170 @@ export async function getBanners() {
   return (data ?? []) as Banner[];
 }
 
-export async function listRegionJobs(limit = 50) {
+async function attachRequesterLabels(rows: JobSummary[]): Promise<JobSummary[]> {
+  if (rows.length === 0) return [];
+  const admin = createAdminClient();
+  const ids = Array.from(
+    new Set(
+      rows
+        .map((row) => row.requester_id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  );
+
+  const labelMap = new Map<string, string>();
+  if (admin && ids.length > 0) {
+    const { data } = await admin
+      .from("profiles")
+      .select("id, member_type, company_name, contact_name")
+      .in("id", ids);
+    for (const item of (data ?? []) as Array<{
+      id: string;
+      member_type: MemberType;
+      company_name: string;
+      contact_name: string;
+    }>) {
+      labelMap.set(item.id, displayLabel(item.member_type, item.company_name, item.contact_name));
+    }
+  }
+
+  return rows.map((row) => {
+    const requesterLabel =
+      (row.requester_id ? labelMap.get(row.requester_id) : undefined) ?? row.requester_label ?? "회원사";
+    return {
+      id: row.id,
+      sido: row.sido,
+      sigungu: row.sigungu,
+      work_type: row.work_type,
+      visit_at: row.visit_at,
+      description: row.description,
+      fee: row.fee,
+      status: row.status,
+      completed_at: row.completed_at ?? null,
+      created_at: row.created_at,
+      requester_label: requesterLabel,
+    };
+  });
+}
+
+function isMissingArchivedColumn(message?: string, code?: string) {
+  return code === "42703" || code === "PGRST204" || Boolean(message?.includes("archived_at"));
+}
+
+export async function listRegionJobs(userId?: string, limit = 400) {
+  const admin = createAdminClient();
+  if (admin && userId) {
+    const { data: myRegions } = await admin
+      .from("profile_regions")
+      .select("sido, sigungu")
+      .eq("profile_id", userId);
+
+    const regionKeys = new Set(
+      ((myRegions ?? []) as RegionRow[]).map((item) => `${item.sido}::${item.sigungu}`),
+    );
+    if (regionKeys.size === 0) {
+      return { jobs: [] as JobSummary[], error: null };
+    }
+
+    let query = admin
+      .from("jobs")
+      .select(JOB_SUMMARY_COLUMNS)
+      .neq("requester_id", userId)
+      .neq("status", "cancelled")
+      .is("archived_at", null)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    let { data, error } = await query;
+    if (error && isMissingArchivedColumn(error.message, error.code)) {
+      query = admin
+        .from("jobs")
+        .select(JOB_SUMMARY_COLUMNS)
+        .neq("requester_id", userId)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      const retry = await query;
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) return { jobs: [] as JobSummary[], error: error.message };
+    const matched = ((data ?? []) as JobSummary[]).filter((row) =>
+      regionKeys.has(`${row.sido}::${row.sigungu}`),
+    );
+    return { jobs: await attachRequesterLabels(matched), error: null };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .rpc("list_my_region_jobs")
     .select(JOB_SUMMARY_COLUMNS)
     .limit(limit);
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: (data ?? []) as JobSummary[], error: null };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
 }
 
-export async function listMyJobs(userId: string, limit = 50) {
+export async function listMyJobs(userId: string, limit = 400) {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("jobs")
     .select(JOB_SUMMARY_COLUMNS)
     .or(`requester_id.eq.${userId},matched_profile_id.eq.${userId}`)
+    .neq("status", "cancelled")
+    .is("archived_at", null)
     .order("created_at", { ascending: false })
     .limit(limit);
+
+  if (error && isMissingArchivedColumn(error.message, error.code)) {
+    const retry = await supabase
+      .from("jobs")
+      .select(JOB_SUMMARY_COLUMNS)
+      .or(`requester_id.eq.${userId},matched_profile_id.eq.${userId}`)
+      .neq("status", "cancelled")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: (data ?? []) as JobSummary[], error: null };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
 }
 
-export async function listHomeJobs(limit = 80) {
+export async function listHomeJobs(options?: {
+  limit?: number;
+  approved?: boolean;
+  isAdmin?: boolean;
+}) {
+  const limit = options?.limit ?? 400;
+  const canBrowseAll = Boolean(options?.approved || options?.isAdmin);
+  const admin = createAdminClient();
+
+  if (canBrowseAll && admin) {
+    let { data, error } = await admin
+      .from("jobs")
+      .select(JOB_SUMMARY_COLUMNS)
+      .neq("status", "cancelled")
+      .is("archived_at", null)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (error && isMissingArchivedColumn(error.message, error.code)) {
+      const retry = await admin
+        .from("jobs")
+        .select(JOB_SUMMARY_COLUMNS)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) return { jobs: [] as JobSummary[], error: error.message };
+    return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("jobs")
@@ -150,15 +292,95 @@ export async function listHomeJobs(limit = 80) {
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: (data ?? []) as JobSummary[], error: null };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
 }
 
-export async function getJobDetail(id: string) {
+export async function getJobDetail(id: string, viewer?: { userId?: string; approved?: boolean; isAdmin?: boolean }) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("get_job_detail", { p_job_id: id });
   if (error) return { ok: false as const, code: "error", message: error.message };
   const body = data as { ok?: boolean; code?: string; job?: RawJob } | null;
   if (!body?.ok || !body.job) {
+    // 승인된 회원이 타 지역 또는 작업완료 의뢰 카드를 클릭한 경우에도 비공개 연락처 없이 안전 조회
+    if ((viewer?.approved || viewer?.isAdmin) && viewer?.userId) {
+      const admin = createAdminClient();
+      if (admin) {
+        const { data: row } = await admin
+          .from("jobs")
+          .select(
+            "id, sido, sigungu, address_detail, work_type, visit_at, description, fee, status, created_at, notified_count, requester_id, matched_profile_id, completed_at, last_cancel_reason, last_cancelled_at",
+          )
+          .eq("id", id)
+          .neq("status", "cancelled")
+          .maybeSingle();
+
+        if (row) {
+          const isRequester = row.requester_id === viewer.userId;
+          const isAccepter = row.matched_profile_id === viewer.userId;
+          const showContacts = row.status === "matched" && (isRequester || isAccepter || Boolean(viewer.isAdmin));
+
+          const profileIds = [row.requester_id, row.matched_profile_id].filter(
+            (v): v is string => typeof v === "string" && v.length > 0,
+          );
+          const { data: profiles } = await admin
+            .from("profiles")
+            .select("id, member_type, company_name, contact_name, phone, id_photo_path")
+            .in("id", profileIds);
+
+          type BriefProfile = {
+            id: string;
+            member_type: MemberType;
+            company_name: string;
+            contact_name: string;
+            phone: string;
+            id_photo_path?: string | null;
+          };
+          const list = (profiles ?? []) as BriefProfile[];
+          const reqProfile = list.find((p) => p.id === row.requester_id) ?? null;
+          const accProfile = row.matched_profile_id
+            ? list.find((p) => p.id === row.matched_profile_id) ?? null
+            : null;
+
+          return {
+            ok: true as const,
+            job: {
+              id: row.id,
+              sido: row.sido,
+              sigungu: row.sigungu,
+              addressDetail: row.address_detail,
+              workType: row.work_type,
+              visitAt: row.visit_at,
+              description: row.description,
+              fee: row.fee,
+              status: row.status as JobStatus,
+              createdAt: row.created_at,
+              notifiedCount: row.notified_count ?? 0,
+              requesterId: row.requester_id,
+              matchedProfileId: row.matched_profile_id,
+              completedAt: row.completed_at ?? null,
+              lastCancelReason: showContacts ? row.last_cancel_reason ?? null : null,
+              lastCancelledAt: row.last_cancelled_at ?? null,
+              isRequester,
+              isAccepter,
+              showContacts,
+              requesterLabel: reqProfile
+                ? displayLabel(reqProfile.member_type, reqProfile.company_name, reqProfile.contact_name)
+                : null,
+              accepterLabel: accProfile
+                ? displayLabel(accProfile.member_type, accProfile.company_name, accProfile.contact_name)
+                : null,
+              requesterPhone: showContacts && reqProfile ? reqProfile.phone : null,
+              accepterPhone: showContacts && accProfile ? accProfile.phone : null,
+              requesterName: showContacts && reqProfile ? reqProfile.contact_name : null,
+              accepterName: showContacts && accProfile ? accProfile.contact_name : null,
+              requesterCompany: showContacts && reqProfile ? reqProfile.company_name : null,
+              accepterCompany: showContacts && accProfile ? accProfile.company_name : null,
+              accepterHasIdPhoto: Boolean(showContacts && accProfile?.id_photo_path),
+            },
+          };
+        }
+      }
+    }
     return { ok: false as const, code: body?.code ?? "error", message: "의뢰를 찾지 못했습니다." };
   }
   const job = mapJobDetail(body.job);

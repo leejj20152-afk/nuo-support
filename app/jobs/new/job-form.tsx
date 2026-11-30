@@ -165,7 +165,6 @@ export function JobForm({ initialPoints }: { initialPoints: number }) {
             const result = await createJob({
               sido,
               sigungu,
-              addressDetail: String(form.get("addressDetail") ?? ""),
               workType,
               visitLocal: String(form.get("visitLocal") ?? ""),
               description: String(form.get("description") ?? ""),
@@ -206,7 +205,10 @@ export function JobForm({ initialPoints }: { initialPoints: number }) {
             현장 위치 및 작업 정보
           </h2>
 
-          <Field label="현장 지역">
+          <Field
+            label="현장 지역 (시/도 · 시/군/구)"
+            hint="고객 및 현장 위치 보안 유지를 위해 시/도 및 시/군/구까지만 입력합니다."
+          >
             <div className="grid grid-cols-2 gap-2">
               <select
                 value={sido}
@@ -249,30 +251,25 @@ export function JobForm({ initialPoints }: { initialPoints: number }) {
             </div>
           </Field>
 
-          <Field label="상세 주소">
-            <input name="addressDetail" required placeholder="도로명, 상호, 층수" className={inputClass} />
-          </Field>
+          <div className="rounded-xl border border-[#c89516]/35 bg-[#fdf8ed] px-3.5 py-2.5 text-xs leading-5 text-[#7a5608]">
+            <strong className="font-bold text-[#092044]">지역 보안 안내:</strong> 협력자이자 경쟁자인 회원 간 고객·현장 위치 노출을 방지하기 위해{" "}
+            <strong className="font-bold text-[#092044]">상세주소·번지·매장명은 의뢰서에 기재하지 않습니다.</strong> 세부 주소와 현장 일정 조율은 매칭 성사 후 당사자 간 직접 소통으로 진행해 주세요.
+          </div>
 
-          <Field label="작업 유형">
-            <div className="grid grid-cols-4 gap-1.5 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
-              {WORK_TYPES.map((item) => {
-                const selected = workType === item;
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setWorkType(item)}
-                    className={`h-10 rounded-lg text-xs font-bold transition-colors ${
-                      selected
-                        ? "bg-[#092044] text-white"
-                        : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
-                    }`}
-                  >
-                    {item}
-                  </button>
-                );
-              })}
-            </div>
+          <Field label="의뢰유형">
+            <select
+              name="workType"
+              value={workType}
+              onChange={(event) => setWorkType(event.target.value)}
+              required
+              className={inputClass}
+            >
+              {WORK_TYPES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
           </Field>
 
           <Field label="희망 방문 일시" hint="한국 시간 기준입니다.">
@@ -286,12 +283,15 @@ export function JobForm({ initialPoints }: { initialPoints: number }) {
             />
           </Field>
 
-          <Field label="상세 작업 내용">
+          <Field
+            label="상세 작업 내용"
+            hint="매장명·상세주소는 비공개로 두고, 장비·증상·필요 공구 등 작업 내용만 작성해 주세요."
+          >
             <textarea
               name="description"
               required
               rows={5}
-              placeholder="장비, 증상, 현장 출입 방법"
+              placeholder="예: POS 본체 전원 불량 점검 및 메인보드 교체 예정 (세부 주소·매장명은 매칭 후 직접 안내)"
               className="w-full rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-3 text-base text-[#122033] outline-none placeholder:text-[#94a3b8] focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12"
             />
           </Field>

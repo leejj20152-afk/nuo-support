@@ -31,11 +31,16 @@ function jobLink(jobId: string) {
   return `${appBaseUrl()}/jobs/${jobId}`;
 }
 
-function openTemplateVariables(job: Pick<Job, "address_detail" | "visit_at" | "work_type" | "description">, contact: string, detail?: string) {
+function openTemplateVariables(
+  job: Pick<Job, "sido" | "sigungu" | "visit_at" | "work_type" | "description">,
+  contact: string,
+  detail?: string,
+) {
+  const regionLabel = `${shortSido(job.sido)} ${job.sigungu}`.trim();
   return {
-    "#{가맹점명}": clip(job.address_detail, 80) || "현장",
+    "#{가맹점명}": clip(`${regionLabel} (${job.work_type})`, 80) || "현장",
     "#{업무희망일}": formatVisit(job.visit_at),
-    "#{의뢰유형}": clip(job.work_type, 30) || "기타",
+    "#{의뢰유형}": clip(job.work_type, 30) || "기타작업",
     "#{연락처}": contact || "연락처 없음",
     "#{의뢰내용}": detail || clip(job.description) || "내용 없음",
   };

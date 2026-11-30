@@ -39,20 +39,37 @@ export function PrimaryButton({
   );
 }
 
-export function StatusPill({ status }: { status: MemberStatus | JobStatus }) {
+export function StatusPill({
+  status,
+  compact = false,
+}: {
+  status: MemberStatus | JobStatus;
+  compact?: boolean;
+}) {
   const label =
     status === "pending" || status === "approved" || status === "rejected"
       ? memberStatusLabel(status)
       : jobStatusLabel(status);
   const tone =
-    status === "approved" || status === "matched" || status === "completed"
+    status === "approved"
       ? "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]"
-      : status === "rejected" || status === "cancelled"
+      : status === "rejected"
         ? "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]"
         : status === "pending"
           ? "border border-[#c89516]/40 bg-[#fdf8ed] text-[#7a5608]"
-          : "border border-[#d8e2ec] bg-[#f8fafc] text-[#092044]";
-  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-bold ${tone}`}>{label}</span>;
+          : status === "open"
+            ? "border border-amber-300 bg-amber-50 text-amber-800"
+            : status === "matched"
+              ? "border border-red-200 bg-red-50 text-red-700"
+              : status === "completed"
+                ? "border border-slate-300 bg-slate-100 text-slate-600"
+                : "border border-slate-200 bg-slate-50 text-slate-500";
+  const sizeClass = compact ? "px-2 py-0.5 text-[11px] leading-none" : "px-2.5 py-0.5 text-xs";
+  return (
+    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full font-bold ${sizeClass} ${tone}`}>
+      {label}
+    </span>
+  );
 }
 
 export function Notice({
