@@ -868,11 +868,30 @@ export async function deleteRequesterJob(jobId: string) {
   const supabase = await createClient();
   const reader = admin ?? supabase;
 
-  const { data: job } = await reader
+  let { data: job, error: jobErr } = await reader
     .from("jobs")
     .select("id, requester_id, status, completed_at, points_charged")
     .eq("id", jobId)
     .maybeSingle();
+
+  if (jobErr && isMissingColumnError(jobErr.message, jobErr.code)) {
+    const retry = await reader
+      .from("jobs")
+      .select("id, requester_id, status, completed_at")
+      .eq("id", jobId)
+      .maybeSingle();
+    job = retry.data as typeof job;
+    jobErr = retry.error;
+  }
+
+  if (jobErr) {
+    console.error(`[jobs:deleteRequesterJob] Select job failed:`, jobErr);
+    return {
+      ok: false as const,
+      code: "error" as const,
+      message: "의뢰 정보를 확인하는 중 오류가 발생했습니다.",
+    };
+  }
 
   if (!job) {
     return {
