@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import { ApprovalGate } from "@/components/approval-gate";
 import { JobCard } from "@/components/job-card";
@@ -202,50 +201,44 @@ export function HomeJobsSection({
             {statusFilter === "completed"
               ? "표시할 작업완료 의뢰가 없습니다."
               : selectedSido
-                ? `${SIDO_LABELS[selectedSido]} 지역에 진행·요청 중인 의뢰가 없습니다.`
-                : "현재 요청중·진행중 현장 의뢰가 없습니다."}
+                ? `${SIDO_LABELS[selectedSido]} 지역에 표시할 의뢰가 없습니다.`
+                : "현재 표시할 의뢰가 없습니다."}
           </p>
-          <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
-            {statusFilter === "completed"
-              ? "작업이 완료 처리되면 이곳에서 확인할 수 있습니다."
-              : selectedSido
-                ? "다른 광역시·도를 선택하거나 전체 지역으로 확인해 보세요."
-                : "새 현장 출동이 필요하면 의뢰를 등록해 보세요."}
-          </p>
-          <div className="mt-4 flex flex-wrap justify-center gap-2">
-            {statusFilter !== "active" ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setStatusFilter("active");
-                  setPage(1);
-                }}
-                className="inline-flex h-9 items-center justify-center rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-4 text-xs font-bold text-[#092044] active:bg-slate-100"
-              >
-                요청·진행 목록 보기
-              </button>
-            ) : null}
-            {selectedSido ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setSelectedSido("");
-                  setPage(1);
-                }}
-                className="inline-flex h-9 items-center justify-center rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-4 text-xs font-bold text-[#092044] active:bg-slate-100"
-              >
-                전체 지역 보기
-              </button>
-            ) : approved && statusFilter === "active" ? (
-              <Link
-                href="/jobs/new"
-                prefetch
-                className="inline-flex h-9 items-center justify-center rounded-xl bg-[#092044] px-4 text-xs font-bold text-white active:bg-[#123163]"
-              >
-                새 의뢰 등록
-              </Link>
-            ) : null}
-          </div>
+          {statusFilter === "completed" || selectedSido ? (
+            <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
+              {statusFilter === "completed"
+                ? "작업이 완료 처리되면 이곳에서 확인할 수 있습니다."
+                : "다른 광역시·도를 선택하거나 전체 지역으로 확인해 보세요."}
+            </p>
+          ) : null}
+          {statusFilter !== "active" || selectedSido ? (
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {statusFilter !== "active" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter("active");
+                    setPage(1);
+                  }}
+                  className="inline-flex h-9 items-center justify-center rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-4 text-xs font-bold text-[#092044] active:bg-slate-100"
+                >
+                  요청·진행 목록 보기
+                </button>
+              ) : null}
+              {selectedSido ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSido("");
+                    setPage(1);
+                  }}
+                  className="inline-flex h-9 items-center justify-center rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-4 text-xs font-bold text-[#092044] active:bg-slate-100"
+                >
+                  전체 지역 보기
+                </button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       ) : null}
 
