@@ -2,14 +2,15 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AcceptPanel } from "@/app/jobs/[id]/accept-panel";
 import { LifecyclePanel } from "@/app/jobs/[id]/lifecycle-panel";
+import { RequesterManagePanel } from "@/app/jobs/[id]/requester-manage-panel";
 import { ApprovalGate } from "@/components/approval-gate";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { alreadyAcceptedMessage, formatPhone, formatVisit, formatWon, shortSido } from "@/lib/format";
-import { getJobDetail } from "@/lib/data";
+import { getJobDetail, hasViewerApplied, listJobApplicants } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
 import type { NotifyMode } from "@/lib/notifications";
-import type { JobDetail, MemberStatus } from "@/lib/types";
+import type { JobApplicant, JobDetail, MemberStatus } from "@/lib/types";
 
 export const metadata = { title: "현장 의뢰" };
 
@@ -44,13 +45,25 @@ export default async function JobPage({
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (!session.user) redirect(`/login?next=/jobs/${id}`);
 
+  const isAdmin = Boolean(session.profile?.is_admin);
   const result = await getJobDetail(id, {
     userId: session.user.id,
     approved: session.profile?.status === "approved",
-    isAdmin: Boolean(session.profile?.is_admin),
+    isAdmin,
   });
 
   if (!result.ok && result.code === "not_found") notFound();
+
+  const [applicantsResult, viewerApplied] = result.ok
+    ? await Promise.all([
+        result.job.isRequester || isAdmin
+          ? listJobApplicants(id, { userId: session.user.id, isAdmin })
+          : Promise.resolve({ applicants: [], schemaMissing: false }),
+        !result.job.isRequester && result.job.status === "open"
+          ? hasViewerApplied(id, session.user.id)
+          : Promise.resolve(false),
+      ])
+    : [{ applicants: [], schemaMissing: false }, false];
 
   const noticeMode = query.notice as NotifyMode | undefined;
   const noticeCount = Number(query.count ?? 0);
@@ -58,7 +71,7 @@ export default async function JobPage({
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
-      <PageHeader title="현장 의뢰" description="수락은 선착순 1명이며, 담당자 연락처는 매칭 완료 후에만 공개됩니다." />
+      <PageHeader title="현장 의뢰" description="작업희망 신청 또는 즉시 수락으로 매칭하며, 담당자 연락처는 매칭 완료 후에만 공개됩니다." />
       {!result.ok ? (
         <div className="px-4 pt-4">
           {result.code === "not_approved" ? (
@@ -72,6 +85,8 @@ export default async function JobPage({
           job={result.job}
           approved={session.profile?.status === "approved"}
           status={session.profile?.status ?? null}
+          applicants={applicantsResult.applicants}
+          viewerApplied={viewerApplied}
           notice={
             result.job.isRequester && noticeMode && noticeMode in notices
               ? notices[noticeMode](
@@ -95,11 +110,15 @@ function JobBody({
   job,
   approved,
   status,
+  applicants,
+  viewerApplied,
   notice,
 }: {
   job: JobDetail;
   approved: boolean;
   status: MemberStatus | null;
+  applicants: JobApplicant[];
+  viewerApplied: boolean;
   notice: string | null;
 }) {
   const displayStatus = job.completedAt ? "completed" : job.status;
@@ -146,14 +165,24 @@ function JobBody({
       {job.status === "open" && !job.isRequester ? (
         <Notice>같은 활동 지역의 승인 회원만 수락할 수 있습니다. 연락처는 수락한 뒤에 공개됩니다.</Notice>
       ) : null}
-      {job.isRequester && job.status === "open" && !job.lastCancelledAt ? <Notice>수락을 기다리는 중입니다.</Notice> : null}
+      {job.isRequester && job.status === "open" && !job.lastCancelledAt ? <Notice>작업희망 신청 또는 수락을 기다리는 중입니다.</Notice> : null}
       {job.completedAt ? <Notice tone="ok">작업 완료가 보고되었습니다.</Notice> : null}
       {job.showContacts ? <ContactCards job={job} /> : null}
+      {job.isRequester ? (
+        <RequesterManagePanel
+          jobId={job.id}
+          status={job.status}
+          completedAt={job.completedAt}
+          applicants={applicants}
+        />
+      ) : null}
       {displayStatus === "matched" && !job.showContacts ? (
         <Notice tone="warn">{lateMessage ?? "이미 다른 회원이 수락했습니다."}</Notice>
       ) : null}
       {!canAccept && !approved && !job.isRequester ? <ApprovalGate status={status} /> : null}
-      {canAccept ? <AcceptPanel jobId={job.id} initialMessage={null} /> : null}
+      {canAccept ? (
+        <AcceptPanel jobId={job.id} initialMessage={null} initialApplied={viewerApplied} />
+      ) : null}
       {lateMessage ? <AcceptPanel jobId={job.id} initialMessage={lateMessage} canAccept={false} /> : null}
       {canFinish ? <LifecyclePanel jobId={job.id} /> : null}
     </div>

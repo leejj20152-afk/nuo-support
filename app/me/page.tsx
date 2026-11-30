@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
+import { MyActivitySection } from "@/app/me/my-activity-section";
 import { PurposeSelector } from "@/app/me/purpose-selector";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMyAdPermission } from "@/lib/ads";
+import { listMyRequestedJobs, listMyWorkedJobs } from "@/lib/data";
 import { displayLabel, formatDateDot, formatPhone, formatWon, shortSido } from "@/lib/format";
 import { ALIMTALK_POINT_COST, activityPurposeLabel } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
@@ -51,7 +53,11 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const adPerm = profile && !profile.is_admin ? await getMyAdPermission(session.user.id) : null;
+  const [adPerm, requestedResult, workedResult] = await Promise.all([
+    profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
+    listMyRequestedJobs(session.user.id, 100),
+    listMyWorkedJobs(session.user.id, 100),
+  ]);
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
@@ -103,6 +109,13 @@ export default async function MePage() {
               의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며, 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
             </p>
           </section>
+
+          {/* 내 의뢰 · 작업 진행 현황 (내가 의뢰한 건 / 내가 작업 진행한 건) */}
+          <MyActivitySection
+            requestedJobs={requestedResult.jobs}
+            workedJobs={workedResult.jobs}
+            currentUserId={session.user.id}
+          />
 
           {/* 가입확인서 · 증명사진 */}
           <IdPhotoCard

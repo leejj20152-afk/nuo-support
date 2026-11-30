@@ -46,7 +46,7 @@ export default async function HomePage() {
     isAdmin
       ? Promise.resolve({ active: true, permission: null })
       : getMyAdPermission(session.user.id),
-    listHomeJobs({ limit: 400, approved, isAdmin }),
+    listHomeJobs({ limit: 400, approved, isAdmin, userId: session.user.id }),
   ]);
 
   const canManageAds = isAdmin || myPerm.active;
@@ -96,6 +96,7 @@ export default async function HomePage() {
           error={jobsResult.error}
           memberStatus={session.profile?.status ?? null}
           isAdmin={isAdmin}
+          currentUserId={session.user.id}
         />
       </div>
     </div>

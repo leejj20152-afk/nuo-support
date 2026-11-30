@@ -240,3 +240,75 @@ export async function notifyJobCancelled(jobId: string, cancellerId: string, rea
     cancellerId,
   );
 }
+
+/**
+ * 작업자가 '작업희망'을 클릭했을 때 의뢰자에게 지원 알림을 발송합니다.
+ * (알림톡 발송 실패 시에도 작업희망 지원 자체는 정상 유지됩니다.)
+ */
+export async function notifyJobApplied(jobId: string, applicantId: string) {
+  const admin = createAdminClient();
+  if (!admin) {
+    console.info(`[solapi:dry-run] 작업희망 알림을 건너뜁니다. (job ${jobId})`);
+    return;
+  }
+
+  const { data: job } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
+  if (!job) return;
+
+  const [{ data: requester }, { data: applicant }, { data: applicantRegions }] = await Promise.all([
+    admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle(),
+    admin.from("profiles").select("*").eq("id", applicantId).maybeSingle(),
+    admin.from("profile_regions").select("sido, sigungu").eq("profile_id", applicantId),
+  ]);
+
+  if (!requester || !applicant) return;
+
+  const requesterProfile = requester as Profile;
+  const applicantProfile = applicant as Profile;
+  const companyDisplay =
+    applicantProfile.member_type === "freelancer" ? "개인 프리랜서" : applicantProfile.company_name;
+  const label = displayLabel(
+    applicantProfile.member_type,
+    applicantProfile.company_name,
+    applicantProfile.contact_name,
+  );
+  const regionList = (applicantRegions ?? []) as Array<{ sido: string; sigungu: string }>;
+  const activityAreas =
+    regionList.length > 0
+      ? regionList
+          .slice(0, 3)
+          .map((item) => `${shortSido(item.sido)} ${item.sigungu}`)
+          .join(", ") + (regionList.length > 3 ? ` 외 ${regionList.length - 3}곳` : "")
+      : applicantProfile.base_location;
+  const area = `${shortSido(job.sido)} ${job.sigungu}`;
+  const detailUrl = jobLink(jobId);
+
+  const text = [
+    "[누오서포트] 새로운 작업희망자가 등록되었습니다",
+    "",
+    `희망자: ${companyDisplay} (${applicantProfile.contact_name})`,
+    `활동 지역: ${activityAreas}`,
+    `의뢰 지역: ${area}`,
+    `의뢰 유형: ${job.work_type}`,
+    "",
+    "앱에서 작업희망자 정보를 확인하고 최종 매칭을 선택해 주세요.",
+    detailUrl,
+  ].join("\n");
+
+  await sendAlimtalk({
+    to: requesterProfile.phone,
+    text,
+    templateId: process.env.SOLAPI_TPL_JOB_APPLIED || process.env.SOLAPI_TPL_JOB_MATCHED,
+    variables: {
+      "#{업체명}": companyDisplay,
+      "#{수락자}": label,
+      "#{담당자}": applicantProfile.contact_name,
+      "#{연락처}": formatPhone(applicantProfile.phone),
+      "#{활동지역}": activityAreas,
+      "#{지역}": area,
+      "#{작업}": job.work_type,
+      "#{링크}": detailUrl,
+      "#{의뢰링크}": detailUrl,
+    },
+  });
+}

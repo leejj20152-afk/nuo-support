@@ -104,7 +104,7 @@ export function Modal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/40 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/40 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px] sm:items-center sm:pb-0">
       <div
         role="dialog"
         aria-modal="true"
@@ -123,6 +123,65 @@ export function Modal({
         >
           {actionLabel}
         </button>
+      </div>
+    </div>
+  );
+}
+
+export function ConfirmModal({
+  title,
+  body,
+  confirmLabel = "확인",
+  cancelLabel = "닫기",
+  danger = false,
+  pending = false,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  body: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  pending?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/45 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px] sm:items-center sm:pb-0">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="confirm-modal-title"
+        className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-xl"
+      >
+        <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">확인</p>
+        <h2 id="confirm-modal-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
+          {title}
+        </h2>
+        <p className="mt-2.5 whitespace-pre-line text-sm leading-6 text-[#122033]">{body}</p>
+        <div className="mt-5 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onCancel}
+            className="flex h-12 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#122033] active:bg-[#f8fafc] disabled:opacity-50"
+          >
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={onConfirm}
+            className={`flex h-12 items-center justify-center rounded-xl text-sm font-extrabold text-white disabled:opacity-50 ${
+              danger
+                ? "bg-[#b42318] active:bg-[#912018]"
+                : "bg-[#092044] active:bg-[#123163]"
+            }`}
+          >
+            {pending ? "처리 중..." : confirmLabel}
+          </button>
+        </div>
       </div>
     </div>
   );

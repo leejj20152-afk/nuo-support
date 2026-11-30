@@ -59,6 +59,23 @@ export type JobSummary = Pick<
   requester_id?: string;
   requester_label?: string;
   created_at?: string;
+  is_requester?: boolean;
+  has_applied?: boolean;
+  applicant_count?: number;
+  my_role_label?: string;
+};
+
+export type JobApplicant = {
+  applicationId: string;
+  applicantId: string;
+  memberType: MemberType;
+  companyName: string;
+  contactName: string;
+  baseLocation: string;
+  status: "pending" | "selected" | "rejected" | "withdrawn";
+  hasIdPhoto: boolean;
+  createdAt: string;
+  regions: RegionRow[];
 };
 
 export type Banner = {

@@ -41,26 +41,34 @@ export function HomeJobsSection({
   error,
   memberStatus,
   isAdmin,
+  currentUserId,
 }: {
   jobs: JobSummary[];
   error: string | null;
   memberStatus: MemberStatus | null;
   isAdmin: boolean;
+  currentUserId?: string | null;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [selectedSido, setSelectedSido] = useState<"" | Sido>("");
   const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("active");
   const [page, setPage] = useState(1);
+  const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
 
   const approved = memberStatus === "approved" || isAdmin;
 
+  const visibleJobs = useMemo(
+    () => (removedIds.size > 0 ? jobs.filter((job) => !removedIds.has(job.id)) : jobs),
+    [jobs, removedIds],
+  );
+
   // 1단계: 광역시·도 필터 적용
   const regionFiltered = useMemo(() => {
-    if (!selectedSido) return jobs;
-    return jobs.filter(
+    if (!selectedSido) return visibleJobs;
+    return visibleJobs.filter(
       (job) => job.sido === selectedSido || job.sido === SIDO_LABELS[selectedSido],
     );
-  }, [jobs, selectedSido]);
+  }, [visibleJobs, selectedSido]);
 
   // 상태별 건수 집계 (현재 선택된 지역 기준)
   const counts = useMemo(() => {
@@ -245,7 +253,19 @@ export function HomeJobsSection({
         <>
           <div className="space-y-2">
             {pageJobs.map((job) => (
-              <JobCard key={job.id} job={job} />
+              <JobCard
+                key={job.id}
+                job={job}
+                currentUserId={currentUserId}
+                mode="browse"
+                onDeleted={(deletedId) => {
+                  setRemovedIds((prev) => {
+                    const next = new Set(prev);
+                    next.add(deletedId);
+                    return next;
+                  });
+                }}
+              />
             ))}
           </div>
 

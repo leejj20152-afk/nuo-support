@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { alreadyAcceptedMessage } from "@/lib/format";
 import { findMatchingMembers } from "@/lib/matching";
 import {
+  notifyJobApplied,
   notifyJobCancelled,
   notifyJobCompleted,
   notifyJobMatched,
@@ -446,4 +447,374 @@ export async function cancelJob(jobId: string, reason: string) {
       ? `${recipients.length}명 재알림은 서버 콘솔에 dry-run으로 남았습니다.`
       : "이 지역에 다시 알릴 다른 승인 회원이 없습니다.";
   return { ok: true as const, message: `수락을 취소하고 의뢰를 다시 열었습니다. ${sentText}` };
+}
+
+/**
+ * 의뢰자 본인 취소 시 이미 발송 완료된 알림톡 포인트(건당 30P) 환불 정책 플래그.
+ * - 원칙(false): 솔라피 알림톡 실발송 비용이 이미 발생했으므로 차감된 포인트와 point_transactions 원장 기록을 그대로 유지합니다.
+ * - 향후 운영 정책상 의뢰 취소 시 환불을 허용해야 할 경우 이 상수만 true로 전환하면 아래 maybeRefundPointsOnRequesterCancel()이 동작합니다.
+ */
+const REFUND_POINTS_ON_REQUESTER_CANCEL = false;
+
+async function maybeRefundPointsOnRequesterCancel(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  requesterId: string,
+  jobId: string,
+  pointsCharged: number,
+) {
+  if (!REFUND_POINTS_ON_REQUESTER_CANCEL || pointsCharged <= 0) return;
+  await admin.rpc("refund_points_for_alimtalk", {
+    p_profile_id: requesterId,
+    p_amount: pointsCharged,
+    p_job_id: jobId,
+    p_reason: "requester_job_cancelled_refund",
+  });
+}
+
+/**
+ * '요청중(open)' 의뢰 박스의 '작업희망' 버튼 클릭 액션.
+ * - 클릭한 회원 ID(session.user.id)와 의뢰 등록자 ID(job.requester_id)가 같으면 즉시 중단하고
+ *   '의뢰자는 작업을 희망할 수 없습니다.' 모달 코드를 반환합니다.
+ * - 본인이 아닌 승인 회원이 클릭하면 job_applications 레코드를 생성하고 의뢰자에게 알림을 발송합니다.
+ */
+export async function applyForJob(jobId: string) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return {
+      ok: false as const,
+      code: "unauthenticated" as const,
+      message: "로그인한 뒤 작업희망을 신청할 수 있습니다.",
+    };
+  }
+
+  const admin = createAdminClient();
+  const supabase = await createClient();
+  const reader = admin ?? supabase;
+
+  const { data: targetJob } = await reader
+    .from("jobs")
+    .select("id, requester_id, status, completed_at")
+    .eq("id", jobId)
+    .maybeSingle();
+
+  if (!targetJob) {
+    return {
+      ok: false as const,
+      code: "not_found" as const,
+      message: "삭제되었거나 존재하지 않는 의뢰입니다.",
+    };
+  }
+
+  // 핵심 검증: 의뢰자 본인이 '작업희망' 클릭 시 지원 생성 즉시 중단
+  if (targetJob.requester_id === session.user.id) {
+    return {
+      ok: false as const,
+      code: "requester_cannot_apply" as const,
+      message: "의뢰자는 작업을 희망할 수 없습니다.",
+    };
+  }
+
+  if (session.profile.status !== "approved") {
+    return {
+      ok: false as const,
+      code: "not_approved" as const,
+      message: "승인된 회원만 작업을 희망할 수 있습니다.",
+    };
+  }
+
+  if (targetJob.status !== "open" || targetJob.completed_at) {
+    return {
+      ok: false as const,
+      code: "not_open" as const,
+      message: "요청중 상태의 의뢰만 작업을 희망할 수 있습니다.",
+    };
+  }
+
+  // 1차: DB RPC(apply_for_job) 실행
+  const { data: rpcData, error: rpcError } = await supabase.rpc("apply_for_job", {
+    p_job_id: jobId,
+  });
+
+  if (!rpcError && rpcData) {
+    const body = rpcData as { ok?: boolean; code?: string };
+    if (body.code === "requester_cannot_apply") {
+      return {
+        ok: false as const,
+        code: "requester_cannot_apply" as const,
+        message: "의뢰자는 작업을 희망할 수 없습니다.",
+      };
+    }
+    if (!body.ok) {
+      return {
+        ok: false as const,
+        code: (body.code ?? "error") as "not_open" | "not_approved" | "error",
+        message: "지금은 작업희망을 신청할 수 없습니다.",
+      };
+    }
+
+    const already = body.code === "already_applied";
+    if (!already) {
+      await notifyJobApplied(jobId, session.user.id);
+    }
+
+    revalidatePath("/");
+    revalidatePath("/jobs");
+    revalidatePath("/me");
+    revalidatePath(`/jobs/${jobId}`);
+
+    return {
+      ok: true as const,
+      code: already ? ("already_applied" as const) : ("applied" as const),
+      message: already
+        ? "이미 작업희망을 신청한 의뢰입니다."
+        : "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
+    };
+  }
+
+  // 2차 폴백: RPC 미반영 환경에서 서비스 롤로 job_applications 직접 기록
+  if (admin) {
+    const { data: existing } = await admin
+      .from("job_applications")
+      .select("id")
+      .eq("job_id", jobId)
+      .eq("applicant_id", session.user.id)
+      .maybeSingle();
+
+    if (existing?.id) {
+      return {
+        ok: true as const,
+        code: "already_applied" as const,
+        message: "이미 작업희망을 신청한 의뢰입니다.",
+      };
+    }
+
+    const { error: insertErr } = await admin.from("job_applications").insert({
+      job_id: jobId,
+      applicant_id: session.user.id,
+      status: "pending",
+    });
+
+    if (insertErr && insertErr.code !== "42P01" && insertErr.code !== "PGRST205") {
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "작업희망 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+      };
+    }
+
+    await notifyJobApplied(jobId, session.user.id);
+    revalidatePath("/");
+    revalidatePath("/jobs");
+    revalidatePath("/me");
+    revalidatePath(`/jobs/${jobId}`);
+
+    return {
+      ok: true as const,
+      code: "applied" as const,
+      message: "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
+    };
+  }
+
+  return {
+    ok: false as const,
+    code: "error" as const,
+    message: "작업희망 처리 중 오류가 발생했습니다.",
+  };
+}
+
+/**
+ * 의뢰자가 작업희망자 목록에서 작업자를 선정해 최종 매칭('진행중')으로 확정합니다.
+ */
+export async function selectJobApplicant(jobId: string, applicantId: string) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, message: "로그인한 뒤 다시 시도해 주세요." };
+  }
+
+  const supabase = await createClient();
+  const { data: rpcData, error: rpcError } = await supabase.rpc("select_job_applicant", {
+    p_job_id: jobId,
+    p_applicant_id: applicantId,
+  });
+
+  if (!rpcError && rpcData) {
+    const body = rpcData as { ok?: boolean; code?: string };
+    if (!body.ok) {
+      return { ok: false as const, message: "작업희망자 매칭 확정에 실패했습니다." };
+    }
+  } else {
+    const admin = createAdminClient();
+    if (!admin) {
+      return { ok: false as const, message: "매칭 처리 설정이 준비되지 않았습니다." };
+    }
+    const { data: job } = await admin
+      .from("jobs")
+      .select("id, requester_id, status, completed_at")
+      .eq("id", jobId)
+      .maybeSingle();
+
+    if (!job || (!session.profile.is_admin && job.requester_id !== session.user.id)) {
+      return { ok: false as const, message: "의뢰 등록자 본인만 작업희망자를 선택할 수 있습니다." };
+    }
+    if (job.status !== "open" || job.completed_at) {
+      return { ok: false as const, message: "이미 매칭되었거나 완료된 의뢰입니다." };
+    }
+
+    const { error: updErr } = await admin
+      .from("jobs")
+      .update({
+        status: "matched",
+        matched_profile_id: applicantId,
+        matched_at: new Date().toISOString(),
+      })
+      .eq("id", jobId)
+      .eq("status", "open");
+
+    if (updErr) {
+      return { ok: false as const, message: "매칭 상태 저장 중 오류가 발생했습니다." };
+    }
+
+    await admin
+      .from("job_applications")
+      .update({ status: "selected" })
+      .eq("job_id", jobId)
+      .eq("applicant_id", applicantId);
+
+    await admin
+      .from("job_applications")
+      .update({ status: "rejected" })
+      .eq("job_id", jobId)
+      .neq("applicant_id", applicantId);
+  }
+
+  await notifyJobMatched(jobId);
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+
+  return { ok: true as const, message: "선택한 작업희망자와 최종 매칭이 확정되었습니다." };
+}
+
+/**
+ * 의뢰자 전용 의뢰 취소 및 앱 의뢰박스 완전 삭제 액션.
+ * - 본인이 등록한 '요청중(open, 매칭 전)' 상태 의뢰만 취소(완전 삭제)할 수 있습니다.
+ * - 매칭되어 '진행중(matched)'이거나 '작업완료(completed)'된 의뢰는 일방 삭제가 차단됩니다.
+ * - 삭제 시 하위 지원 레코드(job_applications)를 함께 제거하고, jobs 행을 물리 삭제하여
+ *   홈·지역·내 활동 등 앱 내 모든 의뢰박스 목록에서 즉시 완전히 사라집니다.
+ * - 이미 발송된 알림톡 차감 포인트(건당 30P)는 point_transactions 원장에 정산 기록으로 유지됩니다.
+ */
+export async function deleteRequesterJob(jobId: string) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return {
+      ok: false as const,
+      code: "unauthenticated" as const,
+      message: "로그인한 뒤 취소할 수 있습니다.",
+    };
+  }
+
+  const admin = createAdminClient();
+  const supabase = await createClient();
+  const reader = admin ?? supabase;
+
+  const { data: job } = await reader
+    .from("jobs")
+    .select("id, requester_id, status, completed_at, points_charged")
+    .eq("id", jobId)
+    .maybeSingle();
+
+  if (!job) {
+    return {
+      ok: false as const,
+      code: "not_found" as const,
+      message: "이미 삭제되었거나 존재하지 않는 의뢰입니다.",
+    };
+  }
+
+  if (job.requester_id !== session.user.id && !session.profile.is_admin) {
+    return {
+      ok: false as const,
+      code: "forbidden" as const,
+      message: "본인이 등록한 의뢰만 취소·삭제할 수 있습니다.",
+    };
+  }
+
+  if (job.status !== "open" || job.completed_at) {
+    return {
+      ok: false as const,
+      code: "cannot_cancel_matched" as const,
+      message:
+        job.completed_at || job.status === "completed"
+          ? "이미 작업완료 처리된 의뢰는 삭제할 수 없습니다."
+          : "작업자와 매칭되어 '진행중'인 의뢰는 일방 삭제할 수 없습니다. 매칭된 작업자와 먼저 협의해 주세요.",
+    };
+  }
+
+  const chargedPoints =
+    typeof (job as { points_charged?: unknown }).points_charged === "number"
+      ? ((job as { points_charged: number }).points_charged ?? 0)
+      : 0;
+
+  if (admin) {
+    await maybeRefundPointsOnRequesterCancel(admin, job.requester_id, job.id, chargedPoints);
+  }
+
+  // 1차: delete_requester_job RPC 호출
+  const { data: rpcData, error: rpcError } = await supabase.rpc("delete_requester_job", {
+    p_job_id: jobId,
+  });
+
+  let deleted = false;
+  if (!rpcError && rpcData) {
+    const body = rpcData as { ok?: boolean; code?: string };
+    if (body.ok) {
+      deleted = true;
+    } else if (body.code === "cannot_cancel_matched") {
+      return {
+        ok: false as const,
+        code: "cannot_cancel_matched" as const,
+        message: "작업자와 매칭되어 '진행중'인 의뢰는 삭제할 수 없습니다.",
+      };
+    }
+  }
+
+  // 2차 폴백: 서비스 롤로 하위 지원 레코드 및 jobs 행 직접 물리 삭제
+  if (!deleted) {
+    if (!admin) {
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "의뢰 삭제를 처리할 수 없습니다. 잠시 후 다시 시도해 주세요.",
+      };
+    }
+
+    // 연관 job_applications 고아 레코드 방지 정리 (테이블 미생성 환경 오류는 무시)
+    await admin.from("job_applications").delete().eq("job_id", jobId);
+
+    const { error: delErr } = await admin
+      .from("jobs")
+      .delete()
+      .eq("id", jobId)
+      .eq("status", "open");
+
+    if (delErr) {
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "의뢰 삭제 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+      };
+    }
+  }
+
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+
+  return {
+    ok: true as const,
+    code: "deleted" as const,
+    message: "의뢰가 취소되어 앱 목록에서 완전히 삭제되었습니다.",
+  };
 }

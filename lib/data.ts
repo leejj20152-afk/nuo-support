@@ -7,6 +7,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import type {
   Banner,
+  JobApplicant,
   JobDetail,
   JobStatus,
   JobSummary,
@@ -120,7 +121,11 @@ export async function getBanners() {
   return (data ?? []) as Banner[];
 }
 
-async function attachRequesterLabels(rows: JobSummary[]): Promise<JobSummary[]> {
+async function attachRequesterLabels(
+  rows: JobSummary[],
+  viewerUserId?: string,
+  options?: { includeApplicationMeta?: boolean },
+): Promise<JobSummary[]> {
   if (rows.length === 0) return [];
   const admin = createAdminClient();
   const ids = Array.from(
@@ -130,20 +135,47 @@ async function attachRequesterLabels(rows: JobSummary[]): Promise<JobSummary[]> 
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
   );
+  const jobIds = rows.map((row) => row.id);
 
   const labelMap = new Map<string, string>();
-  if (admin && ids.length > 0) {
-    const { data } = await admin
-      .from("profiles")
-      .select("id, member_type, company_name, contact_name")
-      .in("id", ids);
-    for (const item of (data ?? []) as Array<{
+  const myAppliedSet = new Set<string>();
+  const applicantCountMap = new Map<string, number>();
+
+  if (admin) {
+    const profilePromise =
+      ids.length > 0
+        ? admin
+            .from("profiles")
+            .select("id, member_type, company_name, contact_name")
+            .in("id", ids)
+        : Promise.resolve({ data: null });
+
+    const appsPromise =
+      options?.includeApplicationMeta !== false && jobIds.length > 0
+        ? admin
+            .from("job_applications")
+            .select("job_id, applicant_id")
+            .in("job_id", jobIds)
+        : Promise.resolve({ data: null, error: null });
+
+    const [profileRes, appsRes] = await Promise.all([profilePromise, appsPromise]);
+
+    for (const item of (profileRes.data ?? []) as Array<{
       id: string;
       member_type: MemberType;
       company_name: string;
       contact_name: string;
     }>) {
       labelMap.set(item.id, displayLabel(item.member_type, item.company_name, item.contact_name));
+    }
+
+    if (appsRes && "data" in appsRes && Array.isArray(appsRes.data)) {
+      for (const app of appsRes.data as Array<{ job_id: string; applicant_id: string }>) {
+        applicantCountMap.set(app.job_id, (applicantCountMap.get(app.job_id) ?? 0) + 1);
+        if (viewerUserId && app.applicant_id === viewerUserId) {
+          myAppliedSet.add(app.job_id);
+        }
+      }
     }
   }
 
@@ -152,6 +184,7 @@ async function attachRequesterLabels(rows: JobSummary[]): Promise<JobSummary[]> 
       (row.requester_id ? labelMap.get(row.requester_id) : undefined) ?? row.requester_label ?? "회원사";
     return {
       id: row.id,
+      requester_id: row.requester_id,
       sido: row.sido,
       sigungu: row.sigungu,
       work_type: row.work_type,
@@ -162,12 +195,24 @@ async function attachRequesterLabels(rows: JobSummary[]): Promise<JobSummary[]> 
       completed_at: row.completed_at ?? null,
       created_at: row.created_at,
       requester_label: requesterLabel,
+      is_requester: Boolean(viewerUserId && row.requester_id === viewerUserId),
+      has_applied: myAppliedSet.has(row.id),
+      applicant_count: applicantCountMap.get(row.id) ?? 0,
+      my_role_label: row.my_role_label,
     };
   });
 }
 
 function isMissingArchivedColumn(message?: string, code?: string) {
   return code === "42703" || code === "PGRST204" || Boolean(message?.includes("archived_at"));
+}
+
+function isMissingApplicationsTable(message?: string, code?: string) {
+  return (
+    code === "PGRST205" ||
+    code === "42P01" ||
+    Boolean(message?.includes("job_applications"))
+  );
 }
 
 export async function listRegionJobs(userId?: string, limit = 400) {
@@ -212,7 +257,7 @@ export async function listRegionJobs(userId?: string, limit = 400) {
     const matched = ((data ?? []) as JobSummary[]).filter((row) =>
       regionKeys.has(`${row.sido}::${row.sigungu}`),
     );
-    return { jobs: await attachRequesterLabels(matched), error: null };
+    return { jobs: await attachRequesterLabels(matched, userId), error: null };
   }
 
   const supabase = await createClient();
@@ -221,7 +266,7 @@ export async function listRegionJobs(userId?: string, limit = 400) {
     .select(JOB_SUMMARY_COLUMNS)
     .limit(limit);
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId), error: null };
 }
 
 export async function listMyJobs(userId: string, limit = 400) {
@@ -248,13 +293,263 @@ export async function listMyJobs(userId: string, limit = 400) {
   }
 
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId), error: null };
+}
+
+/**
+ * 내가 의뢰한 건 목록 (requester_id = userId)
+ */
+export async function listMyRequestedJobs(userId: string, limit = 400) {
+  const client = createAdminClient() ?? (await createClient());
+  let { data, error } = await client
+    .from("jobs")
+    .select(JOB_SUMMARY_COLUMNS)
+    .eq("requester_id", userId)
+    .neq("status", "cancelled")
+    .is("archived_at", null)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error && isMissingArchivedColumn(error.message, error.code)) {
+    const retry = await client
+      .from("jobs")
+      .select(JOB_SUMMARY_COLUMNS)
+      .eq("requester_id", userId)
+      .neq("status", "cancelled")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    data = retry.data;
+    error = retry.error;
+  }
+
+  if (error) return { jobs: [] as JobSummary[], error: error.message };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId), error: null };
+}
+
+/**
+ * 내가 작업 진행한 건 목록 (본인이 작업희망 지원했거나 매칭되어 진행/완료한 건)
+ */
+export async function listMyWorkedJobs(userId: string, limit = 400) {
+  const admin = createAdminClient();
+  const client = admin ?? (await createClient());
+
+  // 1) 내가 매칭(진행/완료)된 의뢰
+  let matchedRes = await client
+    .from("jobs")
+    .select(JOB_SUMMARY_COLUMNS)
+    .eq("matched_profile_id", userId)
+    .neq("status", "cancelled")
+    .is("archived_at", null)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (matchedRes.error && isMissingArchivedColumn(matchedRes.error.message, matchedRes.error.code)) {
+    matchedRes = await client
+      .from("jobs")
+      .select(JOB_SUMMARY_COLUMNS)
+      .eq("matched_profile_id", userId)
+      .neq("status", "cancelled")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+  }
+
+  if (matchedRes.error) {
+    return { jobs: [] as JobSummary[], error: matchedRes.error.message };
+  }
+
+  // 2) 내가 '작업희망'으로 지원한 의뢰 (job_applications 테이블 미적용 시 안전 건너뜀)
+  let appliedJobs: JobSummary[] = [];
+  const appsRes = await client
+    .from("job_applications")
+    .select("job_id")
+    .eq("applicant_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (!appsRes.error && Array.isArray(appsRes.data) && appsRes.data.length > 0) {
+    const appliedIds = Array.from(
+      new Set((appsRes.data as Array<{ job_id: string }>).map((row) => row.job_id)),
+    );
+    let appliedJobsRes = await client
+      .from("jobs")
+      .select(JOB_SUMMARY_COLUMNS)
+      .in("id", appliedIds)
+      .neq("status", "cancelled")
+      .is("archived_at", null)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+
+    if (
+      appliedJobsRes.error &&
+      isMissingArchivedColumn(appliedJobsRes.error.message, appliedJobsRes.error.code)
+    ) {
+      appliedJobsRes = await client
+        .from("jobs")
+        .select(JOB_SUMMARY_COLUMNS)
+        .in("id", appliedIds)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: false })
+        .limit(limit);
+    }
+
+    if (!appliedJobsRes.error && Array.isArray(appliedJobsRes.data)) {
+      appliedJobs = appliedJobsRes.data as JobSummary[];
+    }
+  } else if (appsRes.error && !isMissingApplicationsTable(appsRes.error.message, appsRes.error.code)) {
+    console.error(`[jobs] 지원 이력 조회 실패: ${appsRes.error.message}`);
+  }
+
+  // 중복 제거 + 최신순 병합
+  const byId = new Map<string, JobSummary>();
+  for (const row of (matchedRes.data ?? []) as JobSummary[]) {
+    byId.set(row.id, {
+      ...row,
+      my_role_label: row.completed_at ? "작업완료" : "매칭 진행중",
+    });
+  }
+  for (const row of appliedJobs) {
+    if (!byId.has(row.id)) {
+      byId.set(row.id, {
+        ...row,
+        my_role_label: row.completed_at
+          ? "지원·완료됨"
+          : row.status === "matched"
+            ? "타 업체 매칭"
+            : "작업희망 지원",
+      });
+    }
+  }
+
+  const merged = Array.from(byId.values()).sort((a, b) => {
+    const ta = a.created_at ? Date.parse(a.created_at) : 0;
+    const tb = b.created_at ? Date.parse(b.created_at) : 0;
+    return tb - ta;
+  });
+
+  return { jobs: await attachRequesterLabels(merged, userId), error: null };
+}
+
+export async function getMyActivityCounts(userId: string) {
+  const [requested, worked] = await Promise.all([
+    listMyRequestedJobs(userId, 200),
+    listMyWorkedJobs(userId, 200),
+  ]);
+  return {
+    requestedCount: requested.jobs.length,
+    workedCount: worked.jobs.length,
+  };
+}
+
+export async function listJobApplicants(
+  jobId: string,
+  viewer: { userId: string; isAdmin: boolean },
+): Promise<{ applicants: JobApplicant[]; schemaMissing: boolean }> {
+  const admin = createAdminClient();
+  if (!admin) return { applicants: [], schemaMissing: false };
+
+  const { data: job } = await admin
+    .from("jobs")
+    .select("requester_id")
+    .eq("id", jobId)
+    .maybeSingle();
+
+  if (!job || (!viewer.isAdmin && job.requester_id !== viewer.userId)) {
+    return { applicants: [], schemaMissing: false };
+  }
+
+  const { data: apps, error } = await admin
+    .from("job_applications")
+    .select("id, applicant_id, status, created_at")
+    .eq("job_id", jobId)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    if (isMissingApplicationsTable(error.message, error.code)) {
+      return { applicants: [], schemaMissing: true };
+    }
+    return { applicants: [], schemaMissing: false };
+  }
+
+  const appRows = (apps ?? []) as Array<{
+    id: string;
+    applicant_id: string;
+    status: "pending" | "selected" | "rejected" | "withdrawn";
+    created_at: string;
+  }>;
+  if (appRows.length === 0) return { applicants: [], schemaMissing: false };
+
+  const applicantIds = appRows.map((row) => row.applicant_id);
+  type ApplicantProfileRow = {
+    id: string;
+    member_type: MemberType;
+    company_name: string;
+    contact_name: string;
+    base_location: string;
+    id_photo_path?: string | null;
+    profile_regions?: RegionRow[];
+  };
+
+  let profileRows: ApplicantProfileRow[] = [];
+  const primary = await admin
+    .from("profiles")
+    .select("id, member_type, company_name, contact_name, base_location, id_photo_path, profile_regions(sido, sigungu)")
+    .in("id", applicantIds);
+
+  if (
+    primary.error &&
+    (primary.error.code === "42703" ||
+      primary.error.code === "PGRST204" ||
+      primary.error.message.includes("id_photo_path"))
+  ) {
+    const retry = await admin
+      .from("profiles")
+      .select("id, member_type, company_name, contact_name, base_location, profile_regions(sido, sigungu)")
+      .in("id", applicantIds);
+    profileRows = (retry.data as unknown as ApplicantProfileRow[]) ?? [];
+  } else {
+    profileRows = (primary.data as unknown as ApplicantProfileRow[]) ?? [];
+  }
+
+  const byId = new Map(profileRows.map((p) => [p.id, p]));
+  const applicants: JobApplicant[] = [];
+  for (const app of appRows) {
+    const p = byId.get(app.applicant_id);
+    if (!p) continue;
+    applicants.push({
+      applicationId: app.id,
+      applicantId: app.applicant_id,
+      memberType: p.member_type,
+      companyName: p.company_name,
+      contactName: p.contact_name,
+      baseLocation: p.base_location,
+      status: app.status,
+      hasIdPhoto: typeof p.id_photo_path === "string" && p.id_photo_path.trim().length > 0,
+      createdAt: app.created_at,
+      regions: Array.isArray(p.profile_regions) ? p.profile_regions : [],
+    });
+  }
+
+  return { applicants, schemaMissing: false };
+}
+
+export async function hasViewerApplied(jobId: string, userId: string): Promise<boolean> {
+  const admin = createAdminClient();
+  if (!admin) return false;
+  const { data, error } = await admin
+    .from("job_applications")
+    .select("id")
+    .eq("job_id", jobId)
+    .eq("applicant_id", userId)
+    .maybeSingle();
+  if (error) return false;
+  return Boolean(data?.id);
 }
 
 export async function listHomeJobs(options?: {
   limit?: number;
   approved?: boolean;
   isAdmin?: boolean;
+  userId?: string;
 }) {
   const limit = options?.limit ?? 400;
   const canBrowseAll = Boolean(options?.approved || options?.isAdmin);
@@ -281,7 +576,7 @@ export async function listHomeJobs(options?: {
     }
 
     if (error) return { jobs: [] as JobSummary[], error: error.message };
-    return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
+    return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], options?.userId), error: null };
   }
 
   const supabase = await createClient();
@@ -292,7 +587,7 @@ export async function listHomeJobs(options?: {
     .order("created_at", { ascending: false })
     .limit(limit);
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[]), error: null };
+  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], options?.userId), error: null };
 }
 
 export async function getJobDetail(id: string, viewer?: { userId?: string; approved?: boolean; isAdmin?: boolean }) {

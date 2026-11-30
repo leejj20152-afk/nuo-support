@@ -2,44 +2,52 @@
 
 import { useMemo, useRef, useState } from "react";
 import { effectiveJobStatus, type JobStatusFilter } from "@/components/home-sections";
-import { JobCard } from "@/components/job-card";
+import { JobCard, type JobCardMode } from "@/components/job-card";
 import { Notice } from "@/components/ui";
 import { JOB_LIST_PAGE_SIZE } from "@/lib/retention";
 import type { JobSummary } from "@/lib/types";
 
 export function JobsListClient({
   jobs,
-  mine,
+  mode,
+  currentUserId,
 }: {
   jobs: JobSummary[];
-  mine: boolean;
+  mode: JobCardMode;
+  currentUserId?: string | null;
 }) {
   const listTopRef = useRef<HTMLDivElement>(null);
   const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("active");
   const [page, setPage] = useState(1);
+  const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
+
+  const visibleJobs = useMemo(
+    () => (removedIds.size > 0 ? jobs.filter((job) => !removedIds.has(job.id)) : jobs),
+    [jobs, removedIds],
+  );
 
   const counts = useMemo(() => {
     let open = 0;
     let matched = 0;
     let completed = 0;
-    for (const job of jobs) {
+    for (const job of visibleJobs) {
       const st = effectiveJobStatus(job);
       if (st === "open") open += 1;
       else if (st === "matched") matched += 1;
       else if (st === "completed") completed += 1;
     }
     return { active: open + matched, open, matched, completed };
-  }, [jobs]);
+  }, [visibleJobs]);
 
   const filteredJobs = useMemo(() => {
-    return jobs.filter((job) => {
+    return visibleJobs.filter((job) => {
       const st = effectiveJobStatus(job);
       if (statusFilter === "active") return st === "open" || st === "matched";
       if (statusFilter === "open") return st === "open";
       if (statusFilter === "matched") return st === "matched";
       return st === "completed";
     });
-  }, [jobs, statusFilter]);
+  }, [visibleJobs, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredJobs.length / JOB_LIST_PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -52,6 +60,19 @@ export function JobsListClient({
     setPage(nextPage);
     listTopRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
+
+  const emptyMessage =
+    statusFilter === "completed"
+      ? mode === "requested"
+        ? "내가 의뢰한 건 중 작업완료 처리된 내역이 없습니다."
+        : mode === "worked"
+          ? "내가 작업 진행한 건 중 작업완료 처리된 내역이 없습니다."
+          : "완료 처리된 의뢰가 없습니다."
+      : mode === "requested"
+        ? "현재 요청중이거나 진행중인 '내가 의뢰한 건'이 없습니다."
+        : mode === "worked"
+          ? "현재 작업희망 신청 또는 매칭되어 진행중인 '내가 작업 진행한 건'이 없습니다."
+          : "내 활동 지역에 요청중·진행중 의뢰가 없습니다.";
 
   return (
     <div ref={listTopRef} className="space-y-2.5">
@@ -88,19 +109,31 @@ export function JobsListClient({
         })}
       </div>
 
+      {mode === "requested" ? (
+        <p className="px-1 text-[11.5px] leading-4 text-[#5c6d7e]">
+          요청중 상태의 의뢰는 우측 <strong className="font-bold text-[#b42318]">취소</strong> 버튼으로 앱에서 완전히 삭제할 수 있습니다.
+        </p>
+      ) : null}
+
       {filteredJobs.length === 0 ? (
-        <Notice>
-          {statusFilter === "completed"
-            ? "완료 처리된 의뢰가 없습니다."
-            : mine
-              ? "진행 중이거나 요청 중인 내 의뢰가 없습니다."
-              : "내 활동 지역에 요청중·진행중 의뢰가 없습니다."}
-        </Notice>
+        <Notice>{emptyMessage}</Notice>
       ) : (
         <>
           <div className="space-y-2">
             {pageJobs.map((job) => (
-              <JobCard key={job.id} job={job} />
+              <JobCard
+                key={job.id}
+                job={job}
+                mode={mode}
+                currentUserId={currentUserId}
+                onDeleted={(deletedId) => {
+                  setRemovedIds((prev) => {
+                    const next = new Set(prev);
+                    next.add(deletedId);
+                    return next;
+                  });
+                }}
+              />
             ))}
           </div>
 
