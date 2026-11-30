@@ -7,8 +7,12 @@ type KakaoPostcodeData = {
   address: string;
   roadAddress: string;
   jibunAddress: string;
+  autoRoadAddress?: string;
+  autoJibunAddress?: string;
+  userSelectedType?: "R" | "J";
   bname?: string;
   buildingName?: string;
+  apartment?: "Y" | "N";
   addressType?: "R" | "J";
 };
 
@@ -72,6 +76,40 @@ function loadKakaoPostcodeScript(): Promise<void> {
   });
 }
 
+function formatSelectedKakaoAddress(data: KakaoPostcodeData): string {
+  const selectedType = data.userSelectedType ?? data.addressType ?? "R";
+
+  if (selectedType === "J") {
+    const jibunBase =
+      data.jibunAddress ||
+      data.autoJibunAddress ||
+      data.address ||
+      data.roadAddress ||
+      data.autoRoadAddress ||
+      "";
+    return data.buildingName && !jibunBase.includes(data.buildingName)
+      ? `${jibunBase} (${data.buildingName})`.trim()
+      : jibunBase.trim();
+  }
+
+  const roadBase =
+    data.roadAddress ||
+    data.autoRoadAddress ||
+    data.address ||
+    data.jibunAddress ||
+    data.autoJibunAddress ||
+    "";
+  const extras: string[] = [];
+  if (data.bname && /[동로가]$/.test(data.bname)) {
+    extras.push(data.bname);
+  }
+  if (data.buildingName && !roadBase.includes(data.buildingName)) {
+    extras.push(data.buildingName);
+  }
+  const fullAddr = extras.length > 0 ? `${roadBase} (${extras.join(", ")})` : roadBase;
+  return fullAddr.trim();
+}
+
 export function AddressSearchModal({
   open,
   onClose,
@@ -82,7 +120,14 @@ export function AddressSearchModal({
   onSelect: (result: { postcode: string; address: string }) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  const onSelectRef = useRef(onSelect);
   const [loadError, setLoadError] = useState("");
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onSelectRef.current = onSelect;
+  }, [onClose, onSelect]);
 
   useEffect(() => {
     if (!open) return;
@@ -90,6 +135,13 @@ export function AddressSearchModal({
     let cancelled = false;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
 
     loadKakaoPostcodeScript()
       .then(() => {
@@ -107,18 +159,11 @@ export function AddressSearchModal({
           width: "100%",
           height: "100%",
           oncomplete: (data) => {
-            const baseAddr = data.roadAddress || data.jibunAddress || data.address || "";
-            const extras: string[] = [];
-            if (data.bname && /[동로가]$/.test(data.bname)) extras.push(data.bname);
-            if (data.buildingName) extras.push(data.buildingName);
-            const fullAddr =
-              extras.length > 0 ? `${baseAddr} (${extras.join(", ")})` : baseAddr;
-
-            onSelect({
-              postcode: data.zonecode ?? "",
-              address: fullAddr.trim(),
+            onSelectRef.current({
+              postcode: (data.zonecode ?? "").trim(),
+              address: formatSelectedKakaoAddress(data),
             });
-            onClose();
+            onCloseRef.current();
           },
         });
         instance.embed(container, { autoClose: false });
@@ -133,9 +178,10 @@ export function AddressSearchModal({
 
     return () => {
       cancelled = true;
+      window.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, onClose, onSelect]);
+  }, [open]);
 
   if (!open) return null;
 
