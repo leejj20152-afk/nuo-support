@@ -16,6 +16,9 @@ import type { JobSummary } from "@/lib/types";
 
 export type JobCardMode = "browse" | "requested" | "worked";
 
+const applicantChipClass =
+  "inline-flex shrink-0 items-center whitespace-nowrap rounded-full border border-[#c89516] bg-[#fdf8ed] px-2 py-0.5 text-[10.5px] font-extrabold leading-none text-[#092044] transition hover:bg-[#f8edd4]";
+
 export function JobCard({
   job,
   currentUserId,
@@ -122,37 +125,48 @@ export function JobCard({
     <>
       <article className="overflow-hidden rounded-xl border border-[#e3eaf0] bg-white shadow-[0_1px_4px_rgba(9,32,68,0.03)] transition hover:border-[#cbd5e1]">
         <div className="flex items-start justify-between gap-2 px-3.5 py-2.5">
-          {/* 좌측 정보 영역: 클릭 시 의뢰 상세 화면 이동 */}
-          <Link
-            href={`/jobs/${job.id}`}
-            prefetch
-            className="min-w-0 flex-1 space-y-1 py-0.5 active:opacity-80"
-          >
-            <div className="flex items-center gap-x-1.5 leading-tight">
-              <span className="min-w-0 shrink truncate text-[13.5px] font-bold text-[#092044]">
-                {requesterName}
-              </span>
-              <span className="shrink-0 text-[#cbd5e1]" aria-hidden="true">
-                ·
-              </span>
-              <span className="min-w-0 shrink-[2] truncate text-xs font-medium text-[#475569]">
-                {regionText}
-              </span>
-            </div>
+          {/* 좌측 정보 영역: 업체명·요약 클릭 시 의뢰 상세 화면 이동 */}
+          <div className="min-w-0 flex-1 space-y-1 py-0.5">
+            <Link
+              href={`/jobs/${job.id}`}
+              prefetch
+              className="block space-y-1 active:opacity-80"
+            >
+              <div className="flex items-center gap-x-1.5 leading-tight">
+                <span className="min-w-0 shrink truncate text-[13.5px] font-bold text-[#092044]">
+                  {requesterName}
+                </span>
+                <span className="shrink-0 text-[#cbd5e1]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="min-w-0 shrink-[2] truncate text-xs font-medium text-[#475569]">
+                  {regionText}
+                </span>
+              </div>
 
-            <p className="truncate text-[11px] font-normal text-[#5c6d7e]">
-              {job.description}
-            </p>
+              <p className="truncate text-[11px] font-normal text-[#5c6d7e]">
+                {job.description}
+              </p>
+            </Link>
 
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="inline-flex shrink-0 items-center rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-1.5 py-0.5 text-[11px] font-bold leading-none text-[#092044]">
                 {job.work_type}
               </span>
               <StatusPill status={displayStatus} compact />
-              {isOwner && displayStatus === "open" && (job.applicant_count ?? 0) > 0 ? (
-                <span className="inline-flex shrink-0 items-center rounded-full border border-[#c89516]/50 bg-[#fdf8ed] px-2 py-0.5 text-[10.5px] font-extrabold leading-none text-[#092044]">
-                  희망 {job.applicant_count}명
-                </span>
+              {hasRequesterApplicantsList && pendingApplicantList.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setShowApplicants((prev) => !prev)}
+                  aria-expanded={showApplicants}
+                  className={applicantChipClass}
+                >
+                  {showApplicants ? "지원자 닫기" : `지원자 ${pendingApplicantList.length}명`}
+                </button>
+              ) : isOwner && displayStatus === "open" && (job.applicant_count ?? 0) > 0 ? (
+                <Link href={`/jobs/${job.id}`} className={applicantChipClass}>
+                  지원자 {job.applicant_count}명
+                </Link>
               ) : null}
               {mode === "worked" && job.my_role_label ? (
                 <span className="inline-flex shrink-0 items-center rounded-full border border-[#dfe6ee] bg-[#f8fafc] px-1.5 py-0.5 text-[10.5px] font-bold leading-none text-[#475569]">
@@ -165,7 +179,7 @@ export function JobCard({
                 </span>
               ) : null}
             </div>
-          </Link>
+          </div>
 
           {/* 우측 액션 영역 (최상단 날짜 + 하단 금액/버튼) */}
         <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -190,23 +204,6 @@ export function JobCard({
                 </p>
               ) : null}
             </Link>
-
-            {hasRequesterApplicantsList && pendingApplicantList.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setShowApplicants((prev) => !prev)}
-                className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#c89516] bg-[#fdf8ed] px-2 text-[11px] font-extrabold text-[#092044] transition hover:bg-[#f8edd4]"
-              >
-                {showApplicants ? "지원자 닫기" : `지원자 ${pendingApplicantList.length}명`}
-              </button>
-            ) : isOwner && displayStatus === "open" && (job.applicant_count ?? 0) > 0 ? (
-              <Link
-                href={`/jobs/${job.id}`}
-                className="inline-flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-[#c89516] bg-[#fdf8ed] px-2 text-[11px] font-extrabold text-[#092044] transition hover:bg-[#f8edd4]"
-              >
-                지원자 {job.applicant_count}명
-              </Link>
-            ) : null}
 
             {mode === "requested" &&
             isOwner &&
