@@ -66,12 +66,13 @@ export async function GET(
 
   if (!allowed) {
     // 승인 상태 기반 접근 제어:
-    // 의뢰자 본인도 승인 완료 상태이고, 매칭된 작업자도 승인 완료 상태이며, 실제 매칭 건이 존재할 때만 허용
+    // 1) 매칭/작업완료 건의 의뢰자 본인이 매칭 작업자 사진·로고를 조회하는 경우
+    // 2) 요청중(open, 미매칭) 의뢰 건의 의뢰자 본인이 '작업희망' 지원자의 사진·로고를 1회성 선택 리스트에서 조회하는 경우
     if (session.profile.status === "approved" && target.status === "approved") {
       const url = new URL(request.url);
       const jobId = url.searchParams.get("jobId");
 
-      let query = admin
+      let matchedQuery = admin
         .from("jobs")
         .select("id", { count: "exact", head: true })
         .eq("requester_id", session.user.id)
@@ -79,12 +80,40 @@ export async function GET(
         .eq("status", "matched");
 
       if (jobId && isUuid(jobId)) {
-        query = query.eq("id", jobId);
+        matchedQuery = matchedQuery.eq("id", jobId);
       }
 
-      const { count } = await query;
-      if ((count ?? 0) > 0) {
+      const { count: matchedCount } = await matchedQuery;
+      if ((matchedCount ?? 0) > 0) {
         allowed = true;
+      }
+
+      if (!allowed) {
+        let openJobsQuery = admin
+          .from("jobs")
+          .select("id")
+          .eq("requester_id", session.user.id)
+          .eq("status", "open")
+          .is("completed_at", null);
+
+        if (jobId && isUuid(jobId)) {
+          openJobsQuery = openJobsQuery.eq("id", jobId);
+        }
+
+        const { data: openJobs } = await openJobsQuery.limit(50);
+        const openJobIds = ((openJobs ?? []) as { id: string }[]).map((row) => row.id);
+        if (openJobIds.length > 0) {
+          const { count: appCount } = await admin
+            .from("job_applications")
+            .select("id", { count: "exact", head: true })
+            .in("job_id", openJobIds)
+            .eq("applicant_id", profileId)
+            .eq("status", "pending");
+
+          if ((appCount ?? 0) > 0) {
+            allowed = true;
+          }
+        }
       }
     }
   }

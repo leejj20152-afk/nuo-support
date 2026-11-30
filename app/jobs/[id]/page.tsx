@@ -4,13 +4,15 @@ import { AcceptPanel } from "@/app/jobs/[id]/accept-panel";
 import { LifecyclePanel } from "@/app/jobs/[id]/lifecycle-panel";
 import { RequesterManagePanel } from "@/app/jobs/[id]/requester-manage-panel";
 import { ApprovalGate } from "@/components/approval-gate";
+import { JobRatingCard } from "@/components/job-rating-card";
 import { SetupGuide } from "@/components/setup-guide";
+import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { alreadyAcceptedMessage, formatPhone, formatVisit, formatWon, shortSido } from "@/lib/format";
 import { getJobDetail, hasViewerApplied, listJobApplicants } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
 import type { NotifyMode } from "@/lib/notifications";
-import type { JobApplicant, JobDetail, MemberStatus } from "@/lib/types";
+import type { IdPhotoKind, JobApplicant, JobDetail, MemberStatus, WorkerRatingStats } from "@/lib/types";
 
 export const metadata = { title: "현장 의뢰" };
 
@@ -167,6 +169,17 @@ function JobBody({
       ) : null}
       {job.isRequester && job.status === "open" && !job.lastCancelledAt ? <Notice>작업희망 신청 또는 수락을 기다리는 중입니다.</Notice> : null}
       {job.completedAt ? <Notice tone="ok">작업 완료가 보고되었습니다.</Notice> : null}
+      {job.completedAt && (job.isRequester || job.isAccepter) ? (
+        <JobRatingCard
+          jobId={job.id}
+          completedAt={job.completedAt}
+          isRequester={job.isRequester}
+          isAccepter={job.isAccepter}
+          workerLabel={job.accepterLabel}
+          initialScore={job.jobRating?.score ?? null}
+          initialRatedAt={job.jobRating?.createdAt ?? null}
+        />
+      ) : null}
       {job.showContacts ? <ContactCards job={job} /> : null}
       {job.isRequester ? (
         <RequesterManagePanel
@@ -196,6 +209,8 @@ function ContactCards({
     id: string;
     matchedProfileId: string | null;
     accepterHasIdPhoto?: boolean;
+    accepterIdPhotoKind?: IdPhotoKind;
+    accepterRatingStats?: WorkerRatingStats | null;
     isRequester: boolean;
     isAccepter: boolean;
     requesterLabel: string | null;
@@ -228,6 +243,8 @@ function ContactCards({
             ? `/api/id-photo/${job.matchedProfileId}?jobId=${job.id}`
             : null
         }
+        photoKind={job.accepterIdPhotoKind}
+        ratingStats={job.accepterRatingStats}
         profileHref={job.matchedProfileId ? `/jobs/${job.id}/worker` : null}
       />
     </div>
@@ -241,6 +258,8 @@ function ContactCard({
   company,
   phone,
   photoSrc,
+  photoKind,
+  ratingStats,
   profileHref,
 }: {
   role: string;
@@ -249,9 +268,12 @@ function ContactCard({
   company: string | null;
   phone: string | null;
   photoSrc?: string | null;
+  photoKind?: IdPhotoKind;
+  ratingStats?: WorkerRatingStats | null;
   profileHref?: string | null;
 }) {
   if (!phone) return null;
+  const isLogo = photoKind === "company_logo";
   return (
     <section className="rounded-2xl border border-[#dfe6ee] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
       <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">{role}</p>
@@ -261,13 +283,15 @@ function ContactCard({
           <Link
             href={profileHref ?? "#"}
             prefetch
-            className="h-24 w-18 shrink-0 overflow-hidden rounded-xl border border-[#dfe6ee] bg-[#f8fafc] shadow-xs"
+            className={`h-24 w-18 shrink-0 overflow-hidden rounded-xl border border-[#dfe6ee] shadow-xs ${
+              isLogo ? "bg-white p-1" : "bg-[#f8fafc]"
+            }`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={photoSrc}
-              alt={`${name ?? "작업자"} 증명사진`}
-              className="h-full w-full object-cover"
+              alt={isLogo ? `${company ?? "업체"} 로고` : `${name ?? "작업자"} 증명사진`}
+              className={`h-full w-full ${isLogo ? "object-contain" : "object-cover"}`}
             />
           </Link>
         ) : null}
@@ -277,9 +301,14 @@ function ContactCard({
           <p className="mt-0.5 text-sm text-[#5c6d7e]">
             {company === "프리랜서" ? "프리랜서" : company} · {name}
           </p>
+          {ratingStats ? (
+            <div className="mt-1.5">
+              <WorkerRatingBadge stats={ratingStats} size="sm" />
+            </div>
+          ) : null}
           {photoSrc ? (
             <span className="mt-1.5 inline-flex items-center rounded-md border border-[#bfe3dc] bg-[#f2fbf9] px-2 py-0.5 text-[11px] font-bold text-[#0f6b63]">
-              증명사진 본인 확인 완료
+              {isLogo ? "업체 로고 등록 확인" : "증명사진 본인 확인 완료"}
             </span>
           ) : null}
         </div>
@@ -292,7 +321,7 @@ function ContactCard({
             prefetch
             className="flex h-11 items-center justify-center rounded-xl border border-[#c89516]/55 bg-[#fdf8ed] text-sm font-extrabold text-[#092044] transition active:bg-[#f6ebd0]"
           >
-            작업자 증명사진 · 프로필 상세 보기
+            작업자 등록 이미지 · 평점 · 프로필 상세 보기
           </Link>
         ) : null}
         <a

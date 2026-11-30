@@ -11,6 +11,23 @@ export type AdMarketCategory =
   | "업무제휴"
   | "기타";
 
+export type WorkerRatingStats = {
+  totalScore: number;
+  ratingCount: number;
+  averageScore10: number;
+  averageStars5: number;
+  completedCount: number;
+};
+
+export type JobRatingRecord = {
+  id: string;
+  jobId: string;
+  requesterId: string;
+  workerId: string;
+  score: number;
+  createdAt: string;
+};
+
 export type Profile = {
   id: string;
   member_type: MemberType;
@@ -27,6 +44,11 @@ export type Profile = {
   points: number;
   id_photo_path: string | null;
   id_photo_kind?: IdPhotoKind;
+  rating_total_score?: number;
+  rating_count?: number;
+  completed_job_count?: number;
+  withdrawn_at?: string | null;
+  withdraw_reason?: string | null;
   status: MemberStatus;
   is_admin: boolean;
   created_at: string;
@@ -71,10 +93,16 @@ export type JobSummary = Pick<
 > & {
   requester_id?: string;
   requester_label?: string;
+  matched_profile_id?: string | null;
+  matched_worker_label?: string | null;
+  matched_worker_stats?: WorkerRatingStats | null;
+  rating_score?: number | null;
+  rated_at?: string | null;
   created_at?: string;
   is_requester?: boolean;
   has_applied?: boolean;
   applicant_count?: number;
+  applicants?: JobApplicant[];
   my_role_label?: string;
 };
 
@@ -84,11 +112,15 @@ export type JobApplicant = {
   memberType: MemberType;
   companyName: string;
   contactName: string;
+  phone: string;
+  companyPhone?: string | null;
   baseLocation: string;
   status: "pending" | "selected" | "rejected" | "withdrawn";
   hasIdPhoto: boolean;
+  idPhotoKind: IdPhotoKind;
   createdAt: string;
   regions: RegionRow[];
+  ratingStats: WorkerRatingStats;
 };
 
 export type Banner = {
@@ -131,6 +163,9 @@ export type JobDetail = {
   requesterCompany: string | null;
   accepterCompany: string | null;
   accepterHasIdPhoto?: boolean;
+  accepterIdPhotoKind?: IdPhotoKind;
+  accepterRatingStats?: WorkerRatingStats | null;
+  jobRating?: JobRatingRecord | null;
 };
 
 export type MatchedWorkerProfile = {
@@ -154,6 +189,8 @@ export type MatchedWorkerProfile = {
   hasIdPhoto: boolean;
   idPhotoKind: IdPhotoKind;
   regions: RegionRow[];
+  ratingStats: WorkerRatingStats;
+  jobRating?: JobRatingRecord | null;
 };
 
 export type MatchingMember = {
@@ -162,6 +199,7 @@ export type MatchingMember = {
   company_name: string;
   contact_name: string;
   phone: string;
+  rating_stats?: WorkerRatingStats;
 };
 
 export type AdDurationMonths = 1 | 2 | 3 | 4 | 5 | 6;

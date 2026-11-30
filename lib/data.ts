@@ -3,10 +3,17 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { displayLabel } from "@/lib/format";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
+import { compareWorkerRatingDesc, EMPTY_WORKER_RATING_STATS } from "@/lib/rating-utils";
+import {
+  getJobRatingsByJobIds,
+  getSingleWorkerRatingStats,
+  getWorkerRatingStatsMap,
+} from "@/lib/ratings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import type {
   Banner,
+  IdPhotoKind,
   JobApplicant,
   JobDetail,
   JobStatus,
@@ -19,7 +26,7 @@ import type {
 } from "@/lib/types";
 
 const JOB_SUMMARY_COLUMNS =
-  "id, requester_id, sido, sigungu, work_type, visit_at, description, fee, status, completed_at, created_at";
+  "id, requester_id, matched_profile_id, sido, sigungu, work_type, visit_at, description, fee, status, completed_at, created_at";
 
 const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
@@ -127,14 +134,14 @@ export async function getBanners() {
 async function attachRequesterLabels(
   rows: JobSummary[],
   viewerUserId?: string,
-  options?: { includeApplicationMeta?: boolean },
+  options?: { includeApplicationMeta?: boolean; includeRequesterManageDetails?: boolean },
 ): Promise<JobSummary[]> {
   if (rows.length === 0) return [];
   const admin = createAdminClient();
   const ids = Array.from(
     new Set(
       rows
-        .map((row) => row.requester_id)
+        .flatMap((row) => [row.requester_id, row.matched_profile_id ?? undefined])
         .filter((id): id is string => typeof id === "string" && id.length > 0),
     ),
   );
@@ -157,7 +164,7 @@ async function attachRequesterLabels(
       options?.includeApplicationMeta !== false && jobIds.length > 0
         ? admin
             .from("job_applications")
-            .select("job_id, applicant_id")
+            .select("job_id, applicant_id, status")
             .in("job_id", jobIds)
         : Promise.resolve({ data: null, error: null });
 
@@ -173,7 +180,17 @@ async function attachRequesterLabels(
     }
 
     if (appsRes && "data" in appsRes && Array.isArray(appsRes.data)) {
-      for (const app of appsRes.data as Array<{ job_id: string; applicant_id: string }>) {
+      for (const app of appsRes.data as Array<{
+        job_id: string;
+        applicant_id: string;
+        status?: string;
+      }>) {
+        if (app.status && app.status !== "pending" && app.status !== "selected") {
+          if (viewerUserId && app.applicant_id === viewerUserId) {
+            myAppliedSet.add(app.job_id);
+          }
+          continue;
+        }
         applicantCountMap.set(app.job_id, (applicantCountMap.get(app.job_id) ?? 0) + 1);
         if (viewerUserId && app.applicant_id === viewerUserId) {
           myAppliedSet.add(app.job_id);
@@ -182,12 +199,52 @@ async function attachRequesterLabels(
     }
   }
 
+  let jobRatingsMap = new Map<string, { score: number; createdAt: string }>();
+  let matchedWorkerStatsMap = new Map<string, JobSummary["matched_worker_stats"]>();
+  const openJobApplicantsMap = new Map<string, JobApplicant[]>();
+
+  if (options?.includeRequesterManageDetails && viewerUserId) {
+    const completedJobIds = rows.filter((r) => r.completed_at).map((r) => r.id);
+    const matchedWorkerIds = rows
+      .map((r) => r.matched_profile_id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0);
+    const openOwnedJobIds = rows
+      .filter((r) => r.requester_id === viewerUserId && r.status === "open" && !r.completed_at)
+      .map((r) => r.id);
+
+    const [ratingsMap, workerStatsMap, ...applicantLists] = await Promise.all([
+      completedJobIds.length > 0 ? getJobRatingsByJobIds(completedJobIds) : Promise.resolve(new Map()),
+      matchedWorkerIds.length > 0 ? getWorkerRatingStatsMap(matchedWorkerIds) : Promise.resolve(new Map()),
+      ...openOwnedJobIds.map(async (jobId) => {
+        const res = await listJobApplicants(jobId, { userId: viewerUserId, isAdmin: false });
+        return { jobId, applicants: res.applicants.filter((a) => a.status === "pending") };
+      }),
+    ]);
+
+    jobRatingsMap = ratingsMap;
+    matchedWorkerStatsMap = workerStatsMap;
+    for (const entry of applicantLists) {
+      openJobApplicantsMap.set(entry.jobId, entry.applicants);
+    }
+  }
+
   return rows.map((row) => {
     const requesterLabel =
       (row.requester_id ? labelMap.get(row.requester_id) : undefined) ?? row.requester_label ?? "회원사";
+    const matchedLabel =
+      row.matched_profile_id ? (labelMap.get(row.matched_profile_id) ?? null) : null;
+    const ratingRec = jobRatingsMap.get(row.id);
+
     return {
       id: row.id,
       requester_id: row.requester_id,
+      matched_profile_id: row.matched_profile_id ?? null,
+      matched_worker_label: matchedLabel,
+      matched_worker_stats: row.matched_profile_id
+        ? (matchedWorkerStatsMap.get(row.matched_profile_id) ?? null)
+        : null,
+      rating_score: ratingRec ? ratingRec.score : null,
+      rated_at: ratingRec ? ratingRec.createdAt : null,
       sido: row.sido,
       sigungu: row.sigungu,
       work_type: row.work_type,
@@ -200,7 +257,10 @@ async function attachRequesterLabels(
       requester_label: requesterLabel,
       is_requester: Boolean(viewerUserId && row.requester_id === viewerUserId),
       has_applied: myAppliedSet.has(row.id),
-      applicant_count: applicantCountMap.get(row.id) ?? 0,
+      applicant_count: openJobApplicantsMap.has(row.id)
+        ? (openJobApplicantsMap.get(row.id)?.length ?? 0)
+        : (applicantCountMap.get(row.id) ?? 0),
+      applicants: openJobApplicantsMap.get(row.id),
       my_role_label: row.my_role_label,
     };
   });
@@ -296,7 +356,12 @@ export async function listMyJobs(userId: string, limit = 400) {
   }
 
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId), error: null };
+  return {
+    jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId, {
+      includeRequesterManageDetails: true,
+    }),
+    error: null,
+  };
 }
 
 /**
@@ -326,7 +391,12 @@ export async function listMyRequestedJobs(userId: string, limit = 400) {
   }
 
   if (error) return { jobs: [] as JobSummary[], error: error.message };
-  return { jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId), error: null };
+  return {
+    jobs: await attachRequesterLabels((data ?? []) as JobSummary[], userId, {
+      includeRequesterManageDetails: true,
+    }),
+    error: null,
+  };
 }
 
 /**
@@ -487,50 +557,94 @@ export async function listJobApplicants(
     member_type: MemberType;
     company_name: string;
     contact_name: string;
+    phone: string;
+    company_phone?: string | null;
     base_location: string;
+    status?: MemberStatus;
     id_photo_path?: string | null;
+    id_photo_kind?: string | null;
+    withdrawn_at?: string | null;
     profile_regions?: RegionRow[];
   };
 
   let profileRows: ApplicantProfileRow[] = [];
   const primary = await admin
     .from("profiles")
-    .select("id, member_type, company_name, contact_name, base_location, id_photo_path, profile_regions(sido, sigungu)")
+    .select(
+      "id, member_type, company_name, contact_name, phone, company_phone, base_location, status, id_photo_path, id_photo_kind, profile_regions(sido, sigungu)",
+    )
     .in("id", applicantIds);
 
   if (
     primary.error &&
     (primary.error.code === "42703" ||
       primary.error.code === "PGRST204" ||
+      primary.error.message.includes("company_phone") ||
+      primary.error.message.includes("id_photo_kind") ||
       primary.error.message.includes("id_photo_path"))
   ) {
-    const retry = await admin
+    const mid = await admin
       .from("profiles")
-      .select("id, member_type, company_name, contact_name, base_location, profile_regions(sido, sigungu)")
+      .select("id, member_type, company_name, contact_name, phone, base_location, status, id_photo_path, profile_regions(sido, sigungu)")
       .in("id", applicantIds);
-    profileRows = (retry.data as unknown as ApplicantProfileRow[]) ?? [];
+    if (mid.error) {
+      const retry = await admin
+        .from("profiles")
+        .select("id, member_type, company_name, contact_name, phone, base_location, status, profile_regions(sido, sigungu)")
+        .in("id", applicantIds);
+      profileRows = (retry.data as unknown as ApplicantProfileRow[]) ?? [];
+    } else {
+      profileRows = (mid.data as unknown as ApplicantProfileRow[]) ?? [];
+    }
   } else {
     profileRows = (primary.data as unknown as ApplicantProfileRow[]) ?? [];
   }
 
+  const statsMap = await getWorkerRatingStatsMap(applicantIds);
   const byId = new Map(profileRows.map((p) => [p.id, p]));
   const applicants: JobApplicant[] = [];
+
   for (const app of appRows) {
     const p = byId.get(app.applicant_id);
     if (!p) continue;
+    // 탈퇴 처리된 계정의 대기 중 지원서는 의뢰자 선택 목록에서 즉시 제외
+    if (app.status === "pending" && (p.withdrawn_at || p.base_location === "탈퇴회원")) {
+      continue;
+    }
+    const photoPath =
+      typeof p.id_photo_path === "string" && p.id_photo_path.trim().length > 0
+        ? p.id_photo_path.trim()
+        : null;
+    const isLogo: IdPhotoKind =
+      p.member_type !== "freelancer" &&
+      (p.id_photo_kind === "company_logo" || Boolean(photoPath?.includes("/company-logo-")))
+        ? "company_logo"
+        : "id_photo";
+
     applicants.push({
       applicationId: app.id,
       applicantId: app.applicant_id,
       memberType: p.member_type,
       companyName: p.company_name,
       contactName: p.contact_name,
+      phone: p.phone,
+      companyPhone: p.company_phone ?? null,
       baseLocation: p.base_location,
       status: app.status,
-      hasIdPhoto: typeof p.id_photo_path === "string" && p.id_photo_path.trim().length > 0,
+      hasIdPhoto: Boolean(photoPath),
+      idPhotoKind: isLogo,
       createdAt: app.created_at,
       regions: Array.isArray(p.profile_regions) ? p.profile_regions : [],
+      ratingStats: statsMap.get(app.applicant_id) ?? { ...EMPTY_WORKER_RATING_STATS },
     });
   }
+
+  // 별점이 높은 순으로 위에서부터 순서대로 정렬 (동률 시 누적 점수 -> 평가 건수 -> 수행 건수 -> 빠른 지원 순)
+  applicants.sort((a, b) => {
+    const ratingCmp = compareWorkerRatingDesc(a.ratingStats, b.ratingStats);
+    if (ratingCmp !== 0) return ratingCmp;
+    return Date.parse(a.createdAt) - Date.parse(b.createdAt);
+  });
 
   return { applicants, schemaMissing: false };
 }
@@ -639,6 +753,13 @@ export async function getJobDetail(id: string, viewer?: { userId?: string; appro
             ? list.find((p) => p.id === row.matched_profile_id) ?? null
             : null;
 
+            const [fallbackStats, fallbackRatings] = row.matched_profile_id
+            ? await Promise.all([
+                getSingleWorkerRatingStats(row.matched_profile_id),
+                getJobRatingsByJobIds([row.id]),
+              ])
+            : [null, new Map()];
+
           return {
             ok: true as const,
             job: {
@@ -674,6 +795,14 @@ export async function getJobDetail(id: string, viewer?: { userId?: string; appro
               requesterCompany: showContacts && reqProfile ? reqProfile.company_name : null,
               accepterCompany: showContacts && accProfile ? accProfile.company_name : null,
               accepterHasIdPhoto: Boolean(showContacts && accProfile?.id_photo_path),
+              accepterIdPhotoKind:
+                accProfile &&
+                accProfile.member_type !== "freelancer" &&
+                Boolean(accProfile.id_photo_path?.includes("/company-logo-"))
+                  ? ("company_logo" as const)
+                  : ("id_photo" as const),
+              accepterRatingStats: fallbackStats,
+              jobRating: fallbackRatings.get(row.id) ?? null,
             },
           };
         }
@@ -683,21 +812,51 @@ export async function getJobDetail(id: string, viewer?: { userId?: string; appro
   }
   const job = mapJobDetail(body.job);
 
-  // 구버전 RPC가 accepter_has_id_photo를 아직 반환하지 않는 경우에도 안전하게 보완
-  if (
-    body.job.accepter_has_id_photo === undefined &&
-    job.showContacts &&
-    job.matchedProfileId
-  ) {
+  // 매칭 작업자 사진·로고 종류, 별점/수행 건수, 해당 건 평가 내역 조회
+  if (job.matchedProfileId) {
     const admin = createAdminClient();
-    if (admin) {
-      const { data: acc } = await admin
+    const [workerStats, jobRatingsMap] = await Promise.all([
+      getSingleWorkerRatingStats(job.matchedProfileId),
+      getJobRatingsByJobIds([job.id]),
+    ]);
+    job.accepterRatingStats = workerStats;
+    job.jobRating = jobRatingsMap.get(job.id) ?? null;
+
+    if (admin && job.showContacts) {
+      const primaryAcc = await admin
         .from("profiles")
-        .select("id_photo_path")
+        .select("member_type, id_photo_path, id_photo_kind")
         .eq("id", job.matchedProfileId)
         .maybeSingle();
-      if (acc && typeof acc.id_photo_path === "string" && acc.id_photo_path.trim().length > 0) {
-        job.accepterHasIdPhoto = true;
+
+      const accData = primaryAcc.error
+        ? (
+            await admin
+              .from("profiles")
+              .select("member_type, id_photo_path")
+              .eq("id", job.matchedProfileId)
+              .maybeSingle()
+          ).data
+        : primaryAcc.data;
+
+      if (accData) {
+        const rawAcc = accData as {
+          member_type?: MemberType;
+          id_photo_path?: string | null;
+          id_photo_kind?: string | null;
+        };
+        const photoPath =
+          typeof rawAcc.id_photo_path === "string" && rawAcc.id_photo_path.trim().length > 0
+            ? rawAcc.id_photo_path.trim()
+            : null;
+        if (photoPath) {
+          job.accepterHasIdPhoto = true;
+        }
+        job.accepterIdPhotoKind =
+          rawAcc.member_type !== "freelancer" &&
+          (rawAcc.id_photo_kind === "company_logo" || Boolean(photoPath?.includes("/company-logo-")))
+            ? "company_logo"
+            : "id_photo";
       }
     }
   }
@@ -823,13 +982,24 @@ export async function getMatchedWorkerProfile(
     return { ok: false, code: "not_found", message: "매칭된 작업자 프로필을 찾지 못했습니다." };
   }
 
-  if (!viewer.isAdmin && !isAccepter && workerRaw.status !== "approved") {
+  // 작업완료된 기존 이력 건은 작업자가 이후 탈퇴했더라도 분쟁·증빙 열람을 허용
+  if (
+    !viewer.isAdmin &&
+    !isAccepter &&
+    workerRaw.status !== "approved" &&
+    workerRaw.base_location !== "탈퇴회원"
+  ) {
     return {
       ok: false,
       code: "not_approved",
       message: "작업자 계정이 현재 승인 상태가 아니므로 프로필이 비공개 처리되었습니다.",
     };
   }
+
+  const [ratingStats, jobRatingsMap] = await Promise.all([
+    getSingleWorkerRatingStats(workerRaw.id),
+    getJobRatingsByJobIds([job.id]),
+  ]);
 
   const photoPath =
     typeof workerRaw.id_photo_path === "string" && workerRaw.id_photo_path.trim().length > 0
@@ -853,7 +1023,7 @@ export async function getMatchedWorkerProfile(
       memberType: workerRaw.member_type,
       companyName: workerRaw.company_name,
       contactName: workerRaw.contact_name,
-      phone: workerRaw.phone,
+      phone: workerRaw.base_location === "탈퇴회원" ? "탈퇴회원 (비공개)" : workerRaw.phone,
       companyPhone: workerRaw.company_phone ?? null,
       companyAddress: workerRaw.company_address ?? null,
       companyAddressDetail: workerRaw.company_address_detail ?? null,
@@ -862,6 +1032,8 @@ export async function getMatchedWorkerProfile(
       hasIdPhoto: Boolean(photoPath),
       idPhotoKind: isLogo ? "company_logo" : "id_photo",
       regions: Array.isArray(workerRaw.profile_regions) ? workerRaw.profile_regions : [],
+      ratingStats,
+      jobRating: jobRatingsMap.get(job.id) ?? null,
     },
   };
 }

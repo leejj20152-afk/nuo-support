@@ -233,6 +233,14 @@ async function loadProfile(id: string, includeRegions: boolean) {
       ? ("company_logo" as const)
       : ("id_photo" as const);
 
+  // 탈퇴 처리된 보존 프로필은 로그인 세션에서 즉시 비활성 처리
+  if (
+    profileFields.withdrawn_at ||
+    (profileFields.status === "rejected" && profileFields.base_location === "탈퇴회원")
+  ) {
+    return { profile: null as Profile | null, regions: [] as RegionRow[], schemaMissing: false, error: null };
+  }
+
   const normalizedProfile: Profile = {
     ...(profileFields as Profile),
     activity_purpose:

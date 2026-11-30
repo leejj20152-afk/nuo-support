@@ -53,6 +53,11 @@ create table if not exists public.profiles (
   company_address text,
   company_address_detail text,
   base_location text not null,
+  rating_total_score integer not null default 0,
+  rating_count integer not null default 0,
+  completed_job_count integer not null default 0,
+  withdrawn_at timestamptz,
+  withdraw_reason text,
   status public.member_status not null default 'pending',
   is_admin boolean not null default false,
   created_at timestamptz not null default now(),
@@ -1726,3 +1731,206 @@ $$;
 
 revoke all on function public.delete_requester_job(uuid) from public;
 grant execute on function public.delete_requester_job(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 13. 작업자 별점 10점제(반 개=1점) · 익일 12:00 KST 오픈 · 수행건수 집계 · 회원 탈퇴
+--     운영 DB 단독 반영 시 supabase/migrate-ratings-withdraw-kst.sql 실행
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.job_ratings (
+  id uuid primary key default gen_random_uuid(),
+  job_id uuid not null unique references public.jobs (id) on delete cascade,
+  requester_id uuid not null references public.profiles (id) on delete cascade,
+  worker_id uuid not null references public.profiles (id) on delete cascade,
+  score smallint not null,
+  created_at timestamptz not null default now(),
+  constraint job_ratings_score_range check (score between 1 and 10)
+);
+
+create index if not exists job_ratings_worker_idx
+  on public.job_ratings (worker_id, created_at desc);
+
+create index if not exists job_ratings_requester_idx
+  on public.job_ratings (requester_id, created_at desc);
+
+alter table public.job_ratings enable row level security;
+
+drop policy if exists job_ratings_select on public.job_ratings;
+create policy job_ratings_select on public.job_ratings
+  for select to authenticated
+  using (
+    public.is_admin_user()
+    or requester_id = auth.uid()
+    or worker_id = auth.uid()
+  );
+
+grant select, insert on public.job_ratings to authenticated, service_role;
+
+create or replace function public.kst_rating_open_at(p_completed_at timestamptz)
+returns timestamptz
+language sql
+immutable
+as $$
+  select ((((p_completed_at at time zone 'Asia/Seoul')::date + 1) + time '12:00:00') at time zone 'Asia/Seoul');
+$$;
+
+grant execute on function public.kst_rating_open_at(timestamptz) to anon, authenticated, service_role;
+
+create or replace function public.submit_job_rating(
+  p_job_id uuid,
+  p_score integer
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_job public.jobs%rowtype;
+  v_open_at timestamptz;
+  v_existing_id uuid;
+  v_rating_id uuid;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+  if p_score is null or p_score < 1 or p_score > 10 then
+    return jsonb_build_object('ok', false, 'code', 'invalid_score');
+  end if;
+
+  select * into v_job from public.jobs where id = p_job_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+  if v_job.requester_id <> v_uid then
+    return jsonb_build_object('ok', false, 'code', 'forbidden');
+  end if;
+  if v_job.completed_at is null or v_job.matched_profile_id is null or v_job.status = 'cancelled' then
+    return jsonb_build_object('ok', false, 'code', 'not_completed');
+  end if;
+
+  v_open_at := public.kst_rating_open_at(v_job.completed_at);
+  if now() < v_open_at then
+    return jsonb_build_object('ok', false, 'code', 'too_early', 'open_at', v_open_at);
+  end if;
+
+  select id into v_existing_id from public.job_ratings where job_id = p_job_id;
+  if v_existing_id is not null then
+    return jsonb_build_object('ok', false, 'code', 'already_rated');
+  end if;
+
+  insert into public.job_ratings (job_id, requester_id, worker_id, score, created_at)
+  values (p_job_id, v_uid, v_job.matched_profile_id, p_score::smallint, now())
+  returning id into v_rating_id;
+
+  update public.profiles
+  set rating_total_score = rating_total_score + p_score,
+      rating_count = rating_count + 1
+  where id = v_job.matched_profile_id;
+
+  return jsonb_build_object('ok', true, 'code', 'rated', 'rating_id', v_rating_id, 'score', p_score);
+end;
+$$;
+
+revoke all on function public.submit_job_rating(uuid, integer) from public;
+grant execute on function public.submit_job_rating(uuid, integer) to authenticated;
+
+create or replace function public.withdraw_my_account(
+  p_reason text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_me public.profiles%rowtype;
+  v_placeholder_phone text;
+  v_try integer := 0;
+  v_company_tombstone text;
+  v_contact_tombstone text;
+  v_open_deleted integer := 0;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+
+  select * into v_me from public.profiles where id = v_uid for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+  if v_me.withdrawn_at is not null then
+    return jsonb_build_object('ok', true, 'code', 'already_withdrawn');
+  end if;
+
+  delete from public.job_applications where applicant_id = v_uid and status = 'pending';
+  delete from public.job_applications
+  where job_id in (
+    select id from public.jobs where requester_id = v_uid and status = 'open' and completed_at is null
+  );
+  with del_open as (
+    delete from public.jobs
+    where requester_id = v_uid and status = 'open' and completed_at is null
+    returning id
+  )
+  select count(*) into v_open_deleted from del_open;
+
+  delete from public.profile_regions where profile_id = v_uid;
+
+  begin
+    update public.ad_slides set active = false where owner_id = v_uid;
+    update public.ad_permissions set enabled = false where profile_id = v_uid;
+  exception when undefined_table then null;
+  end;
+
+  if v_me.points > 0 then
+    insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
+    values (v_uid, null, -v_me.points, 0, 'account_withdrawal');
+  end if;
+
+  loop
+    v_try := v_try + 1;
+    v_placeholder_phone := '019' || lpad((floor(random() * 100000000))::bigint::text, 8, '0');
+    exit when not exists (
+      select 1 from public.profiles where phone = v_placeholder_phone and id <> v_uid
+    ) or v_try > 30;
+  end loop;
+
+  v_company_tombstone := case
+    when v_me.member_type = 'freelancer' then '프리랜서'
+    else left(regexp_replace(v_me.company_name, '\s*\(탈퇴회원\)$', ''), 70) || ' (탈퇴회원)'
+  end;
+  v_contact_tombstone := left(regexp_replace(v_me.contact_name, '\s*\(탈퇴회원\)$', ''), 30) || ' (탈퇴회원)';
+
+  update public.profiles
+  set status = 'rejected',
+      activity_purpose = 'request',
+      is_admin = false,
+      points = 0,
+      id_photo_path = null,
+      business_number = null,
+      company_phone = null,
+      postcode = null,
+      company_address = null,
+      company_address_detail = null,
+      base_location = '탈퇴회원',
+      company_name = v_company_tombstone,
+      contact_name = v_contact_tombstone,
+      phone = v_placeholder_phone,
+      withdrawn_at = now(),
+      withdraw_reason = nullif(left(trim(coalesce(p_reason, '')), 200), '')
+  where id = v_uid;
+
+  return jsonb_build_object(
+    'ok', true,
+    'code', 'withdrawn',
+    'deleted_open_jobs', v_open_deleted,
+    'old_photo_path', v_me.id_photo_path
+  );
+end;
+$$;
+
+revoke all on function public.withdraw_my_account(text) from public;
+grant execute on function public.withdraw_my_account(text) to authenticated;

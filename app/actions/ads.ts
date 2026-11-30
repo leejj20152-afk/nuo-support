@@ -11,6 +11,7 @@ import {
 } from "@/lib/ads";
 import { isAdMarketCategory } from "@/lib/ads-constants";
 import { addCalendarMonths, normalizePhone } from "@/lib/format";
+import { nowKstIso, toKstIsoString } from "@/lib/kst";
 import { getSessionContext } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
 import type { AdDurationMonths, AdMarketCategory } from "@/lib/types";
@@ -45,8 +46,8 @@ export async function grantMemberAdPermission(input: {
   const supabase = await createClient();
 
   if (!input.enabled) {
-    const pastStart = new Date(Date.now() - 60_000).toISOString();
-    const endedNow = new Date().toISOString();
+    const pastStart = toKstIsoString(Date.now() - 60_000);
+    const endedNow = nowKstIso();
     const { error } = await supabase.from("ad_permissions").upsert(
       {
         profile_id: input.profileId,
@@ -86,8 +87,8 @@ export async function grantMemberAdPermission(input: {
       profile_id: input.profileId,
       enabled: true,
       duration_months: months,
-      starts_at: startsAt.toISOString(),
-      expires_at: expiresAt.toISOString(),
+      starts_at: toKstIsoString(startsAt),
+      expires_at: toKstIsoString(expiresAt),
       granted_by: session.user.id,
     },
     { onConflict: "profile_id" },
@@ -109,7 +110,7 @@ export async function grantMemberAdPermission(input: {
   revalidatePath("/admin");
   revalidatePath("/me");
   revalidatePath("/ads/manage");
-  return { ok: true as const, expiresAt: expiresAt.toISOString() };
+  return { ok: true as const, expiresAt: toKstIsoString(expiresAt) };
 }
 
 export async function saveAdSlide(input: {
@@ -276,8 +277,8 @@ export async function saveAdSlide(input: {
     contact_phone: normalizedDigits || rawPhone,
     active: input.active,
     duration_months: durationMonths,
-    starts_at: startsAt.toISOString(),
-    expires_at: expiresAt.toISOString(),
+    starts_at: toKstIsoString(startsAt),
+    expires_at: toKstIsoString(expiresAt),
   };
 
   let savedId = editingId;

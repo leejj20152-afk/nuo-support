@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
+import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
+import { nowKstIso } from "@/lib/kst";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -421,4 +422,200 @@ export async function signOut() {
   }
   revalidatePath("/", "layout");
   redirect("/");
+}
+
+/**
+ * 회원 본인 탈퇴 처리 액션.
+ * - 알림톡 수신 대상(matching_members / profile_regions) 및 대기 중 작업희망 신청에서 즉시 제외
+ * - 매칭 전(open) 본인 등록 의뢰 정리, 기존 진행·완료·정산·분쟁 이력은 외래키 오류 없이 '탈퇴회원' 표기로 보존
+ * - 스토리지 등록 이미지(증명사진/로고) 삭제 + Auth 계정 잠금·이메일 해제 + 세션 로그아웃 처리
+ */
+export async function withdrawMyAccount(input: { confirmText: string; reason?: string }) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+
+  if (input.confirmText.trim() !== "회원탈퇴") {
+    return {
+      ok: false as const,
+      message: "실수 방지를 위해 확인 입력란에 '회원탈퇴'를 정확히 입력해 주세요.",
+    };
+  }
+
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, message: "로그인 세션을 확인할 수 없습니다. 다시 로그인해 주세요." };
+  }
+
+  const userId = session.user.id;
+  const oldPhotoPath = session.profile.id_photo_path;
+  const cleanReason = (input.reason ?? "").trim().slice(0, 200);
+  const supabase = await createClient();
+  const admin = createAdminClient();
+
+  let rpcSucceeded = false;
+  const { data: rpcData, error: rpcError } = await supabase.rpc("withdraw_my_account", {
+    p_reason: cleanReason || null,
+  });
+
+  if (!rpcError && rpcData) {
+    const body = rpcData as { ok?: boolean };
+    if (body.ok) {
+      rpcSucceeded = true;
+    }
+  }
+
+  if (!rpcSucceeded) {
+    if (!admin) {
+      return {
+        ok: false as const,
+        message: "탈퇴 처리를 위한 서버 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요.",
+      };
+    }
+
+    // 1) 대기 중 작업희망 지원서 즉시 제거
+    await admin
+      .from("job_applications")
+      .delete()
+      .eq("applicant_id", userId)
+      .eq("status", "pending");
+
+    // 2) 본인이 등록한 매칭 전(open) 의뢰 및 하위 지원서 정리
+    const { data: openJobs } = await admin
+      .from("jobs")
+      .select("id")
+      .eq("requester_id", userId)
+      .eq("status", "open")
+      .is("completed_at", null);
+
+    const openJobIds = ((openJobs ?? []) as { id: string }[]).map((r) => r.id);
+    if (openJobIds.length > 0) {
+      await admin.from("job_applications").delete().in("job_id", openJobIds);
+      await admin
+        .from("jobs")
+        .delete()
+        .in("id", openJobIds)
+        .eq("status", "open");
+    }
+
+    // 3) 활동 가능 지역 전체 삭제 (알림톡 수신 대상 즉시 제외)
+    await admin.from("profile_regions").delete().eq("profile_id", userId);
+
+    // 4) 슬라이드 광고 및 광고 권한 비활성화
+    await admin.from("ad_slides").update({ active: false }).eq("owner_id", userId);
+    await admin.from("ad_permissions").update({ enabled: false }).eq("profile_id", userId);
+
+    // 5) 잔여 포인트 소멸 원장 기록
+    if (session.profile.points > 0) {
+      await admin.from("point_transactions").insert({
+        profile_id: userId,
+        job_id: null,
+        amount: -session.profile.points,
+        balance_after: 0,
+        reason: "account_withdrawal",
+        created_at: nowKstIso(),
+      });
+    }
+
+    // 6) 고유 제약 조건을 만족하는 비식별 대체 휴대폰 번호 생성 (기존 휴대폰 번호 해제)
+    let placeholderPhone = `019${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const candidate = `019${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
+      const { data: clash } = await admin
+        .from("profiles")
+        .select("id")
+        .eq("phone", candidate)
+        .neq("id", userId)
+        .maybeSingle();
+      if (!clash) {
+        placeholderPhone = candidate;
+        break;
+      }
+    }
+
+    const baseCompany = session.profile.company_name.replace(/\s*\(탈퇴회원\)$/, "").slice(0, 70);
+    const baseContact = session.profile.contact_name.replace(/\s*\(탈퇴회원\)$/, "").slice(0, 30);
+    const companyTombstone =
+      session.profile.member_type === "freelancer" ? "프리랜서" : `${baseCompany} (탈퇴회원)`;
+    const contactTombstone = `${baseContact} (탈퇴회원)`;
+
+    // 7) 프로필 비식별화 및 탈퇴 상태 업데이트 (외래키 무결성 100% 보존)
+    const fullUpdate = await admin
+      .from("profiles")
+      .update({
+        status: "rejected",
+        activity_purpose: "request",
+        is_admin: false,
+        points: 0,
+        id_photo_path: null,
+        business_number: null,
+        company_phone: null,
+        postcode: null,
+        company_address: null,
+        company_address_detail: null,
+        base_location: "탈퇴회원",
+        company_name: companyTombstone,
+        contact_name: contactTombstone,
+        phone: placeholderPhone,
+        updated_at: nowKstIso(),
+      })
+      .eq("id", userId);
+
+    if (fullUpdate.error) {
+      const legacyUpdate = await admin
+        .from("profiles")
+        .update({
+          status: "rejected",
+          is_admin: false,
+          base_location: "탈퇴회원",
+          company_name: companyTombstone,
+          contact_name: contactTombstone,
+          phone: placeholderPhone,
+        })
+        .eq("id", userId);
+
+      if (legacyUpdate.error) {
+        return {
+          ok: false as const,
+          message: "회원 탈퇴 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+        };
+      }
+    }
+  }
+
+  // 스토리지 증명사진·로고 파일 정리 및 Auth 계정 잠금/비식별화
+  if (admin) {
+    try {
+      const pathsToRemove = new Set<string>();
+      if (oldPhotoPath) pathsToRemove.add(oldPhotoPath);
+      const { data: listed } = await admin.storage.from(ID_PHOTO_BUCKET).list(userId);
+      for (const file of listed ?? []) {
+        if (file.name) pathsToRemove.add(`${userId}/${file.name}`);
+      }
+      if (pathsToRemove.size > 0) {
+        await admin.storage.from(ID_PHOTO_BUCKET).remove(Array.from(pathsToRemove));
+      }
+    } catch (storageErr) {
+      console.warn("[withdraw] 스토리지 정리 중 경미한 오류:", storageErr);
+    }
+
+    try {
+      await admin.auth.admin.updateUserById(userId, {
+        email: `withdrawn-${userId}-${Date.now()}@withdrawn.nuo.local`,
+        password: `${crypto.randomUUID()}Aa1!`,
+        ban_duration: "876000h",
+        user_metadata: {
+          withdrawn: true,
+          withdrawn_at: nowKstIso(),
+        },
+      });
+    } catch (authErr) {
+      console.warn("[withdraw] Auth 계정 비식별화 중 경미한 오류:", authErr);
+    }
+  }
+
+  await supabase.auth.signOut();
+  revalidatePath("/", "layout");
+
+  return { ok: true as const };
 }

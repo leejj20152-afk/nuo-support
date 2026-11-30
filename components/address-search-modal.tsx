@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type DaumPostcodeData = {
+type KakaoPostcodeData = {
   zonecode: string;
   address: string;
   roadAddress: string;
@@ -12,43 +12,59 @@ type DaumPostcodeData = {
   addressType?: "R" | "J";
 };
 
-type DaumPostcodeInstance = {
+type KakaoPostcodeInstance = {
   embed: (element: HTMLElement, options?: { autoClose?: boolean }) => void;
 };
 
+type KakaoPostcodeConstructor = new (options: {
+  oncomplete: (data: KakaoPostcodeData) => void;
+  width?: string | number;
+  height?: string | number;
+}) => KakaoPostcodeInstance;
+
 declare global {
   interface Window {
+    kakao?: {
+      Postcode?: KakaoPostcodeConstructor;
+    };
     daum?: {
-      Postcode?: new (options: {
-        oncomplete: (data: DaumPostcodeData) => void;
-        width?: string | number;
-        height?: string | number;
-      }) => DaumPostcodeInstance;
+      Postcode?: KakaoPostcodeConstructor;
     };
   }
 }
 
-const DAUM_POSTCODE_SCRIPT_URL =
-  "https://t1.daumcdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js";
+const KAKAO_POSTCODE_SCRIPT_URL =
+  "https://t1.kakaocdn.net/mapjsapi/bundle/postcode/prod/postcode.v2.js";
 
-function loadDaumPostcodeScript(): Promise<void> {
+function resolvePostcodeConstructor(): KakaoPostcodeConstructor | undefined {
+  if (typeof window === "undefined") return undefined;
+  return window.kakao?.Postcode ?? window.daum?.Postcode;
+}
+
+function loadKakaoPostcodeScript(): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();
-  if (window.daum?.Postcode) return Promise.resolve();
+  if (resolvePostcodeConstructor()) return Promise.resolve();
 
   return new Promise((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(
-      `script[src="${DAUM_POSTCODE_SCRIPT_URL}"]`,
+      `script[src="${KAKAO_POSTCODE_SCRIPT_URL}"]`,
     );
     if (existing) {
+      if (resolvePostcodeConstructor()) {
+        resolve();
+        return;
+      }
       existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("주소 검색 스크립트를 불러오지 못했습니다.")), {
-        once: true,
-      });
+      existing.addEventListener(
+        "error",
+        () => reject(new Error("주소 검색 스크립트를 불러오지 못했습니다.")),
+        { once: true },
+      );
       return;
     }
 
     const script = document.createElement("script");
-    script.src = DAUM_POSTCODE_SCRIPT_URL;
+    script.src = KAKAO_POSTCODE_SCRIPT_URL;
     script.async = true;
     script.onload = () => resolve();
     script.onerror = () => reject(new Error("주소 검색 스크립트를 불러오지 못했습니다."));
@@ -75,11 +91,11 @@ export function AddressSearchModal({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
 
-    loadDaumPostcodeScript()
+    loadKakaoPostcodeScript()
       .then(() => {
         if (cancelled) return;
         const container = containerRef.current;
-        const PostcodeCtor = window.daum?.Postcode;
+        const PostcodeCtor = resolvePostcodeConstructor();
         if (!container || !PostcodeCtor) {
           setLoadError("주소 검색 모듈을 초기화하지 못했습니다. 주소를 직접 입력해 주세요.");
           return;
@@ -109,7 +125,9 @@ export function AddressSearchModal({
       })
       .catch(() => {
         if (!cancelled) {
-          setLoadError("네트워크 환경으로 인해 자동 주소 검색창을 열지 못했습니다. 기본 주소란에 직접 입력하실 수 있습니다.");
+          setLoadError(
+            "네트워크 환경으로 인해 자동 주소 검색창을 열지 못했습니다. 기본 주소란에 직접 입력하실 수 있습니다.",
+          );
         }
       });
 

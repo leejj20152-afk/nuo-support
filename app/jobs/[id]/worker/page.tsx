@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { SetupGuide } from "@/components/setup-guide";
+import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMatchedWorkerProfile } from "@/lib/data";
 import { displayLabel, formatLandlineOrPhone, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { formatScore10, formatStars5 } from "@/lib/rating-utils";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "매칭 작업자 증명사진 · 프로필" };
@@ -129,15 +131,64 @@ export default async function MatchedWorkerPage({
                 <p className="mt-0.5 text-sm font-medium text-[#5c6d7e]">
                   담당자 {result.data.contactName} · {formatPhone(result.data.phone)}
                 </p>
+                <div className="mt-2.5 flex justify-center">
+                  <WorkerRatingBadge stats={result.data.ratingStats} size="md" />
+                </div>
               </div>
             </div>
 
-            <a
-              href={`tel:${result.data.phone}`}
-              className="mt-5 flex h-12 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
-            >
-              작업자에게 전화 걸기 · {formatPhone(result.data.phone)}
-            </a>
+            {result.data.phone !== "탈퇴회원 (비공개)" ? (
+              <a
+                href={`tel:${result.data.phone}`}
+                className="mt-5 flex h-12 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
+              >
+                작업자에게 전화 걸기 · {formatPhone(result.data.phone)}
+              </a>
+            ) : null}
+          </section>
+
+          {/* 1-2. 누적 별점 및 수행 실적 요약 */}
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                별점 평가 · 누적 수행 실적
+              </h2>
+              <span className="inline-flex items-center rounded-md border border-[#e3e8ef] bg-[#f4f6f9] px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
+                수행 {result.data.ratingStats.completedCount.toLocaleString("ko-KR")}건
+              </span>
+            </div>
+
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl border border-[#e8eef3] bg-[#f8fafc] px-2 py-2.5">
+                <p className="text-[11px] font-semibold text-[#64748b]">평균 별점</p>
+                <p className="mt-1 text-base font-extrabold text-[#092044]">
+                  {result.data.ratingStats.ratingCount > 0
+                    ? `★ ${formatStars5(result.data.ratingStats.averageStars5)}`
+                    : "미평가"}
+                </p>
+                <p className="text-[10.5px] font-medium text-[#946c0a]">
+                  {result.data.ratingStats.ratingCount > 0
+                    ? `${formatScore10(result.data.ratingStats.averageScore10)}점 / 10점`
+                    : "평가 0건"}
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#e8eef3] bg-[#f8fafc] px-2 py-2.5">
+                <p className="text-[11px] font-semibold text-[#64748b]">누적 점수</p>
+                <p className="mt-1 text-base font-extrabold text-[#092044]">
+                  {result.data.ratingStats.totalScore.toLocaleString("ko-KR")}점
+                </p>
+                <p className="text-[10.5px] font-medium text-[#64748b]">
+                  평가 {result.data.ratingStats.ratingCount.toLocaleString("ko-KR")}건 합산
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#e8eef3] bg-[#f8fafc] px-2 py-2.5">
+                <p className="text-[11px] font-semibold text-[#64748b]">누적 수행</p>
+                <p className="mt-1 text-sm font-bold text-[#475569]">
+                  {result.data.ratingStats.completedCount.toLocaleString("ko-KR")}건
+                </p>
+                <p className="text-[10.5px] font-medium text-[#64748b]">작업 완료 기준</p>
+              </div>
+            </div>
           </section>
 
           {/* 2. 작업자 핵심 프로필 상세 */}

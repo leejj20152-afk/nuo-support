@@ -1,6 +1,8 @@
 import "server-only";
 
 import { appBaseUrl, displayLabel, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { formatScore10, formatStars5 } from "@/lib/rating-utils";
+import { getSingleWorkerRatingStats } from "@/lib/ratings";
 import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Job, MatchingMember, Profile } from "@/lib/types";
@@ -103,10 +105,11 @@ export async function notifyJobMatched(jobId: string) {
     return;
   }
 
-  const [{ data: requester }, { data: accepter }, { data: accepterRegions }] = await Promise.all([
+  const [{ data: requester }, { data: accepter }, { data: accepterRegions }, workerStats] = await Promise.all([
     admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle(),
     admin.from("profiles").select("*").eq("id", job.matched_profile_id).maybeSingle(),
     admin.from("profile_regions").select("sido, sigungu").eq("profile_id", job.matched_profile_id),
+    getSingleWorkerRatingStats(job.matched_profile_id),
   ]);
 
   if (!requester || !accepter) {
@@ -120,6 +123,10 @@ export async function notifyJobMatched(jobId: string) {
   const companyDisplay =
     accepterProfile.member_type === "freelancer" ? "개인 프리랜서" : accepterProfile.company_name;
   const phone = formatPhone(accepterProfile.phone);
+  const ratingLine =
+    workerStats.ratingCount > 0
+      ? `별 ${formatStars5(workerStats.averageStars5)}개 (${formatScore10(workerStats.averageScore10)}점/10 · 누적 ${workerStats.totalScore}점) · 수행 ${workerStats.completedCount}건`
+      : `미평가 · 수행 ${workerStats.completedCount}건`;
   const regionList = (accepterRegions ?? []) as Array<{ sido: string; sigungu: string }>;
   const activityAreas =
     regionList.length > 0
@@ -130,7 +137,7 @@ export async function notifyJobMatched(jobId: string) {
       : accepterProfile.base_location;
   const workerProfileUrl = `${appBaseUrl()}/jobs/${jobId}/worker`;
   const jobDetailUrl = `${appBaseUrl()}/jobs/${jobId}`;
-  const area = `${job.sido} ${job.sigungu}`;
+  const area = `${shortSido(job.sido)} ${job.sigungu}`;
   const buttonName =
     process.env.SOLAPI_MATCHED_BUTTON_NAME?.trim() || "작업자 증명사진·프로필 보기";
   const text = [
@@ -139,11 +146,12 @@ export async function notifyJobMatched(jobId: string) {
     `업체명: ${companyDisplay}`,
     `담당자: ${accepterProfile.contact_name}`,
     `연락처: ${phone}`,
+    `평점/수행: ${ratingLine}`,
     `활동 지역: ${activityAreas}`,
     `현장 지역: ${area}`,
     `작업 유형: ${job.work_type}`,
     "",
-    "아래 링크에서 매칭된 작업자의 증명사진과 프로필 상세를 바로 확인하실 수 있습니다.",
+    "아래 링크에서 매칭된 작업자의 등록 이미지·평점·프로필 상세를 바로 확인하실 수 있습니다.",
     workerProfileUrl,
   ].join("\n");
 
@@ -156,6 +164,7 @@ export async function notifyJobMatched(jobId: string) {
       "#{수락자}": label,
       "#{담당자}": accepterProfile.contact_name,
       "#{연락처}": phone,
+      "#{평점}": ratingLine,
       "#{활동지역}": activityAreas,
       "#{지역}": area,
       "#{작업}": job.work_type,

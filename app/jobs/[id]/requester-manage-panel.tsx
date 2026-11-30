@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteRequesterJob, selectJobApplicant } from "@/app/actions/jobs";
+
+import { deleteRequesterJob } from "@/app/actions/jobs";
+import { ApplicantSelectionList } from "@/components/applicant-selection-list";
 import { ConfirmModal, Modal } from "@/components/ui";
-import { displayLabel, shortSido } from "@/lib/format";
 import type { JobApplicant } from "@/lib/types";
 
 export function RequesterManagePanel({
@@ -22,24 +23,11 @@ export function RequesterManagePanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [alertModal, setAlertModal] = useState<{ title: string; body: string } | null>(null);
   const [pendingDelete, startDeleteTransition] = useTransition();
-  const [selectingId, setSelectingId] = useState<string | null>(null);
-  const [, startSelectTransition] = useTransition();
 
+  // 매칭 확정 전(요청중)일 때만 1회성으로 작업희망자 선택 리스트 노출
   const isOpen = status === "open" && !completedAt;
   const isMatched = status === "matched" && !completedAt;
-
-  function handleSelectApplicant(applicantId: string) {
-    setSelectingId(applicantId);
-    startSelectTransition(async () => {
-      const result = await selectJobApplicant(jobId, applicantId);
-      setSelectingId(null);
-      if (!result.ok) {
-        setAlertModal({ title: "매칭 처리 안내", body: result.message });
-        return;
-      }
-      router.refresh();
-    });
-  }
+  const pendingApplicants = applicants.filter((a) => a.status === "pending");
 
   function handleConfirmDelete() {
     startDeleteTransition(async () => {
@@ -57,59 +45,30 @@ export function RequesterManagePanel({
 
   return (
     <div className="space-y-3">
-      {/* 1) 요청중 상태: 작업희망자 목록 및 선택 */}
+      {/* 1) 요청중 상태: 별점 높은 순 작업희망자 리스트 및 직접 선택 매칭 (1회성 노출) */}
       {isOpen ? (
         <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-              작업희망 신청자
-            </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                작업희망자 리스트 (별점 높은 순)
+              </h3>
+              <p className="mt-1 pl-2.5 text-[11px] text-[#5c6d7e]">
+                평균 별점·누적 점수가 높은 작업자부터 정렬됩니다. 원하는 작업자를 직접 선택해 매칭을 확정하세요.
+              </p>
+            </div>
             <span className="rounded-full border border-[#dfe6ee] bg-[#f8fafc] px-2.5 py-0.5 text-xs font-bold text-[#092044]">
-              {applicants.length}명
+              {pendingApplicants.length}명 지원
             </span>
           </div>
 
-          {applicants.length === 0 ? (
-            <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
-              아직 작업희망을 신청한 회원이 없습니다. 회원이 작업희망을 신청하면 이곳에서 확인하고 최종 매칭을 확정할 수 있습니다.
+          {pendingApplicants.length === 0 ? (
+            <p className="mt-3 rounded-xl border border-dashed border-[#dfe6ee] bg-[#f8fafc] px-3.5 py-3 text-xs leading-5 text-[#5c6d7e]">
+              아직 작업희망을 신청한 회원이 없습니다. 회원이 작업희망을 클릭하면 가입 이미지·연락처·별점·수행 건수와 함께 이곳에 별점순으로 표시됩니다.
             </p>
           ) : (
-            <div className="mt-3 space-y-2.5">
-              {applicants.map((applicant) => {
-                const label = displayLabel(
-                  applicant.memberType,
-                  applicant.companyName,
-                  applicant.contactName,
-                );
-                const regionPreview = applicant.regions
-                  .slice(0, 3)
-                  .map((r) => `${shortSido(r.sido)} ${r.sigungu}`)
-                  .join(", ");
-                const busy = selectingId === applicant.applicantId;
-
-                return (
-                  <div
-                    key={applicant.applicationId}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3.5 py-3"
-                  >
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="truncate text-sm font-bold text-[#092044]">{label}</p>
-                      <p className="truncate text-xs text-[#5c6d7e]">
-                        {applicant.baseLocation}
-                        {regionPreview ? ` · 활동: ${regionPreview}` : ""}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={Boolean(selectingId)}
-                      onClick={() => handleSelectApplicant(applicant.applicantId)}
-                      className="shrink-0 rounded-xl bg-[#092044] px-3.5 py-2 text-xs font-extrabold text-white active:bg-[#123163] disabled:opacity-50"
-                    >
-                      {busy ? "확정 중..." : "매칭 확정"}
-                    </button>
-                  </div>
-                );
-              })}
+            <div className="mt-3.5">
+              <ApplicantSelectionList jobId={jobId} applicants={pendingApplicants} />
             </div>
           )}
         </section>

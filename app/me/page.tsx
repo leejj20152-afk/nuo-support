@@ -3,7 +3,9 @@ import { signOut } from "@/app/actions/auth";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
 import { PurposeSelector } from "@/app/me/purpose-selector";
+import { WithdrawAccountSection } from "@/app/me/withdraw-account-section";
 import { SetupGuide } from "@/components/setup-guide";
+import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMyAdPermission } from "@/lib/ads";
 import { listMyRequestedJobs, listMyWorkedJobs } from "@/lib/data";
@@ -17,6 +19,7 @@ import {
   shortSido,
 } from "@/lib/format";
 import { ALIMTALK_POINT_COST, activityPurposeLabel } from "@/lib/points-constants";
+import { getSingleWorkerRatingStats } from "@/lib/ratings";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "내 정보" };
@@ -61,10 +64,11 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const [adPerm, requestedResult, workedResult] = await Promise.all([
+  const [adPerm, requestedResult, workedResult, myRatingStats] = await Promise.all([
     profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
     listMyRequestedJobs(session.user.id, 100),
     listMyWorkedJobs(session.user.id, 100),
+    getSingleWorkerRatingStats(session.user.id),
   ]);
 
   return (
@@ -134,6 +138,22 @@ export default async function MePage() {
             </div>
             <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
               의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며, 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
+            </p>
+          </section>
+
+          {/* 내 작업 별점 · 누적 수행 건수 현황 카드 */}
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                내 작업 평점 · 수행 실적
+              </h3>
+              <span className="text-[11px] font-medium text-[#64748b]">10점 만점 (반 개=1점)</span>
+            </div>
+            <div className="mt-3">
+              <WorkerRatingBadge stats={myRatingStats} size="md" />
+            </div>
+            <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
+              평점이 높을수록 지역 알림톡 인원 제한 시 우선 선발되며, 의뢰자의 작업희망자 목록 상단에 노출됩니다.
             </p>
           </section>
 
@@ -232,6 +252,11 @@ export default async function MePage() {
           로그아웃
         </button>
       </form>
+      {profile ? (
+        <div className="mt-3 px-4">
+          <WithdrawAccountSection currentPoints={profile.points} />
+        </div>
+      ) : null}
     </div>
   );
 }

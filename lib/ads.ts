@@ -2,6 +2,7 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 import { isAdMarketCategory } from "@/lib/ads-constants";
+import { nowKstIso, toKstIsoString } from "@/lib/kst";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import type { AdDurationMonths, AdMarketCategory, AdPermission, AdSlide } from "@/lib/types";
@@ -186,10 +187,10 @@ function normalizeSlideRow(
     contact_phone: raw.contact_phone ?? "",
     active: Boolean(raw.active),
     duration_months: safeMonths,
-    starts_at: raw.starts_at ?? new Date().toISOString(),
+    starts_at: raw.starts_at ?? nowKstIso(),
     expires_at: raw.expires_at,
-    created_at: raw.created_at ?? new Date().toISOString(),
-    updated_at: raw.updated_at ?? new Date().toISOString(),
+    created_at: raw.created_at ?? nowKstIso(),
+    updated_at: raw.updated_at ?? nowKstIso(),
   };
 }
 
@@ -222,7 +223,7 @@ const fetchActiveSlidesSnapshot = unstable_cache(
       return { schemaMissing: false, hasRegisteredRows: false, slides: [] };
     }
 
-    const nowIso = new Date().toISOString();
+    const nowIso = nowKstIso();
     const activeRes = await client
       .from("ad_slides")
       .select(AD_SLIDE_COLUMNS)
@@ -517,7 +518,7 @@ export async function listManageableAdSlides(options: {
     return q;
   };
 
-  const nowIso = new Date(fetchedAtMs).toISOString();
+  const nowIso = toKstIsoString(fetchedAtMs);
   const [initialRes, activeCountRes] = await Promise.all([
     buildQuery(AD_SLIDE_COLUMNS),
     supabase

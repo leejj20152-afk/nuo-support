@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { alreadyAcceptedMessage } from "@/lib/format";
+import { getRatingEligibility, nowKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
 import {
   notifyJobApplied,
@@ -11,6 +12,13 @@ import {
   notifyJobOpened,
 } from "@/lib/notifications";
 import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
+import {
+  EMPTY_WORKER_RATING_STATS,
+  RATING_MAX_SCORE,
+  RATING_MIN_SCORE,
+  selectHighRatedThenRandom,
+} from "@/lib/rating-utils";
+import { getJobRatingsByJobIds, makeFallbackRatingReason } from "@/lib/ratings";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -133,7 +141,12 @@ export async function createJob(input: {
     };
   }
 
-  const targets = matched.members.slice(0, requestedCount);
+  // 고평점(평균 별점/누적 점수) 인원 우선 선발 + 남은 발송 인원 수만큼 공정 랜덤 추첨
+  const targets = selectHighRatedThenRandom(
+    matched.members,
+    requestedCount,
+    (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
+  );
   const requiredPoints = targets.length * ALIMTALK_POINT_COST;
 
   const admin = createAdminClient();
@@ -660,12 +673,26 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
       return { ok: false as const, message: "이미 매칭되었거나 완료된 의뢰입니다." };
     }
 
+    const { data: applicantProfile } = await admin
+      .from("profiles")
+      .select("id, status, base_location")
+      .eq("id", applicantId)
+      .maybeSingle();
+
+    if (
+      !applicantProfile ||
+      applicantProfile.status !== "approved" ||
+      applicantProfile.base_location === "탈퇴회원"
+    ) {
+      return { ok: false as const, message: "선택한 작업희망자는 현재 매칭 가능한 승인 상태가 아닙니다." };
+    }
+
     const { error: updErr } = await admin
       .from("jobs")
       .update({
         status: "matched",
         matched_profile_id: applicantId,
-        matched_at: new Date().toISOString(),
+        matched_at: nowKstIso(),
       })
       .eq("id", jobId)
       .eq("status", "open");
@@ -816,5 +843,186 @@ export async function deleteRequesterJob(jobId: string) {
     ok: true as const,
     code: "deleted" as const,
     message: "의뢰가 취소되어 앱 목록에서 완전히 삭제되었습니다.",
+  };
+}
+
+/**
+ * 작업 완료 건에 대한 의뢰자의 별점 평가 제출 액션.
+ * - 별 5개 = 총 10점 만점, 별 반 개(0.5개) = 1점 단위 (1 ~ 10 정수)
+ * - 한국시간(KST, Asia/Seoul) 기준 작업 완료 다음 날 12:00:00 정오부터만 평가 가능
+ */
+export async function submitJobRating(jobId: string, rawScore: number) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return {
+      ok: false as const,
+      code: "unauthenticated" as const,
+      message: "로그인한 뒤 평가할 수 있습니다.",
+    };
+  }
+
+  const score = Math.trunc(Number(rawScore));
+  if (!Number.isInteger(score) || score < RATING_MIN_SCORE || score > RATING_MAX_SCORE) {
+    return {
+      ok: false as const,
+      code: "invalid_score" as const,
+      message: "별 반 개(1점)부터 별 다섯 개(10점) 사이에서 점수를 선택해 주세요.",
+    };
+  }
+
+  const admin = createAdminClient();
+  const supabase = await createClient();
+  const reader = admin ?? supabase;
+
+  const { data: job } = await reader
+    .from("jobs")
+    .select("id, requester_id, matched_profile_id, status, completed_at")
+    .eq("id", jobId)
+    .maybeSingle();
+
+  if (!job) {
+    return {
+      ok: false as const,
+      code: "not_found" as const,
+      message: "존재하지 않는 의뢰입니다.",
+    };
+  }
+
+  if (job.requester_id !== session.user.id) {
+    return {
+      ok: false as const,
+      code: "forbidden" as const,
+      message: "의뢰를 등록한 본인만 작업자를 평가할 수 있습니다.",
+    };
+  }
+
+  if (!job.completed_at || !job.matched_profile_id || job.status === "cancelled") {
+    return {
+      ok: false as const,
+      code: "not_completed" as const,
+      message: "작업이 완료된 의뢰만 평가할 수 있습니다.",
+    };
+  }
+
+  // KST(Asia/Seoul) 기준 익일 12:00:00 오픈 시각 서버 재검증
+  const eligibility = getRatingEligibility(job.completed_at, Date.now());
+  if (!eligibility.canRate) {
+    return {
+      ok: false as const,
+      code: "too_early" as const,
+      openAtLabel: eligibility.openAtLabel,
+      message: "작업 완료 후 안정성 확인을 위해 익일 12:00부터 평가할 수 있습니다.",
+    };
+  }
+
+  // 이미 평가했는지 사전 확인
+  const existingMap = await getJobRatingsByJobIds([jobId]);
+  if (existingMap.has(jobId)) {
+    return {
+      ok: false as const,
+      code: "already_rated" as const,
+      message: "이미 별점 평가가 완료된 의뢰입니다.",
+    };
+  }
+
+  // 1차: DB RPC(submit_job_rating) 호출
+  const { data: rpcData, error: rpcError } = await supabase.rpc("submit_job_rating", {
+    p_job_id: jobId,
+    p_score: score,
+  });
+
+  if (!rpcError && rpcData) {
+    const body = rpcData as { ok?: boolean; code?: string };
+    if (!body.ok) {
+      if (body.code === "too_early") {
+        return {
+          ok: false as const,
+          code: "too_early" as const,
+          openAtLabel: eligibility.openAtLabel,
+          message: "작업 완료 후 안정성 확인을 위해 익일 12:00부터 평가할 수 있습니다.",
+        };
+      }
+      if (body.code === "already_rated") {
+        return {
+          ok: false as const,
+          code: "already_rated" as const,
+          message: "이미 별점 평가가 완료된 의뢰입니다.",
+        };
+      }
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "평가 저장 중 오류가 발생했습니다.",
+      };
+    }
+  } else {
+    // 2차 폴백: 마이그레이션 실행 전 환경에서도 즉시 평가 저장되도록 서비스 롤 처리
+    if (!admin) {
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "평가 저장 설정이 준비되지 않았습니다.",
+      };
+    }
+
+    const { error: tableErr } = await admin.from("job_ratings").insert({
+      job_id: jobId,
+      requester_id: session.user.id,
+      worker_id: job.matched_profile_id,
+      score,
+      created_at: nowKstIso(),
+    });
+
+    if (tableErr) {
+      if (tableErr.code === "23505") {
+        return {
+          ok: false as const,
+          code: "already_rated" as const,
+          message: "이미 별점 평가가 완료된 의뢰입니다.",
+        };
+      }
+
+      // job_ratings 미생성 환경에서는 point_transactions(amount=0)에 안전 원장 기록
+      const { data: workerProfile } = await admin
+        .from("profiles")
+        .select("points")
+        .eq("id", job.matched_profile_id)
+        .maybeSingle();
+
+      const workerBalance =
+        typeof workerProfile?.points === "number" && Number.isFinite(workerProfile.points)
+          ? workerProfile.points
+          : 0;
+
+      const { error: fallbackErr } = await admin.from("point_transactions").insert({
+        profile_id: job.matched_profile_id,
+        job_id: jobId,
+        amount: 0,
+        balance_after: workerBalance,
+        reason: makeFallbackRatingReason(score, session.user.id),
+        created_at: nowKstIso(),
+      });
+
+      if (fallbackErr) {
+        return {
+          ok: false as const,
+          code: "error" as const,
+          message: "평가 기록 저장에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+        };
+      }
+    }
+  }
+
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(`/jobs/${jobId}/worker`);
+
+  return {
+    ok: true as const,
+    code: "rated" as const,
+    score,
+    message: `별 ${(score / 2).toFixed(1)}개 (${score}점/10점) 평가가 정상 반영되었습니다.`,
   };
 }

@@ -1,3 +1,10 @@
+import {
+  addKstCalendarMonths,
+  formatKstDateDot,
+  formatKstDateTime,
+  formatKstVisit,
+  seoulLocalToKstIso,
+} from "@/lib/kst";
 import type { JobStatus, MemberStatus, MemberType } from "@/lib/types";
 
 export const WORK_TYPES = ["A/S", "설치", "수거", "기타작업"] as const;
@@ -87,17 +94,6 @@ export function formatLandlineOrPhone(input: string) {
 
 const wonFormatter = new Intl.NumberFormat("ko-KR");
 
-const visitFormatter = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  weekday: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
 export function formatWon(value: number) {
   return wonFormatter.format(value);
 }
@@ -116,12 +112,15 @@ export function normalizePhone(input: string) {
 }
 
 export function formatVisit(iso: string) {
-  return visitFormatter.format(new Date(iso));
+  return formatKstVisit(iso);
+}
+
+export function formatDateTime(iso: string) {
+  return formatKstDateTime(iso);
 }
 
 export function seoulLocalToIso(value: string) {
-  const withSeconds = value.length === 16 ? `${value}:00` : value;
-  return new Date(`${withSeconds}+09:00`).toISOString();
+  return seoulLocalToKstIso(value);
 }
 
 export function memberStatusLabel(status: MemberStatus) {
@@ -143,31 +142,12 @@ export function appBaseUrl() {
   return `https://${raw}`.replace(/\/$/, "");
 }
 
-const dateDotFormatter = new Intl.DateTimeFormat("ko-KR", {
-  timeZone: "Asia/Seoul",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
 export function formatDateDot(iso: string) {
-  const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return "-";
-  const parts = dateDotFormatter.formatToParts(parsed);
-  const year = parts.find((part) => part.type === "year")?.value ?? "";
-  const month = parts.find((part) => part.type === "month")?.value ?? "";
-  const day = parts.find((part) => part.type === "day")?.value ?? "";
-  return `${year}.${month}.${day}`;
+  return formatKstDateDot(iso);
 }
 
 export function addCalendarMonths(base: Date, months: number) {
-  const next = new Date(base.getTime());
-  const targetDay = next.getUTCDate();
-  next.setUTCDate(1);
-  next.setUTCMonth(next.getUTCMonth() + months);
-  const maxDayInMonth = new Date(Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0)).getUTCDate();
-  next.setUTCDate(Math.min(targetDay, maxDayInMonth));
-  return next;
+  return addKstCalendarMonths(base, months);
 }
 
 export function safeNextPath(next: string | null | undefined) {

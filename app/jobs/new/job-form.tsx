@@ -5,12 +5,12 @@ import { useRouter } from "next/navigation";
 import { createJob } from "@/app/actions/jobs";
 import { Field, Modal, Notice, PrimaryButton, inputClass } from "@/components/ui";
 import { WORK_TYPES, formatWon, shortSido } from "@/lib/format";
+import { seoulLocalInputValue } from "@/lib/kst";
 import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
 import { REGIONS, SIDO_ORDER, isSido } from "@/lib/regions";
 
 function seoulInputValue(offsetMs = 0) {
-  const shifted = new Date(Date.now() + 9 * 60 * 60 * 1000 + offsetMs);
-  return shifted.toISOString().slice(0, 16);
+  return seoulLocalInputValue(offsetMs);
 }
 
 type RecipientState =

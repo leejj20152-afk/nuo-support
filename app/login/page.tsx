@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LoginForm } from "@/app/login/login-form";
 import { SetupGuide } from "@/components/setup-guide";
-import { PageHeader } from "@/components/ui";
+import { Notice, PageHeader } from "@/components/ui";
 import { safeNextPath } from "@/lib/format";
 import { getSessionUser } from "@/lib/session";
 
@@ -11,7 +11,7 @@ export const metadata = { title: "로그인" };
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{ next?: string; withdrawn?: string }>;
 }) {
   const [params, session] = await Promise.all([searchParams, getSessionUser()]);
   const nextPath = safeNextPath(params.next);
@@ -21,6 +21,13 @@ export default async function LoginPage({
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
       <PageHeader title="로그인" description="승인된 계정으로 현장 의뢰를 등록하거나 수락합니다." />
+      {params.withdrawn === "1" ? (
+        <div className="px-4 pt-4">
+          <Notice tone="ok">
+            회원 탈퇴가 정상적으로 완료되었습니다. 알림톡 수신 및 매칭 대상에서 제외되었으며 세션이 종료되었습니다.
+          </Notice>
+        </div>
+      ) : null}
       <LoginForm nextPath={nextPath} />
       <p className="px-4 pt-1 text-center text-sm text-[#5c6d7e]">
         아직 계정이 없으신가요?{" "}
