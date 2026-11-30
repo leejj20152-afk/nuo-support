@@ -134,27 +134,32 @@ function JobBody({
   return (
     <div className={`space-y-4 px-4 pt-4 ${canAccept ? "pb-24" : ""}`}>
       {notice ? <Notice tone="ok">{notice}</Notice> : null}
-      <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <span className="inline-flex rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-bold text-[#092044]">
-              {job.workType}
-            </span>
-            <h2 className="mt-2 text-2xl font-extrabold text-[#092044]">
-              {shortSido(job.sido)} {job.sigungu}
-            </h2>
+      <section className="rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+        <div className="flex items-center justify-between gap-3 border-b border-[#e8eef3] pb-3.5">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="shrink-0 rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-bold text-[#092044]">
+                {job.workType}
+              </span>
+              <StatusPill status={displayStatus} />
+            </div>
+            <div className="mt-2 flex items-baseline gap-2.5">
+              <h2 className="truncate text-xl font-extrabold text-[#092044]">
+                {shortSido(job.sido)} {job.sigungu}
+              </h2>
+              <p className="shrink-0 text-xl font-extrabold tracking-tight text-[#092044]">
+                {formatWon(job.fee)}원
+              </p>
+            </div>
           </div>
-          <StatusPill status={displayStatus} />
         </div>
-        <p className="mt-4 text-2xl font-extrabold tracking-tight text-[#092044]">{formatWon(job.fee)}원</p>
-        <dl className="mt-4 space-y-3 border-t border-[#e8eef3] pt-4 text-sm">
+        <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-3 text-[13px] sm:text-sm">
+          <Row label="현장 지역" value={`${shortSido(job.sido)} ${job.sigungu}`} />
           <Row label="희망 방문" value={formatVisit(job.visitAt)} />
-          <Row
-            label="현장 지역"
-            value={`${shortSido(job.sido)} ${job.sigungu}\n세부 주소 및 현장 위치 조율은 매칭 후 당사자 간 직접 소통으로 진행됩니다.`}
-          />
-          <Row label="작업 내용" value={job.description} />
           {job.isRequester ? <Row label="알림 발송 대상" value={`${job.notifiedCount}명`} /> : null}
+          <div className="col-span-2 mt-1">
+            <Row label="작업 내용" value={job.description} />
+          </div>
         </dl>
       </section>
 
