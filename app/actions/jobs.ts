@@ -651,6 +651,15 @@ const APPLY_RPC_REJECTIONS: Record<
   not_open: { code: "not_open", message: "요청중 상태의 의뢰만 작업을 희망할 수 있습니다." },
 };
 
+/** 알림 실패가 이미 저장된 작업희망 접수 결과를 오류로 바꾸지 않도록 격리합니다. */
+async function notifyRequesterOfApplication(jobId: string, applicantId: string) {
+  try {
+    await notifyJobApplied(jobId, applicantId);
+  } catch (error) {
+    console.error(`[jobs:applyForJob] 의뢰자 알림 실패 job=${jobId}:`, error);
+  }
+}
+
 /**
  * '요청중(open)' 의뢰 박스의 '작업희망' 버튼 클릭 액션.
  * - 클릭한 회원 ID(session.user.id)와 의뢰 등록자 ID(job.requester_id)가 같으면 즉시 중단하고
@@ -731,7 +740,7 @@ export async function applyForJob(jobId: string) {
     if (body.ok) {
       const already = body.code === "already_applied";
       if (!already) {
-        await notifyJobApplied(jobId, session.user.id);
+        await notifyRequesterOfApplication(jobId, session.user.id);
       }
 
       revalidatePath("/");
@@ -810,7 +819,7 @@ export async function applyForJob(jobId: string) {
     };
   }
 
-  await notifyJobApplied(jobId, session.user.id);
+  await notifyRequesterOfApplication(jobId, session.user.id);
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath("/me");

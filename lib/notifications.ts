@@ -2,6 +2,7 @@ import "server-only";
 
 import { JOB_DETAIL_BASE_URL } from "@/lib/alimtalk-templates";
 import { formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { sendPushToProfile } from "@/lib/push";
 import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Job, MatchingMember, Profile } from "@/lib/types";
@@ -216,7 +217,6 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
 
   if (!requester || !applicant) return;
 
-  const requesterProfile = requester as Profile;
   const applicantProfile = applicant as Profile;
   const companyDisplay =
     applicantProfile.member_type === "freelancer" ? "개인 프리랜서" : applicantProfile.company_name;
@@ -244,7 +244,13 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
     detailUrl,
   ].join("\n");
 
-  // TODO: 향후 Native 앱 푸시(FCM 등)나 추가 알림톡 연동 시 여기에 구현합니다.
-  // 현재는 콘솔 로깅 처리로 앱푸시 발송을 갈음하며, 실패해도 지원 프로세스는 계속됩니다.
-  console.info(`[solapi:notifyJobApplied] 작업희망 발생 알림 (to: ${requesterProfile.phone})\n${text}`);
+  const push = await sendPushToProfile(job.requester_id, {
+    title: "새 작업희망자가 접수되었습니다",
+    body: `${companyDisplay}(${applicantProfile.contact_name}) · ${area} ${job.work_type}\n희망자 프로필·평점을 확인하고 작업자를 선택해 주세요.`,
+    url: `/jobs/${jobId}`,
+    tag: `job-applied-${jobId}`,
+  });
+  console.info(
+    `[push:notifyJobApplied] job=${jobId} requester=${job.requester_id} mode=${push.mode} sent=${push.sentCount}\n${text}`,
+  );
 }

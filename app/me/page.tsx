@@ -3,6 +3,7 @@ import { signOut } from "@/app/actions/auth";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
 import { PurposeSelector } from "@/app/me/purpose-selector";
+import { PushNotificationCard } from "@/app/me/push-notification-card";
 import { WithdrawAccountSection } from "@/app/me/withdraw-account-section";
 import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
@@ -175,6 +176,9 @@ export default async function MePage() {
 
           {/* 가입·활동 목적 변경 */}
           <PurposeSelector initialPurpose={profile.activity_purpose} />
+
+          {/* 작업희망 접수 등 웹 푸시 알림 수신 설정 */}
+          <PushNotificationCard />
 
           {profile.status === "pending" ? (
             <Notice tone="warn">승인 대기 상태입니다. 관리자 승인 완료 후 의뢰 등록과 수락이 가능합니다.</Notice>
