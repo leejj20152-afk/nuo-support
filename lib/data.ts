@@ -124,6 +124,18 @@ export async function listMyJobs(userId: string, limit = 50) {
   return { jobs: (data ?? []) as JobSummary[], error: null };
 }
 
+export async function listHomeJobs(limit = 80) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("jobs")
+    .select(JOB_SUMMARY_COLUMNS)
+    .neq("status", "cancelled")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return { jobs: [] as JobSummary[], error: error.message };
+  return { jobs: (data ?? []) as JobSummary[], error: null };
+}
+
 export async function getJobDetail(id: string) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("get_job_detail", { p_job_id: id });

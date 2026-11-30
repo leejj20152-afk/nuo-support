@@ -2,9 +2,10 @@ import Link from "next/link";
 import { AdHeroCarousel } from "@/components/ad-carousel";
 import { GuestConsentActions } from "@/components/guest-consent-actions";
 import { HomeHeroBanner } from "@/components/home-hero";
-import { HomeEmptyBodySlots } from "@/components/home-sections";
+import { HomeJobsSection } from "@/components/home-sections";
 import { SetupGuide } from "@/components/setup-guide";
 import { getHomeAdSlides, getMyAdPermission } from "@/lib/ads";
+import { listHomeJobs } from "@/lib/data";
 import { displayLabel } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
 
@@ -36,40 +37,37 @@ export default async function HomePage() {
     );
   }
 
-  // 로그인 후 홈 화면: 상단 슬라이드 광고 배너(최대 4페이지, 약 2초 자동 전환) + 아래 화이트 빈 본문 칸
-  const [adResult, myPerm] = await Promise.all([
+  // 로그인 후 홈 화면: 상단 헤더 + 2초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터)
+  const [adResult, myPerm, jobsResult] = await Promise.all([
     getHomeAdSlides(),
     session.profile?.is_admin
       ? Promise.resolve({ active: true, permission: null })
       : getMyAdPermission(session.user.id),
+    listHomeJobs(80),
   ]);
 
-  const canManageAds = Boolean(session.profile?.is_admin) || myPerm.active;
+  const isAdmin = Boolean(session.profile?.is_admin);
+  const canManageAds = isAdmin || myPerm.active;
   const memberName = session.profile
     ? displayLabel(session.profile.member_type, session.profile.company_name, session.profile.contact_name)
     : null;
 
   return (
     <div className="min-h-full bg-[#f8fafc] text-[#122033]">
-      <header className="border-b border-[#e5ebf1] bg-white px-4 py-3.5">
+      <header className="border-b border-[#e5ebf1] bg-white px-4 py-3">
         <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="origin-bottom-left -skew-x-12 border-b-2 border-[#c89516] pb-0.5 text-[17px] font-extrabold leading-none tracking-tight text-[#092044]">
-                누오서포트
-              </h1>
-              <span className="truncate text-xs font-medium text-[#5c6d7e]">
-                전국 POS 현장출동 네트워크
-              </span>
-            </div>
+          <div className="shrink-0">
+            <h1 className="inline-block origin-bottom-left -skew-x-12 whitespace-nowrap border-b-2 border-[#c89516] pb-1 text-[16px] font-extrabold leading-none tracking-tight text-[#092044] sm:text-[17px]">
+              누오서포트
+            </h1>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex min-w-0 shrink-0 items-center gap-1.5">
             {canManageAds ? (
               <Link
                 href="/ads/manage"
                 prefetch
-                className="rounded-lg border border-[#c89516]/45 bg-[#fdf9f0] px-2.5 py-1.5 text-xs font-bold text-[#092044] active:bg-[#f8efe0]"
+                className="shrink-0 whitespace-nowrap rounded-lg border border-[#c89516]/45 bg-[#fdf9f0] px-2.5 py-1 text-[11px] font-bold text-[#092044] active:bg-[#f8efe0]"
               >
                 광고 관리
               </Link>
@@ -77,17 +75,26 @@ export default async function HomePage() {
             <Link
               href="/me"
               prefetch
-              className="max-w-[7.5rem] truncate rounded-lg border border-[#dfe6ee] bg-[#f8fafc] px-2.5 py-1.5 text-xs font-semibold text-[#092044] active:bg-slate-100"
+              className="max-w-[7rem] truncate whitespace-nowrap rounded-lg border border-[#dfe6ee] bg-[#f8fafc] px-2.5 py-1 text-[11px] font-semibold text-[#092044] active:bg-slate-100"
             >
               {memberName ?? "내 정보"}
             </Link>
           </div>
         </div>
+
+        <p className="mt-1.5 text-[12px] font-medium leading-4 text-[#5c6d7e]">
+          전국 POS 현장출동 네트워크 커뮤니티
+        </p>
       </header>
 
-      <div className="space-y-3.5 px-4 py-4">
+      <div className="space-y-4 px-4 py-4">
         <AdHeroCarousel slides={adResult.slides} canManageAds={canManageAds} />
-        <HomeEmptyBodySlots />
+        <HomeJobsSection
+          jobs={jobsResult.jobs}
+          error={jobsResult.error}
+          memberStatus={session.profile?.status ?? null}
+          isAdmin={isAdmin}
+        />
       </div>
     </div>
   );
