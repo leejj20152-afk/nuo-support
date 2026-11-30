@@ -24,8 +24,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col bg-[#f8fafc] text-[#122033] shadow-[0_0_32px_rgba(9,32,68,0.06)]">
-      <div className="flex-1 pb-[calc(4.75rem+env(safe-area-inset-bottom))]">{children}</div>
+    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col overflow-x-clip bg-[#f8fafc] text-[#122033] shadow-[0_0_32px_rgba(9,32,68,0.06)]">
+      <div className="min-w-0 w-full flex-1 pb-[calc(4.75rem+env(safe-area-inset-bottom))]">{children}</div>
       <nav className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-[#e3eaf0] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
         <ul className="grid grid-cols-4">
           {items.map((item) => {

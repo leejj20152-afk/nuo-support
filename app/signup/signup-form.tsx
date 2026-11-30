@@ -143,7 +143,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   return (
     <>
       <form
-        className="space-y-4 px-4 py-4"
+        className="w-full max-w-full space-y-4 overflow-x-clip px-4 py-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (!agreed) {
@@ -205,7 +205,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
         {/* 0. 가입 전 필독 사항 안내 */}
         <section
           aria-labelledby="signup-required-notices-heading"
-          className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
+          className="overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
         >
           <div className="flex items-center justify-between gap-2">
             <h2
@@ -293,12 +293,12 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
         >
           <fieldset
             disabled={!agreed}
-            className={`min-w-0 space-y-4 border-0 p-0 transition-opacity ${
+            className={`min-w-0 w-full max-w-full space-y-4 border-0 p-0 transition-opacity ${
               agreed ? "opacity-100" : "pointer-events-none select-none opacity-55"
             }`}
           >
             {/* 1. 회원 구분 및 사업장 정보 카드 */}
-            <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <section className="overflow-hidden space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
                   회원 구분 및 기본 정보
@@ -435,10 +435,10 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               </Field>
 
               {/* 업체 주소지 (우편번호/도로명/지번 자동검색 + 세부주소지) */}
-              <div className="space-y-2.5">
+              <div className="min-w-0 space-y-2.5">
                 <span className="block text-sm font-bold text-[#092044]">업체 주소지</span>
 
-                <div className="flex items-center gap-2">
+                <div className="flex w-full min-w-0 items-center gap-2">
                   <input
                     name="postcode"
                     value={postcode}
@@ -447,12 +447,13 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                     placeholder="우편번호"
                     aria-label="우편번호"
                     onClick={() => setAddressModalOpen(true)}
-                    className={`${inputClass} w-32 shrink-0 cursor-pointer bg-[#f8fafc] tabular-nums`}
+                    className="h-12 min-w-0 flex-1 cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3.5 text-base text-[#122033] tabular-nums outline-none transition placeholder:text-[#94a3b8] focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12"
                   />
                   <button
                     type="button"
+                    aria-label="주소 검색 (도로명·지번)"
                     onClick={() => setAddressModalOpen(true)}
-                    className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#092044] px-4 text-xs font-extrabold text-white transition active:bg-[#123163] sm:text-sm"
+                    className="inline-flex h-12 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#092044] px-3.5 text-xs font-extrabold text-white transition active:bg-[#123163] sm:px-4 sm:text-sm"
                   >
                     <svg
                       viewBox="0 0 24 24"
@@ -465,7 +466,9 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                       <circle cx="11" cy="11" r="7" />
                       <path strokeLinecap="round" d="m20 20-3.5-3.5" />
                     </svg>
-                    주소 검색 (도로명·지번)
+                    <span>
+                      주소 검색<span className="hidden min-[380px]:inline"> (도로명·지번)</span>
+                    </span>
                   </button>
                 </div>
 
@@ -496,7 +499,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             </section>
 
             {/* 1-2. 가입확인서 · 증명사진 / 업체 로고 업로드 카드 */}
-            <section className="space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <section className="overflow-hidden space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
                   {isFreelancer
@@ -647,12 +650,12 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             </section>
 
             {/* 2. 활동 가능 지역 선택 카드 */}
-            <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <section className="overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <RegionPicker value={regions} onChange={setRegions} />
             </section>
 
             {/* 3. 로그인 계정 정보 카드 */}
-            <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <section className="overflow-hidden space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
                 로그인 계정 정보
               </h2>

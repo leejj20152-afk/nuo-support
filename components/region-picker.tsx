@@ -76,17 +76,17 @@ export function RegionPicker({
         })}
       </div>
 
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex w-full min-w-0 items-center gap-2">
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="시·군·구 검색"
-          className="h-11 flex-1 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 text-base text-[#122033] outline-none placeholder:text-[#94a3b8] focus:border-[#092044] focus:bg-white"
+          className="h-11 min-w-0 flex-1 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 text-base text-[#122033] outline-none placeholder:text-[#94a3b8] focus:border-[#092044] focus:bg-white"
         />
         <button
           type="button"
           onClick={toggleSido}
-          className="h-11 shrink-0 rounded-xl border border-[#dfe6ee] bg-white px-3 text-xs font-bold text-[#092044] active:bg-[#f8fafc]"
+          className="h-11 shrink-0 whitespace-nowrap rounded-xl border border-[#dfe6ee] bg-white px-3 text-xs font-bold text-[#092044] active:bg-[#f8fafc]"
         >
           {allSelected ? `${shortSido(sido)} 해제` : `${shortSido(sido)} 전체 선택`}
         </button>
