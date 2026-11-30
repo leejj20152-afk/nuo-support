@@ -79,7 +79,7 @@ export async function sendAlimtalk(message: AlimtalkMessage) {
           kakaoOptions,
         },
       }),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(5000),
     });
   }
 

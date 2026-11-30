@@ -63,7 +63,7 @@ export async function notifyJobOpened(
   let sentCount = 0;
   let failedCount = 0;
 
-  for (const member of members) {
+  const sendPromises = members.map(async (member) => {
     const text = [
       "[누오서포트] 새 현장 의뢰",
       `가맹점명: ${variables["#{가맹점명}"]}`,
@@ -74,15 +74,23 @@ export async function notifyJobOpened(
       `수락 화면: ${link}`,
     ].join("\n");
 
-    const result = await sendAlimtalk({
-      to: member.phone,
-      text,
-      templateId: process.env.SOLAPI_TPL_JOB_OPEN,
-      variables,
-    });
+    try {
+      return await sendAlimtalk({
+        to: member.phone,
+        text,
+        templateId: process.env.SOLAPI_TPL_JOB_OPEN,
+        variables,
+      });
+    } catch (sendErr) {
+      console.error(`[notifications:sendAlimtalk] ${member.phone} 전송 실패:`, sendErr);
+      return { ok: false, dryRun: false, reason: sendErr instanceof Error ? sendErr.message : "전송 오류" };
+    }
+  });
 
-    if (result.dryRun) dryRunCount += 1;
-    else if (result.ok) sentCount += 1;
+  const results = await Promise.all(sendPromises);
+  for (const res of results) {
+    if (res.dryRun) dryRunCount += 1;
+    else if (res.ok) sentCount += 1;
     else failedCount += 1;
   }
 

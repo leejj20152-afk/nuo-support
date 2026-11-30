@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createJob } from "@/app/actions/jobs";
 import { Field, Modal, Notice, PrimaryButton, inputClass } from "@/components/ui";
@@ -38,6 +38,13 @@ export function JobForm({
   const [insufficientModalOpen, setInsufficientModalOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+
+  const bottomErrorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error && bottomErrorRef.current) {
+      bottomErrorRef.current.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  }, [error]);
 
   const minVisit = useMemo(() => seoulInputValue(), []);
   const sigunguList = isSido(sido) ? REGIONS[sido] : [];
@@ -133,9 +140,18 @@ export function JobForm({
           event.preventDefault();
           setError("");
 
+          if (!sido || !sigungu) {
+            setError("현장 지역(시/도, 시/군/구)을 먼저 선택해 주세요.");
+            return;
+          }
+          if (!feeDigits || Number(feeDigits) <= 0) {
+            setError("외주용역비를 입력해 주세요.");
+            return;
+          }
+
           if (sendAlimtalk) {
-            if (!sido || !sigungu) {
-              setError("현장 지역(시/도, 시/군/구)을 먼저 선택해 주세요.");
+            if (effectiveRecipientState.status === "error") {
+              setError("선택한 지역의 알림톡 수신 대상 인원을 확인하지 못했습니다. '알림톡 미발송'으로 선택해 주세요.");
               return;
             }
             if (effectiveRecipientState.status === "loading") {
@@ -162,46 +178,58 @@ export function JobForm({
             }
             if (parsedSendCount * ALIMTALK_POINT_COST > myPoints) {
               setInsufficientModalOpen(true);
+              setError("포인트를 충전 후 사용해주세요.");
               return;
             }
           }
 
           const form = new FormData(event.currentTarget);
           startTransition(async () => {
-            const result = await createJob({
-              sido,
-              sigungu,
-              workType,
-              visitLocal: String(form.get("visitLocal") ?? ""),
-              description: String(form.get("description") ?? ""),
-              feeDigits,
-              sendAlimtalk,
-              notifyCountDigits: sendAlimtalk ? notifyCountDigits : "0",
-            });
+            try {
+              const result = await createJob({
+                sido,
+                sigungu,
+                workType,
+                visitLocal: String(form.get("visitLocal") ?? ""),
+                description: String(form.get("description") ?? ""),
+                feeDigits,
+                sendAlimtalk,
+                notifyCountDigits: sendAlimtalk ? notifyCountDigits : "0",
+              });
 
-            if (!result.ok) {
-              if (result.code === "insufficient_points") {
-                if ("currentPoints" in result && typeof result.currentPoints === "number") {
-                  setMyPoints(result.currentPoints);
+              if (!result.ok) {
+                if (result.code === "insufficient_points") {
+                  if ("currentPoints" in result && typeof result.currentPoints === "number") {
+                    setMyPoints(result.currentPoints);
+                  }
+                  setInsufficientModalOpen(true);
+                  setError("포인트를 충전 후 사용해주세요.");
+                  return;
                 }
-                setInsufficientModalOpen(true);
+                if (result.code === "exceeds_recipients" && "availableCount" in result && typeof result.availableCount === "number") {
+                  setRecipientState({ status: "ready", count: result.availableCount, skipped: false });
+                }
+                setError(result.message);
                 return;
               }
-              if (result.code === "exceeds_recipients" && "availableCount" in result && typeof result.availableCount === "number") {
-                setRecipientState({ status: "ready", count: result.availableCount, skipped: false });
-              }
-              setError(result.message);
-              return;
-            }
 
-            const query = new URLSearchParams({
-              notice: result.mode,
-              count: String(result.notifiedCount),
-              charged: String(result.chargedPoints),
-            });
-            onSubmitted?.();
-            router.push(`/jobs/${result.id}?${query.toString()}`);
-            router.refresh();
+              // 정상 등록 완료: 모달 닫기 콜백을 먼저 호출하여 모달을 깔끔히 닫음
+              onSubmitted?.();
+              const query = new URLSearchParams({
+                notice: result.mode,
+                count: String(result.notifiedCount),
+                charged: String(result.chargedPoints),
+              });
+              router.push(`/jobs/${result.id}?${query.toString()}`);
+              router.refresh();
+            } catch (err) {
+              console.error("[JobForm:submit] Unexpected error:", err);
+              setError(
+                err instanceof Error
+                  ? err.message
+                  : "의뢰 등록 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+              );
+            }
           });
         }}
       >
@@ -541,6 +569,32 @@ export function JobForm({
               ) : null}
             </div>
           )}
+
+          {error ? (
+            <div
+              ref={bottomErrorRef}
+              role="alert"
+              aria-live="polite"
+              className="rounded-xl border border-[#f1c4c0] bg-[#fef5f4] p-3.5 text-xs font-bold leading-5 text-[#b42318] shadow-xs"
+            >
+              <p className="flex items-center gap-1.5 text-sm font-extrabold text-[#912018]">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  className="h-4 w-4 shrink-0"
+                  aria-hidden="true"
+                >
+                  <path
+                    fillRule="evenodd"
+                    d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-5a.75.75 0 01.75.75v4.5a.75.75 0 01-1.5 0v-4.5A.75.75 0 0110 5zm0 10a1 1 0 100-2 1 1 0 000 2z"
+                    clipRule="evenodd"
+                  />
+                </svg>
+                등록 진행 안내
+              </p>
+              <p className="mt-1">{error}</p>
+            </div>
+          ) : null}
 
           <PrimaryButton type="submit" pending={pending}>
             {sendAlimtalk

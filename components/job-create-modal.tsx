@@ -23,12 +23,21 @@ export function JobCreateTrigger({
   const [open, setOpen] = useState(initialOpen && isLoggedIn && approved);
   const [gateModal, setGateModal] = useState(false);
 
+  function handleClose() {
+    setOpen(false);
+    if (typeof window !== "undefined" && window.location.search.includes("compose")) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("compose");
+      window.history.replaceState(null, "", url.pathname + (url.search ? url.search : ""));
+    }
+  }
+
   useEffect(() => {
     if (!open) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
@@ -87,7 +96,7 @@ export function JobCreateTrigger({
           role="dialog"
           aria-modal="true"
           aria-label="새 현장 의뢰서 작성"
-          onClick={() => setOpen(false)}
+          onClick={handleClose}
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/65 backdrop-blur-[2px] sm:items-center sm:px-4"
         >
           <div
@@ -105,7 +114,7 @@ export function JobCreateTrigger({
               </div>
               <button
                 type="button"
-                onClick={() => setOpen(false)}
+                onClick={handleClose}
                 className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-1.5 text-xs font-bold text-[#5c6d7e] hover:text-[#092044]"
               >
                 닫기
@@ -113,7 +122,7 @@ export function JobCreateTrigger({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <JobForm initialPoints={initialPoints} onSubmitted={() => setOpen(false)} />
+              <JobForm initialPoints={initialPoints} onSubmitted={handleClose} />
             </div>
           </div>
         </div>
