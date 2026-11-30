@@ -1,8 +1,6 @@
 import "server-only";
 
-import { appBaseUrl, displayLabel, formatPhone, formatVisit, shortSido } from "@/lib/format";
-import { formatScore10, formatStars5 } from "@/lib/rating-utils";
-import { getSingleWorkerRatingStats } from "@/lib/ratings";
+import { appBaseUrl, formatPhone, formatVisit, shortSido } from "@/lib/format";
 import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Job, MatchingMember, Profile } from "@/lib/types";
@@ -123,11 +121,9 @@ export async function notifyJobMatched(jobId: string) {
     return;
   }
 
-  const [{ data: requester }, { data: accepter }, { data: accepterRegions }, workerStats] = await Promise.all([
+  const [{ data: requester }, { data: accepter }] = await Promise.all([
     admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle(),
     admin.from("profiles").select("*").eq("id", job.matched_profile_id).maybeSingle(),
-    admin.from("profile_regions").select("sido, sigungu").eq("profile_id", job.matched_profile_id),
-    getSingleWorkerRatingStats(job.matched_profile_id),
   ]);
 
   if (!requester || !accepter) {
@@ -137,64 +133,42 @@ export async function notifyJobMatched(jobId: string) {
 
   const requesterProfile = requester as Profile;
   const accepterProfile = accepter as Profile;
-  const label = displayLabel(accepterProfile.member_type, accepterProfile.company_name, accepterProfile.contact_name);
-  const companyDisplay =
-    accepterProfile.member_type === "freelancer" ? "개인 프리랜서" : accepterProfile.company_name;
-  const phone = formatPhone(accepterProfile.phone);
-  const ratingLine =
-    workerStats.ratingCount > 0
-      ? `별 ${formatStars5(workerStats.averageStars5)}개 (${formatScore10(workerStats.averageScore10)}점/10 · 누적 ${workerStats.totalScore}점) · 수행 ${workerStats.completedCount}건`
-      : `미평가 · 수행 ${workerStats.completedCount}건`;
-  const regionList = (accepterRegions ?? []) as Array<{ sido: string; sigungu: string }>;
-  const activityAreas =
-    regionList.length > 0
-      ? regionList
-          .slice(0, 3)
-          .map((item) => `${shortSido(item.sido)} ${item.sigungu}`)
-          .join(", ") + (regionList.length > 3 ? ` 외 ${regionList.length - 3}곳` : "")
-      : accepterProfile.base_location;
-  const workerProfileUrl = `${appBaseUrl()}/jobs/${jobId}/worker`;
+  
   const jobDetailUrl = `${appBaseUrl()}/jobs/${jobId}`;
-  const area = `${shortSido(job.sido)} ${job.sigungu}`;
-  const buttonName =
-    process.env.SOLAPI_MATCHED_BUTTON_NAME?.trim() || "작업자 증명사진·프로필 보기";
+
+  const requesterCompany =
+    requesterProfile.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile.company_name;
+
+  const requesterPhone = formatPhone(requesterProfile.phone);
+
   const text = [
-    "[누오서포트] 현장 의뢰 매칭이 성사되었습니다",
+    "* 작업자 매칭 완료 알림 *",
     "",
-    `■ 의뢰업체 : ${companyDisplay}`,
-    `■ 수락자 연락처 : ${phone}`,
-    `■ 활동 지역 : ${activityAreas}`,
-    `■ 현장 지역 : ${area}`,
-    `■ 작업 유형 : ${job.work_type}`,
-    `■ 평점/수행 : ${ratingLine}`,
+    `■ 의뢰업체명 : ${requesterCompany}`,
+    `■ 의뢰자 전화번호 : ${requesterPhone}`,
     "",
-    "아래 링크에서 매칭된 작업자의 등록 이미지·평점·프로필 상세를 바로 확인하실 수 있습니다.",
-    workerProfileUrl,
+    `${requesterProfile.contact_name}님이 ${accepterProfile.contact_name}님을 선택하였습니다. ${requesterProfile.contact_name}님과 즉시 소통하시고 작업 수행을 진행해주세요.`,
+    "",
+    jobDetailUrl,
   ].join("\n");
 
   await sendAlimtalk({
-    to: requesterProfile.phone,
+    to: accepterProfile.phone,
     text,
     templateId: process.env.SOLAPI_TPL_JOB_MATCHED,
     variables: {
-      "#{업체명}": companyDisplay,
-      "#{수락자}": label,
-      "#{담당자}": accepterProfile.contact_name,
-      "#{연락처}": phone,
-      "#{평점}": ratingLine,
-      "#{활동지역}": activityAreas,
-      "#{지역}": area,
-      "#{작업}": job.work_type,
-      "#{프로필링크}": workerProfileUrl,
-      "#{링크}": workerProfileUrl,
+      "#{의뢰업체명}": requesterCompany,
+      "#{의뢰자 전화번호}": requesterPhone,
+      "#{의뢰자명}": requesterProfile.contact_name,
+      "#{작업희망자명}": accepterProfile.contact_name,
       "#{의뢰링크}": jobDetailUrl,
     },
     buttons: [
       {
         buttonType: "WL",
-        buttonName,
-        linkMo: workerProfileUrl,
-        linkPc: workerProfileUrl,
+        buttonName: "의뢰 상세 보기",
+        linkMo: jobDetailUrl,
+        linkPc: jobDetailUrl,
       },
     ],
   });
@@ -299,11 +273,7 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
   const applicantProfile = applicant as Profile;
   const companyDisplay =
     applicantProfile.member_type === "freelancer" ? "개인 프리랜서" : applicantProfile.company_name;
-  const label = displayLabel(
-    applicantProfile.member_type,
-    applicantProfile.company_name,
-    applicantProfile.contact_name,
-  );
+  
   const regionList = (applicantRegions ?? []) as Array<{ sido: string; sigungu: string }>;
   const activityAreas =
     regionList.length > 0
@@ -327,20 +297,7 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
     detailUrl,
   ].join("\n");
 
-  await sendAlimtalk({
-    to: requesterProfile.phone,
-    text,
-    templateId: process.env.SOLAPI_TPL_JOB_APPLIED || process.env.SOLAPI_TPL_JOB_MATCHED,
-    variables: {
-      "#{업체명}": companyDisplay,
-      "#{수락자}": label,
-      "#{담당자}": applicantProfile.contact_name,
-      "#{연락처}": formatPhone(applicantProfile.phone),
-      "#{활동지역}": activityAreas,
-      "#{지역}": area,
-      "#{작업}": job.work_type,
-      "#{링크}": detailUrl,
-      "#{의뢰링크}": detailUrl,
-    },
-  });
+  // TODO: 향후 Native 앱 푸시(FCM 등)나 추가 알림톡 연동 시 여기에 구현합니다.
+  // 현재는 콘솔 로깅 처리로 앱푸시 발송을 갈음하며, 실패해도 지원 프로세스는 계속됩니다.
+  console.info(`[solapi:notifyJobApplied] 작업희망 발생 알림 (to: ${requesterProfile.phone})\n${text}`);
 }

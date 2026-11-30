@@ -1609,6 +1609,8 @@ begin
     return jsonb_build_object('ok', false, 'code', 'not_approved');
   end if;
 
+  -- 알림톡 수신 여부(활동 목적)와 무관하게 작업희망 지원 자체는 제한 없이 허용합니다.
+
   select * into v_job from public.jobs where id = p_job_id for update;
   if not found then
     return jsonb_build_object('ok', false, 'code', 'not_found');
