@@ -28,6 +28,11 @@ do $$ begin
 exception when duplicate_object then null;
 end $$;
 
+do $$ begin
+  create type public.activity_purpose as enum ('request', 'perform', 'both');
+exception when duplicate_object then null;
+end $$;
+
 -- ---------------------------------------------------------------------------
 -- 테이블
 -- ---------------------------------------------------------------------------
@@ -35,6 +40,8 @@ end $$;
 create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   member_type public.member_type not null,
+  activity_purpose public.activity_purpose not null default 'both',
+  points integer not null default 1500,
   company_name text not null,
   contact_name text not null,
   phone text not null unique,
@@ -46,7 +53,8 @@ create table if not exists public.profiles (
   constraint profiles_company_len check (char_length(company_name) between 1 and 80),
   constraint profiles_name_len check (char_length(contact_name) between 1 and 40),
   constraint profiles_phone_format check (phone ~ '^01[016789][0-9]{7,8}$'),
-  constraint profiles_base_len check (char_length(base_location) between 2 and 120)
+  constraint profiles_base_len check (char_length(base_location) between 2 and 120),
+  constraint profiles_points_non_negative check (points >= 0)
 );
 
 create table if not exists public.profile_regions (
@@ -75,11 +83,16 @@ create table if not exists public.jobs (
   last_cancelled_by uuid references public.profiles (id),
   last_cancelled_at timestamptz,
   notified_count integer not null default 0,
+  send_alimtalk boolean not null default true,
+  target_notify_count integer not null default 0,
+  points_charged integer not null default 0,
   created_at timestamptz not null default now(),
   constraint jobs_fee_range check (fee > 0 and fee <= 100000000),
   constraint jobs_address_len check (char_length(address_detail) between 1 and 200),
   constraint jobs_work_len check (char_length(work_type) between 1 and 40),
   constraint jobs_desc_len check (char_length(description) between 1 and 2000),
+  constraint jobs_target_notify_non_negative check (target_notify_count >= 0),
+  constraint jobs_points_charged_non_negative check (points_charged >= 0),
   constraint jobs_match_pair check (
     (status = 'matched' and matched_profile_id is not null and matched_at is not null)
     or (status <> 'matched' and matched_profile_id is null and matched_at is null)
@@ -101,6 +114,19 @@ create table if not exists public.banners (
 insert into public.banners (slot, title, body, active)
 values ('top', '', '', false), ('bottom', '', '', false)
 on conflict (slot) do nothing;
+
+create table if not exists public.point_transactions (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid not null references public.profiles (id) on delete cascade,
+  job_id uuid references public.jobs (id) on delete set null,
+  amount integer not null,
+  balance_after integer not null,
+  reason text not null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists point_transactions_profile_idx
+  on public.point_transactions (profile_id, created_at desc);
 
 create index if not exists profile_regions_area_idx
   on public.profile_regions (sido, sigungu);
@@ -155,6 +181,7 @@ begin
   new.last_cancelled_by := null;
   new.last_cancelled_at := null;
   new.notified_count := 0;
+  new.points_charged := 0;
   return new;
 end;
 $$;
@@ -206,6 +233,8 @@ as $$
 declare
   v_type_text text;
   v_type public.member_type;
+  v_purpose_text text;
+  v_purpose public.activity_purpose;
   v_company text;
   v_name text;
   v_phone text;
@@ -218,6 +247,12 @@ begin
     raise exception '회원 유형이 올바르지 않습니다';
   end if;
   v_type := v_type_text::public.member_type;
+
+  v_purpose_text := coalesce(new.raw_user_meta_data->>'activity_purpose', 'both');
+  if v_purpose_text not in ('request', 'perform', 'both') then
+    v_purpose_text := 'both';
+  end if;
+  v_purpose := v_purpose_text::public.activity_purpose;
 
   v_name := trim(coalesce(new.raw_user_meta_data->>'contact_name', ''));
   v_phone := regexp_replace(coalesce(new.raw_user_meta_data->>'phone', ''), '[^0-9]', '', 'g');
@@ -252,10 +287,13 @@ begin
   end if;
 
   insert into public.profiles (
-    id, member_type, company_name, contact_name, phone, base_location, status, is_admin
+    id, member_type, activity_purpose, points, company_name, contact_name, phone, base_location, status, is_admin
   ) values (
-    new.id, v_type, v_company, v_name, v_phone, v_base, 'pending', false
+    new.id, v_type, v_purpose, 1500, v_company, v_name, v_phone, v_base, 'pending', false
   );
+
+  insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
+  values (new.id, null, 1500, 1500, 'signup_bonus');
 
   insert into public.profile_regions (profile_id, sido, sigungu)
   select distinct new.id, trim(item->>'sido'), trim(item->>'sigungu')
@@ -291,6 +329,12 @@ alter table public.profiles enable row level security;
 alter table public.profile_regions enable row level security;
 alter table public.jobs enable row level security;
 alter table public.banners enable row level security;
+alter table public.point_transactions enable row level security;
+
+drop policy if exists point_transactions_select on public.point_transactions;
+create policy point_transactions_select on public.point_transactions
+  for select to authenticated
+  using (profile_id = auth.uid() or public.is_admin_user());
 
 drop policy if exists profiles_select on public.profiles;
 create policy profiles_select on public.profiles
@@ -381,6 +425,7 @@ as $$
   select p.id, p.member_type, p.company_name, p.contact_name, p.phone
   from public.profiles p
   where p.status = 'approved'
+    and p.activity_purpose in ('perform', 'both')
     and (p_exclude is null or p.id <> p_exclude)
     and exists (
       select 1
@@ -820,6 +865,139 @@ grant select, insert, update, delete on public.profiles to anon, authenticated, 
 grant select, insert, update, delete on public.profile_regions to anon, authenticated, service_role;
 grant select, insert, update, delete on public.jobs to anon, authenticated, service_role;
 grant select, insert, update, delete on public.banners to anon, authenticated, service_role;
+grant select, insert on public.point_transactions to authenticated, service_role;
+
+create or replace function public.update_my_activity_purpose(p_purpose text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_purpose public.activity_purpose;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+  if p_purpose not in ('request', 'perform', 'both') then
+    return jsonb_build_object('ok', false, 'code', 'bad_purpose');
+  end if;
+  v_purpose := p_purpose::public.activity_purpose;
+
+  update public.profiles
+  set activity_purpose = v_purpose
+  where id = v_uid;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  return jsonb_build_object('ok', true, 'activity_purpose', v_purpose::text);
+end;
+$$;
+
+create or replace function public.spend_points_for_alimtalk(
+  p_profile_id uuid,
+  p_amount integer,
+  p_job_id uuid default null,
+  p_reason text default 'alimtalk_send'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_balance integer;
+  v_next integer;
+  v_tx_id uuid;
+begin
+  if p_amount is null or p_amount <= 0 then
+    return jsonb_build_object('ok', false, 'code', 'bad_amount');
+  end if;
+
+  select points into v_balance
+  from public.profiles
+  where id = p_profile_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  if v_balance < p_amount then
+    return jsonb_build_object(
+      'ok', false,
+      'code', 'insufficient_points',
+      'balance', v_balance,
+      'required', p_amount
+    );
+  end if;
+
+  v_next := v_balance - p_amount;
+
+  update public.profiles
+  set points = v_next
+  where id = p_profile_id;
+
+  insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
+  values (p_profile_id, p_job_id, -p_amount, v_next, coalesce(nullif(trim(p_reason), ''), 'alimtalk_send'))
+  returning id into v_tx_id;
+
+  return jsonb_build_object('ok', true, 'balance', v_next, 'transaction_id', v_tx_id);
+end;
+$$;
+
+create or replace function public.refund_points_for_alimtalk(
+  p_profile_id uuid,
+  p_amount integer,
+  p_job_id uuid default null,
+  p_reason text default 'alimtalk_refund'
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_balance integer;
+  v_next integer;
+begin
+  if p_amount is null or p_amount <= 0 then
+    return jsonb_build_object('ok', false, 'code', 'bad_amount');
+  end if;
+
+  select points into v_balance
+  from public.profiles
+  where id = p_profile_id
+  for update;
+
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  v_next := v_balance + p_amount;
+
+  update public.profiles
+  set points = v_next
+  where id = p_profile_id;
+
+  insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
+  values (p_profile_id, p_job_id, p_amount, v_next, coalesce(nullif(trim(p_reason), ''), 'alimtalk_refund'));
+
+  return jsonb_build_object('ok', true, 'balance', v_next);
+end;
+$$;
+
+revoke all on function public.update_my_activity_purpose(text) from public;
+grant execute on function public.update_my_activity_purpose(text) to authenticated;
+
+revoke all on function public.spend_points_for_alimtalk(uuid, integer, uuid, text) from public;
+grant execute on function public.spend_points_for_alimtalk(uuid, integer, uuid, text) to service_role;
+
+revoke all on function public.refund_points_for_alimtalk(uuid, integer, uuid, text) from public;
+grant execute on function public.refund_points_for_alimtalk(uuid, integer, uuid, text) to service_role;
 
 -- ---------------------------------------------------------------------------
 -- 슬라이드 광고 배너 · 세부 랜딩페이지 · 일반회원 기간제 권한 (1~6개월)

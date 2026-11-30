@@ -1,5 +1,6 @@
 export type MemberType = "company" | "freelancer";
 export type MemberStatus = "pending" | "approved" | "rejected";
+export type ActivityPurpose = "request" | "perform" | "both";
 export type JobStatus = "open" | "matched" | "cancelled" | "completed";
 export type BannerSlot = "top" | "bottom";
 
@@ -10,6 +11,8 @@ export type Profile = {
   contact_name: string;
   phone: string;
   base_location: string;
+  activity_purpose: ActivityPurpose;
+  points: number;
   status: MemberStatus;
   is_admin: boolean;
   created_at: string;
@@ -42,6 +45,9 @@ export type Job = {
   last_cancel_reason?: string | null;
   last_cancelled_at?: string | null;
   notified_count: number;
+  send_alimtalk?: boolean;
+  target_notify_count?: number;
+  points_charged?: number;
   created_at: string;
 };
 

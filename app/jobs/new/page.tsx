@@ -13,9 +13,12 @@ export default async function NewJobPage() {
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
-      <PageHeader title="의뢰 등록" description="현장 정보와 외주용역비를 등록하면 해당 지역 승인 회원에게 알림이 발송됩니다." />
+      <PageHeader
+        title="의뢰 등록"
+        description="현장 정보와 외주용역비를 입력하고 알림톡 발송 여부(건당 30P) 또는 앱 전용 등록(0P)을 선택합니다."
+      />
       {session.profile?.status === "approved" ? (
-        <JobForm />
+        <JobForm initialPoints={session.profile.points} />
       ) : (
         <div className="px-4 pt-4">
           <ApprovalGate status={session.profile?.status ?? null} />

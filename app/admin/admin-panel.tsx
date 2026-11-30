@@ -8,7 +8,8 @@ import { grantMemberAdPermission } from "@/app/actions/ads";
 import { BannerSlot } from "@/components/banner-slot";
 import { Notice, StatusPill, inputClass } from "@/components/ui";
 import { AD_DURATION_MONTHS_LIST, MAX_HOME_AD_SLIDES } from "@/lib/ads-constants";
-import { formatDateDot, formatPhone, shortSido } from "@/lib/format";
+import { formatDateDot, formatPhone, formatWon, shortSido } from "@/lib/format";
+import { activityPurposeLabel } from "@/lib/points-constants";
 import type {
   AdDurationMonths,
   AdPermission,
@@ -188,6 +189,14 @@ function MemberCard({
         <div className="flex justify-between gap-3">
           <dt className="text-[#5c6d7e]">소재지</dt>
           <dd className="text-right font-semibold text-[#122033]">{member.base_location}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-[#5c6d7e]">가입 목적</dt>
+          <dd className="text-right font-semibold text-[#092044]">{activityPurposeLabel(member.activity_purpose)}</dd>
+        </div>
+        <div className="flex justify-between gap-3">
+          <dt className="text-[#5c6d7e]">보유 포인트</dt>
+          <dd className="text-right font-bold tabular-nums text-[#092044]">{formatWon(member.points)}P</dd>
         </div>
       </dl>
       <p className="mt-3 text-xs leading-5 text-[#5c6d7e]">

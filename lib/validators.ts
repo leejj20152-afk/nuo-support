@@ -1,5 +1,7 @@
 import { WORK_TYPES, normalizePhone, seoulLocalToIso } from "@/lib/format";
+import { isActivityPurpose } from "@/lib/points-constants";
 import { isKnownRegion, uniqueRegions, type Region } from "@/lib/regions";
+import type { ActivityPurpose } from "@/lib/types";
 
 export function validateEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -25,6 +27,7 @@ export function optionalHttpUrl(value: string) {
 
 export function parseSignup(input: {
   memberType: string;
+  activityPurpose?: string;
   companyName: string;
   contactName: string;
   phone: string;
@@ -37,6 +40,12 @@ export function parseSignup(input: {
   if (input.memberType === "freelancer") memberType = "freelancer";
   else if (input.memberType === "company") memberType = "company";
   else return { ok: false as const, message: "회원 유형을 선택해 주세요." };
+
+  const rawPurpose = input.activityPurpose ?? "both";
+  if (!isActivityPurpose(rawPurpose)) {
+    return { ok: false as const, message: "가입 목적을 선택해 주세요." };
+  }
+  const activityPurpose: ActivityPurpose = rawPurpose;
 
   const companyName = memberType === "freelancer" ? "프리랜서" : input.companyName.trim();
   const contactName = input.contactName.trim();
@@ -72,7 +81,17 @@ export function parseSignup(input: {
 
   return {
     ok: true as const,
-    value: { memberType, companyName, contactName, phone, baseLocation, email, password: input.password, regions },
+    value: {
+      memberType,
+      activityPurpose,
+      companyName,
+      contactName,
+      phone,
+      baseLocation,
+      email,
+      password: input.password,
+      regions,
+    },
   };
 }
 

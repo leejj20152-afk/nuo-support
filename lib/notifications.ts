@@ -5,7 +5,14 @@ import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Job, MatchingMember, Profile } from "@/lib/types";
 
-export type NotifyMode = "sent" | "dry_run" | "empty" | "skipped" | "failed";
+export type NotifyMode = "sent" | "dry_run" | "empty" | "skipped" | "failed" | "app_only";
+
+export type NotifyOpenedResult = {
+  mode: NotifyMode;
+  sentCount: number;
+  dryRunCount: number;
+  failedCount: number;
+};
 
 async function loadRequester(profileId: string) {
   const admin = createAdminClient();
@@ -34,16 +41,20 @@ function openTemplateVariables(job: Pick<Job, "address_detail" | "visit_at" | "w
   };
 }
 
-export async function notifyJobOpened(job: Job, members: MatchingMember[], skipped: boolean): Promise<NotifyMode> {
-  if (skipped) return "skipped";
-  if (members.length === 0) return "empty";
+export async function notifyJobOpened(
+  job: Job,
+  members: MatchingMember[],
+  skipped: boolean,
+): Promise<NotifyOpenedResult> {
+  if (skipped) return { mode: "skipped", sentCount: 0, dryRunCount: 0, failedCount: 0 };
+  if (members.length === 0) return { mode: "empty", sentCount: 0, dryRunCount: 0, failedCount: 0 };
 
   const requester = await loadRequester(job.requester_id);
   const variables = openTemplateVariables(job, requester ? formatPhone(requester.phone) : "");
   const link = jobLink(job.id);
-  let dryRun = false;
-  let sent = false;
-  let failed = false;
+  let dryRunCount = 0;
+  let sentCount = 0;
+  let failedCount = 0;
 
   for (const member of members) {
     const text = [
@@ -63,15 +74,15 @@ export async function notifyJobOpened(job: Job, members: MatchingMember[], skipp
       variables,
     });
 
-    if (result.dryRun) dryRun = true;
-    else if (result.ok) sent = true;
-    else failed = true;
+    if (result.dryRun) dryRunCount += 1;
+    else if (result.ok) sentCount += 1;
+    else failedCount += 1;
   }
 
-  if (dryRun) return "dry_run";
-  if (sent) return "sent";
-  if (failed) return "failed";
-  return "dry_run";
+  const mode: NotifyMode =
+    sentCount > 0 ? "sent" : dryRunCount > 0 ? "dry_run" : failedCount > 0 ? "failed" : "empty";
+
+  return { mode, sentCount, dryRunCount, failedCount };
 }
 
 export async function notifyJobMatched(jobId: string) {

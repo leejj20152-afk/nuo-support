@@ -1,6 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import type { Banner, JobDetail, JobStatus, JobSummary, ProfileWithRegions } from "@/lib/types";
 
@@ -11,6 +12,9 @@ const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
 
 const MEMBER_COLUMNS =
+  "id, member_type, activity_purpose, points, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
+
+const LEGACY_MEMBER_COLUMNS =
   "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
 type RawJob = {
@@ -149,10 +153,40 @@ export async function getJobDetail(id: string) {
 
 export async function listMembers() {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const primary = await supabase
     .from("profiles")
     .select(MEMBER_COLUMNS)
     .order("created_at", { ascending: false });
+
+  let rawData: unknown = primary.data;
+  let error = primary.error;
+
+  if (
+    error &&
+    (error.code === "42703" ||
+      error.code === "PGRST204" ||
+      error.message.includes("activity_purpose") ||
+      error.message.includes("points"))
+  ) {
+    const retry = await supabase
+      .from("profiles")
+      .select(LEGACY_MEMBER_COLUMNS)
+      .order("created_at", { ascending: false });
+    rawData = retry.data;
+    error = retry.error;
+  }
+
   if (error) return { members: [] as ProfileWithRegions[], error: error.message };
-  return { members: (data ?? []) as ProfileWithRegions[], error: null };
+  const members = ((rawData ?? []) as Array<Partial<ProfileWithRegions>>).map((row) => ({
+    ...(row as ProfileWithRegions),
+    activity_purpose:
+      typeof row.activity_purpose === "string" && isActivityPurpose(row.activity_purpose)
+        ? row.activity_purpose
+        : "both",
+    points:
+      typeof row.points === "number" && Number.isFinite(row.points)
+        ? row.points
+        : INITIAL_SIGNUP_POINTS,
+  }));
+  return { members, error: null };
 }

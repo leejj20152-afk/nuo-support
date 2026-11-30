@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import { signUp } from "@/app/actions/auth";
 import { RegionPicker } from "@/components/region-picker";
 import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
+import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
+import { formatWon } from "@/lib/format";
 import type { Region } from "@/lib/regions";
-import type { MemberType } from "@/lib/types";
+import type { ActivityPurpose, MemberType } from "@/lib/types";
 
 const SIGNUP_REQUIRED_NOTICES = [
   "누오서포트는 기업명이 아닌 POS 대표님들의 운영 보조를 위한 단순 현장출동 의뢰 커뮤니티 입니다.",
@@ -27,6 +29,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const [noticesExpanded, setNoticesExpanded] = useState(!initialAgreed);
   const [showConsentWarning, setShowConsentWarning] = useState(false);
   const [memberType, setMemberType] = useState<MemberType>("company");
+  const [activityPurpose, setActivityPurpose] = useState<ActivityPurpose>("both");
   const [regions, setRegions] = useState<Region[]>([]);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -61,6 +64,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
         startTransition(async () => {
           const result = await signUp({
             memberType,
+            activityPurpose,
             companyName: String(form.get("companyName") ?? ""),
             contactName: String(form.get("contactName") ?? ""),
             phone: String(form.get("phone") ?? ""),
@@ -214,6 +218,37 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               })}
             </div>
 
+            <Field
+              label="가입·활동 목적"
+              hint="'의뢰 목적'만 선택하면 현장 출동 의뢰 알림톡 수신 대상에서 제외됩니다. 가입 후 내 정보에서 언제든 변경할 수 있습니다."
+            >
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
+                {ACTIVITY_PURPOSE_OPTIONS.map((option) => {
+                  const selected = activityPurpose === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => setActivityPurpose(option.value)}
+                      className={`h-11 rounded-lg text-xs font-bold transition-colors sm:text-sm ${
+                        selected
+                          ? "bg-[#092044] text-white shadow-xs"
+                          : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-2 rounded-lg border border-[#e5ebf1] bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[#122033]">
+                {ACTIVITY_PURPOSE_OPTIONS.find((item) => item.value === activityPurpose)?.shortDesc}{" "}
+                <span className="font-semibold text-[#092044]">
+                  {ACTIVITY_PURPOSE_OPTIONS.find((item) => item.value === activityPurpose)?.alimtalkNote}
+                </span>
+              </p>
+            </Field>
+
             <Field label="업체명" hint={memberType === "freelancer" ? "프리랜서는 업체명이 자동으로 입력됩니다." : undefined}>
               <input
                 name="companyName"
@@ -293,7 +328,8 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             </Field>
 
             <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3 text-xs leading-5 text-[#5c6d7e]">
-              가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>입니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
+              가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>이며, 신규 가입 완료 시 기본 무료{" "}
+              <strong className="font-bold text-[#092044]">{formatWon(INITIAL_SIGNUP_POINTS)}포인트</strong>가 지급됩니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
             </div>
           </section>
         </fieldset>

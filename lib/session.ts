@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
+import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient, hasRequestAuthCookie } from "@/lib/supabase/server";
@@ -21,7 +22,19 @@ export type SessionContext = {
 };
 
 const PROFILE_COLUMNS =
+  "id, member_type, activity_purpose, points, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
+
+const LEGACY_PROFILE_COLUMNS =
   "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
+
+function isMissingColumnError(message: string, code?: string) {
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("activity_purpose") ||
+    message.includes("points")
+  );
+}
 
 const signedOut: SessionContext = {
   configured: true,
@@ -154,11 +167,24 @@ async function loadProfile(id: string, includeRegions: boolean) {
     ? `${PROFILE_COLUMNS}, profile_regions(sido, sigungu)`
     : PROFILE_COLUMNS;
 
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("profiles")
     .select(selectColumns)
     .eq("id", id)
     .maybeSingle();
+
+  if (error && isMissingColumnError(error.message, error.code)) {
+    const legacyColumns = includeRegions
+      ? `${LEGACY_PROFILE_COLUMNS}, profile_regions(sido, sigungu)`
+      : LEGACY_PROFILE_COLUMNS;
+    const retry = await supabase
+      .from("profiles")
+      .select(legacyColumns)
+      .eq("id", id)
+      .maybeSingle();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     return {
@@ -173,10 +199,21 @@ async function loadProfile(id: string, includeRegions: boolean) {
     return { profile: null as Profile | null, regions: [] as RegionRow[], schemaMissing: false, error: null };
   }
 
-  const raw = data as unknown as Profile & { profile_regions?: RegionRow[] };
+  const raw = data as unknown as Partial<Profile> & { profile_regions?: RegionRow[] };
   const { profile_regions: regionRows, ...profileFields } = raw;
+  const normalizedProfile: Profile = {
+    ...(profileFields as Profile),
+    activity_purpose:
+      typeof profileFields.activity_purpose === "string" && isActivityPurpose(profileFields.activity_purpose)
+        ? profileFields.activity_purpose
+        : "both",
+    points:
+      typeof profileFields.points === "number" && Number.isFinite(profileFields.points)
+        ? profileFields.points
+        : INITIAL_SIGNUP_POINTS,
+  };
   return {
-    profile: profileFields as Profile,
+    profile: normalizedProfile,
     regions: Array.isArray(regionRows) ? regionRows : [],
     schemaMissing: false,
     error: null,

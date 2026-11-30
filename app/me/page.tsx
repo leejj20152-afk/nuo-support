@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
+import { PurposeSelector } from "@/app/me/purpose-selector";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMyAdPermission } from "@/lib/ads";
-import { displayLabel, formatDateDot, formatPhone, shortSido } from "@/lib/format";
+import { displayLabel, formatDateDot, formatPhone, formatWon, shortSido } from "@/lib/format";
+import { ALIMTALK_POINT_COST, activityPurposeLabel } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "내 정보" };
@@ -52,7 +54,7 @@ export default async function MePage() {
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
-      <PageHeader title="내 정보" description="등록된 회원 정보 및 활동 가능 지역 현황입니다." />
+      <PageHeader title="내 정보" description="등록된 회원 정보, 보유 포인트 및 활동 목적·지역 현황입니다." />
       {!profile ? (
         <div className="px-4 pt-4">
           <Notice tone="warn">프로필이 없습니다. Supabase에 schema.sql이 실행됐는지 확인해 주세요.</Notice>
@@ -76,8 +78,33 @@ export default async function MePage() {
               <Info label="연락처" value={formatPhone(profile.phone)} />
               <Info label="소재지" value={profile.base_location} />
               <Info label="이메일" value={session.user.email ?? "-"} />
+              <Info label="활동 목적" value={activityPurposeLabel(profile.activity_purpose)} />
             </dl>
           </section>
+
+          {/* 보유 포인트 카드 */}
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                  보유 포인트
+                </h3>
+                <p className="mt-2 text-2xl font-extrabold tracking-tight tabular-nums text-[#092044]">
+                  {formatWon(profile.points)}
+                  <span className="ml-1 text-base font-bold text-[#c89516]">P</span>
+                </p>
+              </div>
+              <span className="rounded-xl border border-[#c89516]/35 bg-[#fdf8ed] px-3 py-1.5 text-xs font-bold text-[#092044]">
+                알림톡 1건당 {ALIMTALK_POINT_COST}P
+              </span>
+            </div>
+            <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
+              의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며, 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
+            </p>
+          </section>
+
+          {/* 가입·활동 목적 변경 */}
+          <PurposeSelector initialPurpose={profile.activity_purpose} />
 
           {profile.status === "pending" ? (
             <Notice tone="warn">승인 대기 상태입니다. 관리자 승인 완료 후 의뢰 등록과 수락이 가능합니다.</Notice>

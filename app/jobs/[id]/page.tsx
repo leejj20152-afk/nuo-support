@@ -13,12 +13,17 @@ import type { JobDetail, MemberStatus } from "@/lib/types";
 
 export const metadata = { title: "현장 의뢰" };
 
-const notices: Record<NotifyMode, (count: number) => string> = {
-  sent: (count) => `의뢰를 등록했습니다. ${count}명에게 알림톡을 보냈습니다.`,
-  dry_run: (count) => `의뢰를 등록했습니다. 알림 ${count}건은 서버 콘솔에 dry-run으로 출력했습니다.`,
-  empty: () => "의뢰를 등록했습니다. 이 지역에 승인된 활동 회원이 없습니다.",
-  skipped: () => "의뢰를 등록했습니다. 서비스 롤 키가 없어 알림 대상을 조회하지 못했습니다.",
-  failed: () => "의뢰는 등록됐지만 알림톡 발송에 실패했습니다. 서버 로그를 확인해 주세요.",
+const notices: Record<NotifyMode, (count: number, charged: number) => string> = {
+  sent: (count, charged) =>
+    charged > 0
+      ? `의뢰를 등록했습니다. ${count}명에게 알림톡을 보냈습니다. (${formatWon(charged)}P 차감)`
+      : `의뢰를 등록했습니다. ${count}명에게 알림톡을 보냈습니다.`,
+  app_only: () => "의뢰를 등록했습니다. 알림톡 미발송으로 앱 의뢰 목록에만 등록되었습니다. (0P 차감)",
+  dry_run: (count) =>
+    `의뢰를 등록했습니다. 알림 ${count}건은 서버 콘솔에 dry-run으로 출력했으며 포인트는 차감되지 않았습니다.`,
+  empty: () => "의뢰를 등록했습니다. 이 지역에 알림톡 수신 대상 승인 회원이 없습니다. (0P 차감)",
+  skipped: () => "의뢰를 등록했습니다. 서비스 롤 키가 없어 알림 대상을 조회하지 못했습니다. (0P 차감)",
+  failed: () => "의뢰는 등록됐지만 알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 서버 로그를 확인해 주세요.",
 };
 
 export default async function JobPage({
@@ -26,7 +31,7 @@ export default async function JobPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ notice?: string; count?: string }>;
+  searchParams: Promise<{ notice?: string; count?: string; charged?: string }>;
 }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -44,6 +49,7 @@ export default async function JobPage({
 
   const noticeMode = query.notice as NotifyMode | undefined;
   const noticeCount = Number(query.count ?? 0);
+  const noticeCharged = Number(query.charged ?? 0);
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
@@ -63,7 +69,10 @@ export default async function JobPage({
           status={session.profile?.status ?? null}
           notice={
             result.job.isRequester && noticeMode && noticeMode in notices
-              ? notices[noticeMode](Number.isFinite(noticeCount) ? noticeCount : 0)
+              ? notices[noticeMode](
+                  Number.isFinite(noticeCount) ? noticeCount : 0,
+                  Number.isFinite(noticeCharged) ? noticeCharged : 0,
+                )
               : null
           }
         />
