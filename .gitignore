@@ -37,6 +37,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# local MCP config (contains access tokens)
+.cursor/mcp.json
+
 # supabase cli cache
 supabase/.temp
 

@@ -9,6 +9,7 @@ import {
   notifyJobCompleted,
   notifyJobMatched,
   notifyJobOpened,
+  type NotifyMode,
 } from "@/lib/notifications";
 import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
 import {
@@ -111,12 +112,48 @@ async function adjustPointsDirect(
   return { ok: false, code: "conflict" };
 }
 
-function spendPointsDirect(
+type SpendPointsResult =
+  | { ok: true; transactionId?: string }
+  | { ok: false; code: "insufficient_points"; balance?: number }
+  | { ok: false; code: "schema_missing" | "error" };
+
+/**
+ * 알림톡/LMS 발송 전 포인트 원자적 선차감 (RPC 우선, 미배포 환경은 낙관적 잠금 직접 차감).
+ */
+async function spendPoints(
   admin: NonNullable<ReturnType<typeof createAdminClient>>,
   profileId: string,
   amount: number,
-) {
-  return adjustPointsDirect(admin, profileId, -amount, null, "alimtalk_send");
+  jobId: string | null,
+  reason: string,
+): Promise<SpendPointsResult> {
+  const { data, error } = await admin.rpc("spend_points_for_alimtalk", {
+    p_profile_id: profileId,
+    p_amount: amount,
+    p_job_id: jobId,
+    p_reason: reason,
+  });
+
+  if (error) {
+    console.warn(`[jobs:spendPoints] RPC failed (${error.message}), attempting direct fallback`);
+    const direct = await adjustPointsDirect(admin, profileId, -amount, jobId, reason);
+    if (direct.ok) return { ok: true, transactionId: direct.transactionId };
+    if (direct.code === "insufficient_points") {
+      return { ok: false, code: "insufficient_points", balance: direct.balance };
+    }
+    return { ok: false, code: direct.code === "schema_missing" ? "schema_missing" : "error" };
+  }
+
+  const body = (data ?? {}) as { ok?: boolean; code?: string; balance?: number; transaction_id?: string };
+  if (body.ok) return { ok: true, transactionId: body.transaction_id };
+  if (body.code === "insufficient_points") {
+    return {
+      ok: false,
+      code: "insufficient_points",
+      balance: typeof body.balance === "number" ? body.balance : undefined,
+    };
+  }
+  return { ok: false, code: "error" };
 }
 
 export async function createJob(input: {
@@ -251,68 +288,27 @@ export async function createJob(input: {
     }
 
     // 포인트 원자적 선차감 (RPC 시도 후 직접 업데이트 폴백 지원)
-    let pointsDeducted = false;
-    let spendTransactionId: string | undefined;
-
-    const { data: spendData, error: spendError } = await admin.rpc("spend_points_for_alimtalk", {
-      p_profile_id: session.user.id,
-      p_amount: requiredPoints,
-      p_job_id: null,
-      p_reason: "alimtalk_send",
-    });
-
-    if (spendError) {
-      console.warn(`[jobs:createJob] spend_points_for_alimtalk RPC failed (${spendError.message}), attempting direct fallback`);
-      const direct = await spendPointsDirect(admin, session.user.id, requiredPoints);
-      if (!direct.ok) {
-        if (direct.code === "insufficient_points") {
-          return {
-            ok: false as const,
-            code: "insufficient_points" as const,
-            currentPoints: direct.balance,
-            requiredPoints,
-            message: "포인트를 충전 후 사용해주세요.",
-          };
-        }
+    const spend = await spendPoints(admin, session.user.id, requiredPoints, null, "alimtalk_send");
+    if (!spend.ok) {
+      if (spend.code === "insufficient_points") {
         return {
           ok: false as const,
-          code: "spend_failed" as const,
-          message:
-            direct.code === "schema_missing"
-              ? "포인트 차감 설정이 준비되지 않아 알림톡을 발송할 수 없습니다. '알림톡 미발송'으로 등록하거나 관리자에게 문의해 주세요."
-              : "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+          code: "insufficient_points" as const,
+          currentPoints: spend.balance ?? session.profile.points,
+          requiredPoints,
+          message: "포인트를 충전 후 사용해주세요.",
         };
       }
-      pointsDeducted = true;
-      spendTransactionId = direct.transactionId;
-    } else {
-      const spendBody = (spendData ?? {}) as {
-        ok?: boolean;
-        code?: string;
-        balance?: number;
-        transaction_id?: string;
+      return {
+        ok: false as const,
+        code: "spend_failed" as const,
+        message:
+          spend.code === "schema_missing"
+            ? "포인트 차감 설정이 준비되지 않아 알림톡을 발송할 수 없습니다. '알림톡 미발송'으로 등록하거나 관리자에게 문의해 주세요."
+            : "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
       };
-
-      if (!spendBody.ok) {
-        if (spendBody.code === "insufficient_points") {
-          return {
-            ok: false as const,
-            code: "insufficient_points" as const,
-            currentPoints: typeof spendBody.balance === "number" ? spendBody.balance : session.profile.points,
-            requiredPoints,
-            message: "포인트를 충전 후 사용해주세요.",
-          };
-        }
-        return {
-          ok: false as const,
-          code: "spend_failed" as const,
-          message: "포인트 확인 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-        };
-      }
-
-      pointsDeducted = true;
-      spendTransactionId = spendBody.transaction_id;
     }
+    const spendTransactionId = spend.transactionId;
 
     // 의뢰 등록 (실패 시 선차감 포인트 전액 즉시 환불)
     const inserted = await insertJobRow(
@@ -335,9 +331,7 @@ export async function createJob(input: {
     );
 
     if (!inserted.ok) {
-      if (pointsDeducted) {
-        await refundPoints(admin, session.user.id, requiredPoints, null, "job_insert_failed_refund");
-      }
+      await refundPoints(admin, session.user.id, requiredPoints, null, "job_insert_failed_refund");
       return {
         ok: false as const,
         code: "insert_failed" as const,
@@ -536,34 +530,93 @@ export async function cancelJob(jobId: string, reason: string) {
   }
 
   await notifyJobCancelled(jobId, session.user.id, cleanReason);
-  const matched = await findMatchingMembers(body.sido, body.sigungu, body.requester_id);
-  const recipients = matched.members.filter((member) => member.profile_id !== session.user?.id);
-  let mode: "sent" | "dry_run" | "empty" | "skipped" | "failed" | "app_only" = "empty";
-  let sentCount = 0;
-  if (recipients.length > 0) {
-    const admin = createAdminClient();
-    const { data: job } = admin
-      ? await admin.from("jobs").select("*").eq("id", jobId).maybeSingle()
-      : { data: null };
-    if (job) {
-      const notifyResult = await notifyJobOpened(job as Job, recipients, matched.skipped);
-      mode = notifyResult.mode;
-      sentCount = notifyResult.sentCount;
-      if (!matched.skipped && admin) {
-        await admin.from("jobs").update({ notified_count: sentCount }).eq("id", jobId);
-      }
-    }
-  }
+  const resend = await resendOpenedNotice(jobId, body.requester_id, body.sido, body.sigungu, session.user.id);
 
   revalidatePath("/");
   revalidatePath("/jobs");
+  revalidatePath("/me");
   revalidatePath(`/jobs/${jobId}`);
-  const sentText = mode === "sent"
-    ? `${sentCount}명에게 다시 알림톡을 보냈습니다.`
-    : mode === "dry_run"
-      ? `${recipients.length}명 재알림은 서버 콘솔에 dry-run으로 남았습니다.`
-      : "이 지역에 다시 알릴 다른 승인 회원이 없습니다.";
+  const sentText =
+    resend.mode === "sent"
+      ? `${resend.sentCount}명에게 다시 알림톡을 보냈습니다.`
+      : resend.mode === "dry_run"
+        ? "재알림은 서버 콘솔에 dry-run으로 남았습니다."
+        : resend.mode === "app_only"
+          ? "알림톡 미발송 의뢰라 앱 목록에만 다시 공개했습니다."
+          : resend.mode === "insufficient_points"
+            ? "의뢰자 포인트가 부족해 알림톡 재발송 없이 앱 목록에만 다시 공개했습니다."
+            : "이 지역에 다시 알릴 다른 승인 회원이 없습니다.";
   return { ok: true as const, message: `수락을 취소하고 의뢰를 다시 열었습니다. ${sentText}` };
+}
+
+/**
+ * 매칭 취소로 다시 열린 의뢰의 알림톡/LMS 재발송.
+ * 재발송도 의뢰자 포인트를 건당 차감하며, 의뢰자가 처음 선택한 발송 인원과 보유 포인트 범위를 넘지 않습니다.
+ */
+async function resendOpenedNotice(
+  jobId: string,
+  requesterId: string,
+  sido: string,
+  sigungu: string,
+  cancellerId: string,
+): Promise<{ mode: NotifyMode | "insufficient_points"; sentCount: number }> {
+  const admin = createAdminClient();
+  if (!admin) return { mode: "skipped", sentCount: 0 };
+
+  const { data: jobRow } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
+  if (!jobRow) return { mode: "empty", sentCount: 0 };
+  const job = jobRow as Job;
+  if (job.send_alimtalk === false) return { mode: "app_only", sentCount: 0 };
+
+  const matched = await findMatchingMembers(sido, sigungu, requesterId);
+  if (matched.skipped) return { mode: "skipped", sentCount: 0 };
+  const recipients = matched.members.filter((member) => member.profile_id !== cancellerId);
+  if (recipients.length === 0) return { mode: "empty", sentCount: 0 };
+
+  const { data: requester } = await admin.from("profiles").select("points").eq("id", requesterId).maybeSingle();
+  const balance = typeof requester?.points === "number" ? requester.points : 0;
+  const paidCount = (job.target_notify_count ?? 0) > 0 ? job.target_notify_count ?? 0 : job.notified_count ?? 0;
+  const count = Math.min(recipients.length, paidCount, Math.floor(balance / ALIMTALK_POINT_COST));
+  if (count <= 0) {
+    return { mode: paidCount > 0 ? "insufficient_points" : "empty", sentCount: 0 };
+  }
+
+  const targets = selectHighRatedThenRandom(
+    recipients,
+    count,
+    (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
+  );
+  const requiredPoints = targets.length * ALIMTALK_POINT_COST;
+  const spend = await spendPoints(admin, requesterId, requiredPoints, jobId, "alimtalk_resend");
+  if (!spend.ok) {
+    return { mode: spend.code === "insufficient_points" ? "insufficient_points" : "failed", sentCount: 0 };
+  }
+
+  const notifyResult = await notifyJobOpened(job, targets, false);
+  const refundAmount = Math.max(0, targets.length - notifyResult.sentCount) * ALIMTALK_POINT_COST;
+  if (refundAmount > 0) {
+    await refundPoints(
+      admin,
+      requesterId,
+      refundAmount,
+      jobId,
+      notifyResult.dryRunCount > 0 ? "alimtalk_dry_run_refund" : "alimtalk_failed_refund",
+    );
+  }
+
+  const chargedPoints = notifyResult.sentCount * ALIMTALK_POINT_COST;
+  const { error: updateErr } = await admin
+    .from("jobs")
+    .update({
+      notified_count: notifyResult.sentCount,
+      points_charged: (job.points_charged ?? 0) + chargedPoints,
+    })
+    .eq("id", jobId);
+  if (updateErr && isMissingColumnError(updateErr.message, updateErr.code)) {
+    await admin.from("jobs").update({ notified_count: notifyResult.sentCount }).eq("id", jobId);
+  }
+
+  return { mode: notifyResult.mode, sentCount: notifyResult.sentCount };
 }
 
 /**

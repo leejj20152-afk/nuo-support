@@ -137,7 +137,7 @@ export default async function MePage() {
               </span>
             </div>
             <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
-              의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며, 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
+              의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며(매칭 취소 후 재발송 포함, 발송 실패 건은 환불), 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
             </p>
           </section>
 
