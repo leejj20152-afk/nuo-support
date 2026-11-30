@@ -9,7 +9,7 @@ import { ApplicantSelectionList } from "@/components/applicant-selection-list";
 import { JobRatingCard } from "@/components/job-rating-card";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { ConfirmModal, Modal, StatusPill } from "@/components/ui";
-import { formatWon, shortSido } from "@/lib/format";
+import { formatDateDot, formatWon, shortSido } from "@/lib/format";
 import { getRatingEligibility } from "@/lib/kst";
 import { formatStars5, score10ToStars5 } from "@/lib/rating-utils";
 import type { JobSummary } from "@/lib/types";
@@ -136,6 +136,12 @@ export function JobCard({
               </span>
               <span className="whitespace-nowrap text-xs font-medium text-[#475569]">
                 {regionText}
+              </span>
+              <span className="text-[#cbd5e1]" aria-hidden="true">
+                ·
+              </span>
+              <span className="whitespace-nowrap text-[10.5px] font-medium text-[#94a3b8]">
+                {job.created_at ? formatDateDot(job.created_at) : "-"} 등록
               </span>
             </div>
 
