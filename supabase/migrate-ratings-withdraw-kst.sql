@@ -274,6 +274,7 @@ grant execute on function public.complete_job(uuid) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 7. 탈퇴 회원 제외가 반영된 matching_members / accept_job / apply_for_job
+--    (이 파일 재실행 후에는 supabase/migrate-job-applications-fix.sql 을 이어서 실행해 최신 apply_for_job·accept_job 차단을 유지)
 -- ---------------------------------------------------------------------------
 
 create or replace function public.matching_members(

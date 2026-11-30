@@ -588,6 +588,16 @@ async function maybeRefundPointsOnRequesterCancel(
   });
 }
 
+const APPLY_RPC_REJECTIONS: Record<
+  string,
+  { code: "unauthenticated" | "not_approved" | "not_found" | "not_open"; message: string }
+> = {
+  unauthenticated: { code: "unauthenticated", message: "로그인한 뒤 작업희망을 신청할 수 있습니다." },
+  not_approved: { code: "not_approved", message: "승인된 회원만 작업을 희망할 수 있습니다." },
+  not_found: { code: "not_found", message: "삭제되었거나 존재하지 않는 의뢰입니다." },
+  not_open: { code: "not_open", message: "요청중 상태의 의뢰만 작업을 희망할 수 있습니다." },
+};
+
 /**
  * '요청중(open)' 의뢰 박스의 '작업희망' 버튼 클릭 액션.
  * - 클릭한 회원 ID(session.user.id)와 의뢰 등록자 ID(job.requester_id)가 같으면 즉시 중단하고
@@ -683,9 +693,15 @@ export async function applyForJob(jobId: string) {
           ? "이미 작업희망을 신청한 의뢰입니다."
           : "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
       };
-    } else {
-      console.warn(`[jobs:applyForJob] RPC returned not ok:`, body);
     }
+
+    console.warn(`[jobs:applyForJob] RPC returned not ok:`, body);
+    const rejection = APPLY_RPC_REJECTIONS[body.code ?? ""];
+    return {
+      ok: false as const,
+      code: rejection?.code ?? ("error" as const),
+      message: rejection?.message ?? "작업희망 접수 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+    };
   }
 
   // 2차 폴백: RPC 미반영 환경에서 서비스 롤 또는 일반 클라이언트로 job_applications 직접 기록
@@ -712,12 +728,26 @@ export async function applyForJob(jobId: string) {
   });
 
   if (insertErr) {
+    if (insertErr.code === "23505") {
+      return {
+        ok: true as const,
+        code: "already_applied" as const,
+        message: "이미 작업희망을 신청한 의뢰입니다.",
+      };
+    }
     console.error(`[jobs:applyForJob] job_applications direct insert error:`, insertErr);
     if (insertErr.code === "42P01" || insertErr.code === "PGRST205") {
       return {
         ok: false as const,
         code: "error" as const,
         message: "작업희망 테이블이 데이터베이스에 준비되지 않았습니다. 관리자에게 문의해 주세요.",
+      };
+    }
+    if (insertErr.code === "42501") {
+      return {
+        ok: false as const,
+        code: "error" as const,
+        message: "작업희망 저장 권한이 데이터베이스에 설정되지 않았습니다. 관리자에게 문의해 주세요.",
       };
     }
     return {

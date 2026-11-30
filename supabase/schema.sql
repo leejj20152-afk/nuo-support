@@ -1484,6 +1484,9 @@ create index if not exists job_applications_job_idx
 create index if not exists job_applications_applicant_idx
   on public.job_applications (applicant_id, created_at desc);
 
+revoke all on public.job_applications from anon;
+grant select, insert, update, delete on public.job_applications to authenticated, service_role;
+
 alter table public.job_applications enable row level security;
 
 drop policy if exists job_applications_select on public.job_applications;
@@ -1504,6 +1507,20 @@ create policy job_applications_insert on public.job_applications
   for insert to authenticated
   with check (
     applicant_id = auth.uid()
+    and status = 'pending'
+    and exists (
+      select 1 from public.profiles p
+      where p.id = auth.uid()
+        and p.status = 'approved'
+        and p.withdrawn_at is null
+    )
+    and exists (
+      select 1 from public.jobs j
+      where j.id = job_applications.job_id
+        and j.status = 'open'
+        and j.completed_at is null
+        and j.requester_id <> auth.uid()
+    )
   );
 
 drop policy if exists job_applications_update on public.job_applications;
@@ -1512,6 +1529,19 @@ create policy job_applications_update on public.job_applications
   using (
     public.is_admin_user()
     or applicant_id = auth.uid()
+    or exists (
+      select 1 from public.jobs j
+      where j.id = job_applications.job_id
+        and j.requester_id = auth.uid()
+    )
+  );
+
+drop policy if exists job_applications_delete on public.job_applications;
+create policy job_applications_delete on public.job_applications
+  for delete to authenticated
+  using (
+    public.is_admin_user()
+    or (applicant_id = auth.uid() and status = 'pending')
     or exists (
       select 1 from public.jobs j
       where j.id = job_applications.job_id
@@ -1537,7 +1567,7 @@ begin
   end if;
 
   select * into v_me from public.profiles where id = v_uid;
-  if not found or v_me.status <> 'approved' then
+  if not found or v_me.status <> 'approved' or v_me.withdrawn_at is not null then
     return jsonb_build_object('ok', false, 'code', 'not_approved');
   end if;
 
@@ -1564,15 +1594,23 @@ begin
     return jsonb_build_object('ok', true, 'code', 'already_applied', 'application_id', v_existing_id);
   end if;
 
-  insert into public.job_applications (job_id, applicant_id, status)
-  values (p_job_id, v_uid, 'pending')
-  returning id into v_app_id;
+  begin
+    insert into public.job_applications (job_id, applicant_id, status)
+    values (p_job_id, v_uid, 'pending')
+    returning id into v_app_id;
+  exception when unique_violation then
+    select id into v_existing_id
+    from public.job_applications
+    where job_id = p_job_id and applicant_id = v_uid;
+    return jsonb_build_object('ok', true, 'code', 'already_applied', 'application_id', v_existing_id);
+  end;
 
   return jsonb_build_object('ok', true, 'code', 'applied', 'application_id', v_app_id);
 end;
 $$;
 
 revoke all on function public.apply_for_job(uuid) from public;
+revoke all on function public.apply_for_job(uuid) from anon;
 grant execute on function public.apply_for_job(uuid) to authenticated;
 
 create or replace function public.select_job_applicant(p_job_id uuid, p_applicant_id uuid)

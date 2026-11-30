@@ -1,5 +1,6 @@
 -- 누오서포트(NUO Support) 작업희망(job_applications) · 의뢰자 본인 지원 차단 · 의뢰자 전용 취소(완전 삭제) 마이그레이션
 -- Supabase SQL Editor에서 실행합니다. 다시 실행해도 안전(idempotent)합니다.
+-- 이 파일을 다시 실행했다면 반드시 supabase/migrate-job-applications-fix.sql 도 이어서 실행해야 최신 RLS·권한·RPC가 유지됩니다.
 
 -- ---------------------------------------------------------------------------
 -- 1. 작업희망 지원 테이블 (job_applications)
