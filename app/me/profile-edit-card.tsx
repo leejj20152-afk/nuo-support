@@ -32,8 +32,6 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
   const [message, setMessage] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
 
-  const [companyName, setCompanyName] = useState(profile.companyName);
-  const [businessNumber, setBusinessNumber] = useState(formatBusinessNumber(profile.businessNumber ?? ""));
   const [contactName, setContactName] = useState(profile.contactName);
   const [phone, setPhone] = useState(profile.phone);
   const [companyPhone, setCompanyPhone] = useState(formatLandlineOrPhone(profile.companyPhone ?? ""));
@@ -43,8 +41,6 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
   const [selectedRegions, setSelectedRegions] = useState<Region[]>(regions);
 
   function resetForm() {
-    setCompanyName(profile.companyName);
-    setBusinessNumber(formatBusinessNumber(profile.businessNumber ?? ""));
     setContactName(profile.contactName);
     setPhone(profile.phone);
     setCompanyPhone(formatLandlineOrPhone(profile.companyPhone ?? ""));
@@ -58,8 +54,6 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
     setMessage(null);
     startTransition(async () => {
       const result = await updateMyProfile({
-        companyName,
-        businessNumber,
         contactName,
         phone,
         companyPhone,
@@ -98,7 +92,7 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
       </div>
       {!editing ? (
         <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
-          업체명·사업자번호·담당자·연락처·주소지·활동 가능 지역을 직접 수정할 수 있습니다. 회원 유형과 이메일은 변경할 수 없습니다.
+          담당자·연락처·주소지·활동 가능 지역을 직접 수정할 수 있습니다. 최초 가입 시 등록한 업체명·사업자번호와 회원 유형·이메일은 변경할 수 없습니다.
         </p>
       ) : null}
       {message ? (
@@ -109,24 +103,22 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
 
       {editing ? (
         <div className="mt-4 space-y-4">
-          <Field label="업체명" hint={isFreelancer ? "프리랜서는 업체명이 '프리랜서'로 고정됩니다." : undefined}>
+          <Field label="업체명" hint="최초 가입 시 등록한 업체명은 수정할 수 없습니다.">
             <input
-              value={isFreelancer ? "프리랜서" : companyName}
-              onChange={(event) => setCompanyName(event.target.value)}
-              readOnly={isFreelancer}
-              maxLength={80}
-              className={`${inputClass} ${isFreelancer ? "bg-[#f8fafc] text-[#5c6d7e]" : ""}`}
+              value={isFreelancer ? "프리랜서" : profile.companyName}
+              readOnly
+              aria-readonly="true"
+              className={`${inputClass} bg-[#f1f5f9] text-[#5c6d7e]`}
             />
           </Field>
 
           {!isFreelancer ? (
-            <Field label="사업자번호" hint="숫자 10자리를 입력하면 하이픈(-)이 자동 표시됩니다.">
+            <Field label="사업자번호" hint="최초 가입 시 등록한 사업자번호는 수정할 수 없습니다.">
               <input
-                inputMode="numeric"
-                value={businessNumber}
-                onChange={(event) => setBusinessNumber(formatBusinessNumber(event.target.value))}
-                placeholder="123-45-67890"
-                className={`${inputClass} tabular-nums`}
+                value={formatBusinessNumber(profile.businessNumber ?? "") || "-"}
+                readOnly
+                aria-readonly="true"
+                className={`${inputClass} bg-[#f1f5f9] tabular-nums text-[#5c6d7e]`}
               />
             </Field>
           ) : null}

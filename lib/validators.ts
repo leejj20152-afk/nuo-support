@@ -172,11 +172,7 @@ export function parseSignup(input: {
   };
 }
 
-export function parseProfileUpdate(
-  memberType: "company" | "freelancer",
-  input: {
-    companyName: string;
-    businessNumber?: string;
+export function parseProfileUpdate(input: {
     contactName: string;
     phone: string;
     companyPhone: string;
@@ -184,10 +180,7 @@ export function parseProfileUpdate(
     companyAddress: string;
     companyAddressDetail?: string;
     regions: Region[];
-  },
-) {
-  const companyName = memberType === "freelancer" ? "프리랜서" : input.companyName.trim();
-  const businessNumber = memberType === "freelancer" ? null : normalizeBusinessNumber(input.businessNumber ?? "");
+}) {
   const contactName = input.contactName.trim();
   const phone = normalizePhone(input.phone);
   const companyPhone = normalizePhone(input.companyPhone);
@@ -196,12 +189,6 @@ export function parseProfileUpdate(
   const companyAddressDetail = (input.companyAddressDetail ?? "").trim();
   const regions = uniqueRegions(input.regions);
 
-  if (memberType === "company" && (companyName.length < 2 || companyName.length > 80)) {
-    return { ok: false as const, message: "업체명을 2자 이상 입력해 주세요." };
-  }
-  if (memberType === "company" && (!businessNumber || !validateBusinessNumber(businessNumber))) {
-    return { ok: false as const, message: "사업자번호 10자리를 정확히 입력해 주세요." };
-  }
   if (contactName.length < 2 || contactName.length > 40) {
     return { ok: false as const, message: "담당자 이름을 2자 이상 입력해 주세요." };
   }
@@ -227,8 +214,6 @@ export function parseProfileUpdate(
   return {
     ok: true as const,
     value: {
-      companyName,
-      businessNumber,
       contactName,
       phone,
       companyPhone,

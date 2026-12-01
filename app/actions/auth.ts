@@ -447,12 +447,11 @@ const PROFILE_UPDATE_REJECTIONS: Record<string, string> = {
 };
 
 /**
- * 내 정보에서 본인 업체·연락처·주소·활동 지역을 수정합니다.
- * 회원 유형·승인 상태·포인트·관리자 여부는 바꾸지 않으며, update_my_profile RPC가 auth.uid() 본인 행만 갱신합니다.
+ * 내 정보에서 본인 연락처·주소·활동 지역을 수정합니다.
+ * 최초 가입 시 등록한 업체명·사업자번호와 회원 유형·승인 상태·포인트·관리자 여부는 바꾸지 않으며,
+ * update_my_profile RPC가 auth.uid() 본인 행만 갱신합니다.
  */
 export async function updateMyProfile(input: {
-  companyName: string;
-  businessNumber?: string;
   contactName: string;
   phone: string;
   companyPhone: string;
@@ -469,14 +468,12 @@ export async function updateMyProfile(input: {
     return { ok: false as const, message: PROFILE_UPDATE_REJECTIONS.unauthenticated };
   }
 
-  const parsed = parseProfileUpdate(session.profile.member_type, input);
+  const parsed = parseProfileUpdate(input);
   if (!parsed.ok) return parsed;
   const value = parsed.value;
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("update_my_profile", {
-    p_company_name: value.companyName,
-    p_business_number: value.businessNumber,
     p_contact_name: value.contactName,
     p_phone: value.phone,
     p_company_phone: value.companyPhone,

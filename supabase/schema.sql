@@ -1937,8 +1937,8 @@ grant execute on function public.withdraw_my_account(text) to authenticated;
 --    - job_applications / job_ratings 는 FK ON DELETE CASCADE, point_transactions.job_id 는 SET NULL(포인트 원장 보존)
 --    - 매칭 작업자의 누적 별점·평가 건수·수행 완료 건수를 job_ratings/jobs 기준으로 재집계
 --    - 의뢰자 본인 '요청중' 삭제(delete_requester_job)는 변경하지 않습니다.
--- 3) update_my_profile(...): 로그인 회원 본인 프로필과 활동 지역을 한 트랜잭션으로 수정
---    - 회원 유형·승인 상태·포인트·관리자 여부는 변경하지 않습니다.
+-- 3) update_my_profile(...): 로그인 회원 본인 연락처·주소·활동 지역을 한 트랜잭션으로 수정
+--    - 최초 가입 시 등록한 업체명·사업자번호와 회원 유형·승인 상태·포인트·관리자 여부는 변경하지 않습니다.
 
 create table if not exists public.admin_job_deletions (
   id uuid primary key default gen_random_uuid(),
@@ -2015,9 +2015,9 @@ $$;
 revoke all on function public.admin_delete_job(uuid, text) from public, anon;
 grant execute on function public.admin_delete_job(uuid, text) to authenticated, service_role;
 
+drop function if exists public.update_my_profile(text, text, text, text, text, text, text, text, text, jsonb);
+
 create or replace function public.update_my_profile(
-  p_company_name text,
-  p_business_number text,
   p_contact_name text,
   p_phone text,
   p_company_phone text,
@@ -2059,9 +2059,7 @@ begin
   end if;
 
   update public.profiles
-  set company_name = case when v_profile.member_type = 'freelancer' then '프리랜서' else p_company_name end,
-      business_number = case when v_profile.member_type = 'freelancer' then null else p_business_number end,
-      contact_name = p_contact_name,
+  set contact_name = p_contact_name,
       phone = p_phone,
       company_phone = p_company_phone,
       postcode = p_postcode,
@@ -2085,7 +2083,7 @@ exception
 end;
 $$;
 
-revoke all on function public.update_my_profile(text, text, text, text, text, text, text, text, text, jsonb) from public, anon;
-grant execute on function public.update_my_profile(text, text, text, text, text, text, text, text, text, jsonb) to authenticated;
+revoke all on function public.update_my_profile(text, text, text, text, text, text, text, jsonb) from public, anon;
+grant execute on function public.update_my_profile(text, text, text, text, text, text, text, jsonb) to authenticated;
 
 notify pgrst, 'reload schema';
