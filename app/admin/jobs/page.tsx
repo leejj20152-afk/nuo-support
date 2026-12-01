@@ -31,8 +31,8 @@ export default async function AdminJobsPage() {
         description="모든 상태(요청중·진행중·작업완료)의 의뢰를 조회하고, 필요한 경우 관리자 권한으로 영구삭제합니다."
       />
       <div className="px-4 pt-3">
-        <Link href="/admin" prefetch className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2">
-          ← 승인 · 광고 관리로 돌아가기
+        <Link href="/admin/settings" prefetch className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2">
+          ← 관리자 설정으로 돌아가기
         </Link>
       </div>
       {error ? (

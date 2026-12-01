@@ -190,15 +190,17 @@ function JobBody({
       {job.isRequester && job.status === "open" && !job.lastCancelledAt ? <Notice>작업희망 신청을 기다리는 중입니다. 지원자가 1명이어도 아래에서 직접 선택해야 매칭이 확정됩니다.</Notice> : null}
       {job.completedAt ? <Notice tone="ok">작업 완료가 보고되었습니다.</Notice> : null}
       {job.completedAt && (job.isRequester || job.isAccepter) ? (
-        <JobRatingCard
-          jobId={job.id}
-          completedAt={job.completedAt}
-          isRequester={job.isRequester}
-          isAccepter={job.isAccepter}
-          workerLabel={job.accepterLabel}
-          initialScore={job.jobRating?.score ?? null}
-          initialRatedAt={job.jobRating?.createdAt ?? null}
-        />
+        <div id="job-rating" className="scroll-mt-4">
+          <JobRatingCard
+            jobId={job.id}
+            completedAt={job.completedAt}
+            isRequester={job.isRequester}
+            isAccepter={job.isAccepter}
+            workerLabel={job.accepterLabel}
+            initialScore={job.jobRating?.score ?? null}
+            initialRatedAt={job.jobRating?.createdAt ?? null}
+          />
+        </div>
       ) : null}
       {job.showContacts ? <ContactCards job={job} /> : null}
       {job.isRequester ? (

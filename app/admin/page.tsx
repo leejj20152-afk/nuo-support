@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { AdminPanel } from "@/app/admin/admin-panel";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader } from "@/components/ui";
@@ -35,6 +36,11 @@ export default async function AdminPage() {
         title="승인 · 광고 관리"
         description="가입 승인 처리, 일반회원 광고 권한(1~6개월) 부여, 홈 슬라이드 배너를 관리합니다."
       />
+      <div className="px-4 pt-3">
+        <Link href="/admin/settings" prefetch className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2">
+          ← 관리자 설정으로 돌아가기
+        </Link>
+      </div>
       {error ? (
         <div className="px-4 pt-4">
           <Notice tone="danger">회원 목록을 불러오지 못했습니다.</Notice>

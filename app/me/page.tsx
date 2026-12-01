@@ -11,6 +11,7 @@ import { WithdrawAccountSection } from "@/app/me/withdraw-account-section";
 import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
+import { ADMIN_MENU_GROUPS } from "@/lib/admin-menu";
 import { getMyAdPermission } from "@/lib/ads";
 import {
   getProfileActivitySchedule,
@@ -273,29 +274,19 @@ export default async function MePage() {
           ) : null}
 
           {profile.is_admin ? (
-            <div className="grid grid-cols-2 gap-2">
+            <section className="rounded-2xl border border-[#c89516]/40 bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+              <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">관리자 전용</h3>
+              <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
+                {ADMIN_MENU_GROUPS.flatMap((group) => group.items.map((item) => item.title)).join(" · ")}
+              </p>
               <Link
-                href="/admin"
+                href="/admin/settings"
                 prefetch
-                className="flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white active:bg-[#123163]"
+                className="mt-3.5 flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
               >
-                관리자 승인·권한
+                관리자 설정
               </Link>
-              <Link
-                href="/ads/manage"
-                prefetch
-                className="flex h-12 items-center justify-center rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] text-sm font-bold text-[#092044] active:bg-[#f8efe0]"
-              >
-                슬라이드 광고 관리
-              </Link>
-              <Link
-                href="/admin/jobs"
-                prefetch
-                className="col-span-2 flex h-12 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] active:bg-[#f8fafc]"
-              >
-                의뢰 관리 · 영구삭제
-              </Link>
-            </div>
+            </section>
           ) : null}
         </div>
       )}

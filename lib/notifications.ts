@@ -197,6 +197,46 @@ export async function notifyJobCompleted(jobId: string, accepterId: string) {
   }
 }
 
+/**
+ * 별점 평가가 열린(작업 완료 익일 12:00 KST) 미평가 의뢰의 의뢰자에게 평가 안내 푸시를 보냅니다.
+ * claim_rating_reminders RPC가 발송 대상을 선점·기록하므로 같은 의뢰에는 한 번만 발송됩니다.
+ */
+export async function sendRatingOpenReminders() {
+  const admin = createAdminClient();
+  if (!admin) return { ok: false as const, message: "서비스 롤 키가 설정되지 않았습니다." };
+
+  const { data, error } = await admin.rpc("claim_rating_reminders", { p_limit: 200, p_lookback_hours: 72 });
+  if (error) {
+    console.error(`[push:ratingOpen] 대상 선점 실패 (${error.message})`);
+    return { ok: false as const, message: "평가 안내 대상을 조회하지 못했습니다." };
+  }
+
+  const targets = (data ?? []) as Array<{
+    job_id: string;
+    requester_id: string;
+    sido: string;
+    sigungu: string;
+    work_type: string;
+    worker_label: string;
+  }>;
+  let sent = 0;
+  for (const target of targets) {
+    try {
+      const push = await sendPushToProfile(target.requester_id, {
+        title: "별점 평가가 열렸습니다",
+        body: `${shortSido(target.sido)} ${target.sigungu} ${target.work_type} 작업(${target.worker_label})의 별점 평가가 가능합니다.\n작업자 평가를 남겨 주세요.`,
+        url: `/jobs/${target.job_id}#job-rating`,
+        tag: `job-rating-open-${target.job_id}`,
+      });
+      if (push.mode === "sent") sent += 1;
+      console.info(`[push:ratingOpen] job=${target.job_id} requester=${target.requester_id} mode=${push.mode} sent=${push.sentCount}`);
+    } catch (err) {
+      console.error(`[push:ratingOpen] 푸시 발송 실패 job=${target.job_id}:`, err);
+    }
+  }
+  return { ok: true as const, claimed: targets.length, sent };
+}
+
 /** 작업자가 '작업 완료 보고'를 누르면 의뢰자 기기로 웹 푸시를 보냅니다. 실패해도 예외를 던지지 않습니다. */
 async function pushJobCompletedToRequester(jobId: string, accepterId: string) {
   try {
