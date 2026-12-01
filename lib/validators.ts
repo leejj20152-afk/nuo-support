@@ -21,8 +21,16 @@ export function validateCompanyPhone(phoneDigits: string) {
   return /^(0\d{8,11}|1[568]\d{6})$/.test(phoneDigits);
 }
 
+const BUSINESS_NUMBER_WEIGHTS = [1, 3, 7, 1, 3, 7, 1, 3, 5];
+
+/** 사업자등록번호 10자리 형식과 국세청 체크디지트(마지막 자리)를 검증합니다. */
 export function validateBusinessNumber(digits: string) {
-  return /^\d{10}$/.test(digits);
+  if (!/^\d{10}$/.test(digits)) return false;
+  const d = digits.split("").map(Number);
+  let sum = 0;
+  for (let i = 0; i < 9; i += 1) sum += d[i] * BUSINESS_NUMBER_WEIGHTS[i];
+  sum += Math.floor((d[8] * 5) / 10);
+  return (10 - (sum % 10)) % 10 === d[9];
 }
 
 export function optionalHttpUrl(value: string) {
@@ -96,8 +104,11 @@ export function parseSignup(input: {
     return { ok: false as const, message: "업체명을 2자 이상 입력해 주세요." };
   }
   if (memberType === "company") {
-    if (!businessNumber || !validateBusinessNumber(businessNumber)) {
+    if (!businessNumber || !/^\d{10}$/.test(businessNumber)) {
       return { ok: false as const, message: "사업자번호 10자리를 정확히 입력해 주세요." };
+    }
+    if (!validateBusinessNumber(businessNumber)) {
+      return { ok: false as const, message: "유효하지 않은 사업자등록번호입니다. 번호를 다시 확인해 주세요." };
     }
   }
   if (contactName.length < 2 || contactName.length > 40) {

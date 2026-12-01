@@ -33,6 +33,7 @@ export type Profile = {
   member_type: MemberType;
   company_name: string;
   business_number?: string | null;
+  business_verify_status?: "verified" | "unverified" | "check_failed" | null;
   contact_name: string;
   phone: string;
   company_phone?: string | null;

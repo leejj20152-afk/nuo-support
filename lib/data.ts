@@ -33,7 +33,7 @@ const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
 
 const EXTENDED_MEMBER_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
+  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, business_verify_status, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
 const MEMBER_COLUMNS =
   "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";

@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { verifyBusinessRegistration } from "@/lib/business-verify";
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
@@ -66,6 +67,37 @@ function isMissingActivityScheduleCol(message: string, code?: string) {
   );
 }
 
+type BusinessVerifyStatus = "verified" | "unverified" | "check_failed";
+
+/**
+ * 업체 가입 시 국세청 상태조회로 사업자등록번호를 확인합니다.
+ * 미등록·휴업·폐업은 가입을 차단하고, 조회 키 미설정·일시 오류는 가입을 허용하되 관리자 수동 확인 대상으로 기록합니다.
+ */
+async function verifySignupBusiness(value: ParsedSignupValue) {
+  if (value.memberType !== "company" || !value.businessNumber) {
+    return { ok: true as const, status: null };
+  }
+  const result = await verifyBusinessRegistration(value.businessNumber);
+  if (result.kind === "blocked") return { ok: false as const, message: result.message };
+  const status: BusinessVerifyStatus =
+    result.kind === "active" ? "verified" : result.code === "not_configured" ? "unverified" : "check_failed";
+  return { ok: true as const, status };
+}
+
+async function recordBusinessVerification(userId: string, status: BusinessVerifyStatus | null) {
+  if (!status) return;
+  const admin = createAdminClient();
+  if (!admin) return;
+  const { error } = await admin
+    .from("profiles")
+    .update({
+      business_verify_status: status,
+      business_verified_at: status === "verified" ? nowKstIso() : null,
+    })
+    .eq("id", userId);
+  if (error) console.error(`[auth:businessVerify] 결과 기록 실패 (${error.message})`);
+}
+
 export async function signUp(input: {
   memberType: string;
   activityPurpose?: string;
@@ -96,6 +128,8 @@ export async function signUp(input: {
 
   const parsed = parseSignup(input);
   if (!parsed.ok) return parsed;
+  const business = await verifySignupBusiness(parsed.value);
+  if (!business.ok) return business;
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
@@ -124,6 +158,7 @@ export async function signUp(input: {
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
   await ensureProfile(data.user.id, parsed.value, null);
+  await recordBusinessVerification(data.user.id, business.status);
   revalidatePath("/", "layout");
   return { ok: true as const, needsEmailConfirm: !data.session };
 }
@@ -180,6 +215,8 @@ export async function signUpWithForm(formData: FormData) {
     activityEndHour: String(formData.get("activityEndHour") ?? ""),
   });
   if (!parsed.ok) return parsed;
+  const business = await verifySignupBusiness(parsed.value);
+  if (!business.ok) return business;
 
   const photoEntry = formData.get("idPhoto");
   if (!(photoEntry instanceof File) || photoEntry.size <= 0) {
@@ -233,6 +270,7 @@ export async function signUpWithForm(formData: FormData) {
   const uploadedPath = uploaded.ok ? uploaded.path : null;
 
   await ensureProfile(data.user.id, parsed.value, uploadedPath);
+  await recordBusinessVerification(data.user.id, business.status);
   revalidatePath("/", "layout");
   return {
     ok: true as const,

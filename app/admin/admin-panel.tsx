@@ -300,6 +300,24 @@ function MemberCard({
             </dd>
           </div>
         ) : null}
+        {member.member_type === "company" ? (
+          <div className="flex justify-between gap-3">
+            <dt className="text-[#5c6d7e]">사업자 상태</dt>
+            <dd
+              className={`text-right text-xs font-bold ${
+                member.business_verify_status === "verified" ? "text-[#0f6b63]" : "text-[#946c0a]"
+              }`}
+            >
+              {member.business_verify_status === "verified"
+                ? "국세청 확인 완료 (계속사업자)"
+                : member.business_verify_status === "check_failed"
+                  ? "자동 조회 실패 · 승인 전 직접 확인 필요"
+                  : member.business_verify_status === "unverified"
+                    ? "자동 조회 미설정 · 승인 전 직접 확인 필요"
+                    : "확인 기록 없음 (기존 가입)"}
+            </dd>
+          </div>
+        ) : null}
         <div className="flex justify-between gap-3">
           <dt className="text-[#5c6d7e]">휴대전화</dt>
           <dd className="font-semibold tabular-nums text-[#122033]">{formatPhone(member.phone)}</dd>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signUpWithForm } from "@/app/actions/auth";
+import { checkBusinessNumber } from "@/app/actions/business";
 import { ActivitySchedulePicker } from "@/components/activity-schedule-picker";
 import { AddressSearchModal } from "@/components/address-search-modal";
 import { RegionPicker } from "@/components/region-picker";
@@ -53,6 +54,8 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const [memberType, setMemberType] = useState<MemberType>("company");
   const [activityPurpose, setActivityPurpose] = useState<ActivityPurpose>("both");
   const [businessNumber, setBusinessNumber] = useState("");
+  const [businessCheck, setBusinessCheck] = useState<Awaited<ReturnType<typeof checkBusinessNumber>> | null>(null);
+  const [businessCheckPending, startBusinessCheck] = useTransition();
   const [companyPhone, setCompanyPhone] = useState("");
   const [postcode, setPostcode] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");
@@ -411,16 +414,50 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
 
               {/* 업체명 아래 사업자번호 입력란 (프리랜서 선택 시 숨김·불필요 처리) */}
               {!isFreelancer ? (
-                <Field label="사업자번호" hint="숫자 10자리를 입력하면 하이픈(-)이 자동 표시됩니다.">
-                  <input
-                    name="businessNumber"
-                    inputMode="numeric"
-                    required
-                    value={businessNumber}
-                    onChange={(event) => setBusinessNumber(formatBusinessNumber(event.target.value))}
-                    placeholder="123-45-67890"
-                    className={`${inputClass} tabular-nums`}
-                  />
+                <Field
+                  label="사업자번호"
+                  hint="숫자 10자리를 입력하면 하이픈(-)이 자동 표시되며, 가입 시 국세청 사업자 상태(계속·휴업·폐업)를 확인합니다."
+                >
+                  <div className="flex min-w-0 gap-2">
+                    <input
+                      name="businessNumber"
+                      inputMode="numeric"
+                      required
+                      value={businessNumber}
+                      onChange={(event) => {
+                        setBusinessNumber(formatBusinessNumber(event.target.value));
+                        setBusinessCheck(null);
+                      }}
+                      placeholder="123-45-67890"
+                      className={`${inputClass} min-w-0 flex-1 tabular-nums`}
+                    />
+                    <button
+                      type="button"
+                      disabled={businessCheckPending || businessNumber.replace(/\D/g, "").length !== 10}
+                      onClick={() => {
+                        startBusinessCheck(async () => {
+                          setBusinessCheck(await checkBusinessNumber(businessNumber));
+                        });
+                      }}
+                      className="inline-flex h-12 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border border-[#092044] bg-white px-3.5 text-xs font-extrabold text-[#092044] active:bg-[#f8fafc] disabled:opacity-40 sm:text-sm"
+                    >
+                      {businessCheckPending ? "확인 중" : "사업자 확인"}
+                    </button>
+                  </div>
+                  {businessCheck ? (
+                    <p
+                      role="status"
+                      className={`mt-1.5 text-xs font-semibold leading-5 ${
+                        businessCheck.status === "active"
+                          ? "text-[#0f6b63]"
+                          : businessCheck.status === "blocked"
+                            ? "text-[#b42318]"
+                            : "text-[#946c0a]"
+                      }`}
+                    >
+                      {businessCheck.message}
+                    </p>
+                  ) : null}
                 </Field>
               ) : null}
 
