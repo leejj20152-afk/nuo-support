@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { updateMyProfile } from "@/app/actions/auth";
 import { AddressSearchModal } from "@/components/address-search-modal";
 import { RegionPicker } from "@/components/region-picker";
-import { Field, Notice, inputClass } from "@/components/ui";
+import { ConfirmModal, Field, Notice, inputClass } from "@/components/ui";
 import { formatBusinessNumber, formatLandlineOrPhone } from "@/lib/format";
 import type { Region } from "@/lib/regions";
 import type { MemberType } from "@/lib/types";
@@ -28,6 +28,7 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
   const isFreelancer = profile.memberType === "freelancer";
   const detailAddressRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ tone: "ok" | "danger"; text: string } | null>(null);
   const [addressModalOpen, setAddressModalOpen] = useState(false);
@@ -79,11 +80,7 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
         {!editing ? (
           <button
             type="button"
-            onClick={() => {
-              resetForm();
-              setMessage(null);
-              setEditing(true);
-            }}
+            onClick={() => setNoticeOpen(true)}
             className="inline-flex h-9 items-center justify-center rounded-lg bg-[#092044] px-3.5 text-xs font-bold text-white active:bg-[#123163]"
           >
             정보 수정하기
@@ -103,25 +100,13 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
 
       {editing ? (
         <div className="mt-4 space-y-4">
-          <Field label="업체명" hint="최초 가입 시 등록한 업체명은 수정할 수 없습니다.">
-            <input
-              value={isFreelancer ? "프리랜서" : profile.companyName}
-              readOnly
-              aria-readonly="true"
-              className={`${inputClass} bg-[#f1f5f9] text-[#5c6d7e]`}
-            />
-          </Field>
-
+          <LockedField label="업체명" value={isFreelancer ? "프리랜서" : profile.companyName} />
           {!isFreelancer ? (
-            <Field label="사업자번호" hint="최초 가입 시 등록한 사업자번호는 수정할 수 없습니다.">
-              <input
-                value={formatBusinessNumber(profile.businessNumber ?? "") || "-"}
-                readOnly
-                aria-readonly="true"
-                className={`${inputClass} bg-[#f1f5f9] tabular-nums text-[#5c6d7e]`}
-              />
-            </Field>
+            <LockedField label="사업자번호" value={formatBusinessNumber(profile.businessNumber ?? "") || "-"} />
           ) : null}
+          <p className="-mt-2 text-xs leading-5 text-[#5c6d7e]">
+            업체명과 사업자번호는 변경할 수 없습니다. 변경이 필요하면 탈퇴 후 다시 가입해 주세요.
+          </p>
 
           <Field label="담당자 이름">
             <input
@@ -225,6 +210,24 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
         </div>
       ) : null}
 
+      {noticeOpen ? (
+        <ConfirmModal
+          title="회원 정보 수정 안내"
+          body={
+            "업체명과 사업자번호는 회원 정보 수정으로 변경할 수 없습니다.\n변경이 필요한 경우 회원 탈퇴 후 다시 가입해 주셔야 합니다.\n\n위 내용을 확인하셨다면 '확인'을 눌러 담당자·연락처·주소지·활동 지역 수정을 진행해 주세요."
+          }
+          confirmLabel="확인"
+          cancelLabel="닫기"
+          onCancel={() => setNoticeOpen(false)}
+          onConfirm={() => {
+            setNoticeOpen(false);
+            resetForm();
+            setMessage(null);
+            setEditing(true);
+          }}
+        />
+      ) : null}
+
       <AddressSearchModal
         open={addressModalOpen}
         onClose={() => setAddressModalOpen(false)}
@@ -237,5 +240,29 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
         }}
       />
     </section>
+  );
+}
+
+function LockedField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="space-y-1.5">
+      <span className="flex items-center gap-1.5 text-sm font-bold text-[#092044]">
+        {label}
+        <span className="rounded-full border border-[#dfe6ee] bg-[#f1f5f9] px-1.5 py-0.5 text-[10.5px] font-bold text-[#64748b]">
+          변경 불가
+        </span>
+      </span>
+      <div
+        aria-label={`${label} (변경 불가)`}
+        aria-disabled="true"
+        className="flex h-12 cursor-not-allowed select-none items-center justify-between gap-2 rounded-xl border border-[#dfe6ee] bg-[#f1f5f9] px-3.5 text-base text-[#5c6d7e]"
+      >
+        <span className="min-w-0 truncate tabular-nums">{value}</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="h-4 w-4 shrink-0 text-[#94a3b8]" aria-hidden="true">
+          <rect x="5" y="11" width="14" height="10" rx="2" />
+          <path strokeLinecap="round" d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      </div>
+    </div>
   );
 }

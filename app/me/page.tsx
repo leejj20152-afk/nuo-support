@@ -3,6 +3,7 @@ import { signOut } from "@/app/actions/auth";
 import { ActivityScheduleCard } from "@/app/me/activity-schedule-card";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
+import { PointTransferCard } from "@/app/me/point-transfer-card";
 import { ProfileEditCard } from "@/app/me/profile-edit-card";
 import { PurposeSelector } from "@/app/me/purpose-selector";
 import { PushNotificationCard } from "@/app/me/push-notification-card";
@@ -11,7 +12,12 @@ import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMyAdPermission } from "@/lib/ads";
-import { getProfileActivitySchedule, listMyRequestedJobs, listMyWorkedJobs } from "@/lib/data";
+import {
+  getProfileActivitySchedule,
+  listMyPointTransfers,
+  listMyRequestedJobs,
+  listMyWorkedJobs,
+} from "@/lib/data";
 import {
   displayLabel,
   formatBusinessNumber,
@@ -67,12 +73,13 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule] = await Promise.all([
+  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule, pointTransfers] = await Promise.all([
     profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
     listMyRequestedJobs(session.user.id, 100),
     listMyWorkedJobs(session.user.id, 100),
     getSingleWorkerRatingStats(session.user.id),
     getProfileActivitySchedule(session.user.id),
+    listMyPointTransfers(session.user.id),
   ]);
 
   return (
@@ -161,6 +168,14 @@ export default async function MePage() {
               의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며(매칭 취소 후 재발송 포함, 발송 실패 건은 환불), 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
             </p>
           </section>
+
+          {/* 보유 포인트 타 회원 이관 · 이관 내역 */}
+          <PointTransferCard
+            currentPoints={profile.points}
+            canTransfer={profile.status === "approved"}
+            transfers={pointTransfers.transfers}
+            schemaMissing={pointTransfers.schemaMissing}
+          />
 
           {/* 내 작업 별점 · 누적 수행 건수 현황 카드 */}
           <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">

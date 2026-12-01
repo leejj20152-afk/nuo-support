@@ -1145,6 +1145,56 @@ export async function getMatchedWorkerProfile(
   };
 }
 
+export type PointTransferRow = {
+  id: string;
+  direction: "out" | "in";
+  counterpartLabel: string;
+  amount: number;
+  memo: string | null;
+  createdAt: string;
+};
+
+/** 내 포인트 이관 내역 (보낸·받은 건). point_transfers RLS로 본인 관련 행만 조회됩니다. */
+export async function listMyPointTransfers(userId: string, limit = 30) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("point_transfers")
+    .select("id, sender_id, recipient_id, sender_label, recipient_label, amount, memo, created_at")
+    .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    const schemaMissing = error.code === "42P01" || error.code === "PGRST205";
+    return { transfers: [] as PointTransferRow[], schemaMissing };
+  }
+  type Row = {
+    id: string;
+    sender_id: string | null;
+    recipient_id: string | null;
+    sender_label: string;
+    recipient_label: string;
+    amount: number;
+    memo: string | null;
+    created_at: string;
+  };
+  return {
+    transfers: ((data ?? []) as Row[]).map(
+      (row): PointTransferRow => {
+        const outgoing = row.sender_id === userId;
+        return {
+          id: row.id,
+          direction: outgoing ? "out" : "in",
+          counterpartLabel: outgoing ? row.recipient_label : row.sender_label,
+          amount: row.amount,
+          memo: row.memo,
+          createdAt: row.created_at,
+        };
+      },
+    ),
+    schemaMissing: false,
+  };
+}
+
 export type AdminJobRow = {
   id: string;
   sido: string;
