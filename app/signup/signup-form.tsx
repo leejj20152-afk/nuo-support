@@ -6,7 +6,12 @@ import { signUpWithForm } from "@/app/actions/auth";
 import { ActivitySchedulePicker } from "@/components/activity-schedule-picker";
 import { AddressSearchModal } from "@/components/address-search-modal";
 import { RegionPicker } from "@/components/region-picker";
-import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
+import { Field, Modal, Notice, PrimaryButton, inputClass } from "@/components/ui";
+import {
+  SIGNUP_PURPOSE_NOTICE,
+  hasSeenSignupPurposeNotice,
+  markSignupPurposeNoticeSeen,
+} from "@/lib/signup-notice";
 import {
   formatBusinessNumber,
   formatLandlineOrPhone,
@@ -38,6 +43,8 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const checkboxRef = useRef<HTMLInputElement>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   const detailAddressRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [purposeNoticeOpen, setPurposeNoticeOpen] = useState(false);
 
   const [agreed, setAgreed] = useState(initialAgreed);
   const [noticesExpanded, setNoticesExpanded] = useState(!initialAgreed);
@@ -150,6 +157,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   return (
     <>
       <form
+        ref={formRef}
         className="w-full max-w-full space-y-4 overflow-x-clip px-4 py-4"
         onSubmit={(event) => {
           event.preventDefault();
@@ -179,6 +187,10 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             )
           ) {
             setError("활동 요일을 1개 이상 선택하고, 시작·종료 시각이 다른 활동 시간대를 설정해 주세요.");
+            return;
+          }
+          if (!hasSeenSignupPurposeNotice()) {
+            setPurposeNoticeOpen(true);
             return;
           }
 
@@ -754,6 +766,19 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           </div>
         </div>
       </form>
+
+      {purposeNoticeOpen ? (
+        <Modal
+          title="가입 목적 선택 안내"
+          body={SIGNUP_PURPOSE_NOTICE}
+          actionLabel="확인하고 가입 신청"
+          onClose={() => {
+            setPurposeNoticeOpen(false);
+            markSignupPurposeNoticeSeen();
+            formRef.current?.requestSubmit();
+          }}
+        />
+      ) : null}
 
       <AddressSearchModal
         open={addressModalOpen}

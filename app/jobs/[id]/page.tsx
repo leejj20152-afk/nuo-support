@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AcceptPanel } from "@/app/jobs/[id]/accept-panel";
+import { AdminDeletePanel } from "@/app/jobs/[id]/admin-delete-panel";
 import { LifecyclePanel } from "@/app/jobs/[id]/lifecycle-panel";
 import { RequesterManagePanel } from "@/app/jobs/[id]/requester-manage-panel";
 import { ApprovalGate } from "@/components/approval-gate";
@@ -94,6 +95,7 @@ export default async function JobPage({
             ...result.job,
             isRequester: isRequesterOwner,
           }}
+          isAdmin={isAdmin}
           approved={session.profile?.status === "approved"}
           status={session.profile?.status ?? null}
           applicants={applicantsResult.applicants}
@@ -124,8 +126,10 @@ function JobBody({
   applicants,
   viewerApplied,
   notice,
+  isAdmin,
 }: {
   job: JobDetail;
+  isAdmin: boolean;
   approved: boolean;
   status: MemberStatus | null;
   applicants: JobApplicant[];
@@ -218,6 +222,12 @@ function JobBody({
       ) : null}
       {lateMessage ? <AcceptPanel jobId={job.id} initialMessage={lateMessage} canAccept={false} /> : null}
       {canFinish ? <LifecyclePanel jobId={job.id} /> : null}
+      {isAdmin ? (
+        <AdminDeletePanel
+          jobId={job.id}
+          jobLabel={`${job.requesterLabel ?? "회원사"} · ${shortSido(job.sido)} ${job.sigungu} · ${job.workType}`}
+        />
+      ) : null}
     </div>
   );
 }

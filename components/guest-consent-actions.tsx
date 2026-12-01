@@ -3,12 +3,15 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Modal } from "@/components/ui";
+import { SIGNUP_PURPOSE_NOTICE, markSignupPurposeNoticeSeen } from "@/lib/signup-notice";
 
 export function GuestConsentActions() {
   const router = useRouter();
   const checkboxRef = useRef<HTMLInputElement>(null);
   const [agreed, setAgreed] = useState(false);
   const [showWarning, setShowWarning] = useState(false);
+  const [purposeNoticeOpen, setPurposeNoticeOpen] = useState(false);
 
   useEffect(() => {
     router.prefetch("/signup?agreed=1");
@@ -49,13 +52,13 @@ export function GuestConsentActions() {
 
       <div className="mt-3.5 grid grid-cols-2 gap-2">
         {agreed ? (
-          <Link
-            href="/signup?agreed=1"
-            prefetch
+          <button
+            type="button"
+            onClick={() => setPurposeNoticeOpen(true)}
             className="flex h-12 items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white transition-colors active:bg-[#123163]"
           >
             회원가입
-          </Link>
+          </button>
         ) : (
           <button
             type="button"
@@ -77,6 +80,19 @@ export function GuestConsentActions() {
           로그인
         </Link>
       </div>
+
+      {purposeNoticeOpen ? (
+        <Modal
+          title="가입 목적 선택 안내"
+          body={SIGNUP_PURPOSE_NOTICE}
+          actionLabel="확인하고 가입하기"
+          onClose={() => {
+            setPurposeNoticeOpen(false);
+            markSignupPurposeNoticeSeen();
+            router.push("/signup?agreed=1");
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -172,6 +172,75 @@ export function parseSignup(input: {
   };
 }
 
+export function parseProfileUpdate(
+  memberType: "company" | "freelancer",
+  input: {
+    companyName: string;
+    businessNumber?: string;
+    contactName: string;
+    phone: string;
+    companyPhone: string;
+    postcode?: string;
+    companyAddress: string;
+    companyAddressDetail?: string;
+    regions: Region[];
+  },
+) {
+  const companyName = memberType === "freelancer" ? "프리랜서" : input.companyName.trim();
+  const businessNumber = memberType === "freelancer" ? null : normalizeBusinessNumber(input.businessNumber ?? "");
+  const contactName = input.contactName.trim();
+  const phone = normalizePhone(input.phone);
+  const companyPhone = normalizePhone(input.companyPhone);
+  const postcode = (input.postcode ?? "").replace(/\D/g, "").slice(0, 6) || null;
+  const companyAddress = input.companyAddress.trim();
+  const companyAddressDetail = (input.companyAddressDetail ?? "").trim();
+  const regions = uniqueRegions(input.regions);
+
+  if (memberType === "company" && (companyName.length < 2 || companyName.length > 80)) {
+    return { ok: false as const, message: "업체명을 2자 이상 입력해 주세요." };
+  }
+  if (memberType === "company" && (!businessNumber || !validateBusinessNumber(businessNumber))) {
+    return { ok: false as const, message: "사업자번호 10자리를 정확히 입력해 주세요." };
+  }
+  if (contactName.length < 2 || contactName.length > 40) {
+    return { ok: false as const, message: "담당자 이름을 2자 이상 입력해 주세요." };
+  }
+  if (!validatePhone(phone)) {
+    return { ok: false as const, message: "휴대전화번호는 010으로 시작하는 숫자로 입력해 주세요." };
+  }
+  if (!companyPhone || !validateCompanyPhone(companyPhone)) {
+    return { ok: false as const, message: "업체 전화번호(지역번호·070·대표번호·연락번호)를 정확히 입력해 주세요." };
+  }
+  if (companyAddress.length < 2 || companyAddress.length > 160) {
+    return { ok: false as const, message: "업체 주소지를 주소 검색 또는 직접 입력해 주세요." };
+  }
+  if (companyAddressDetail.length > 120) {
+    return { ok: false as const, message: "세부주소지는 120자 이내로 입력해 주세요." };
+  }
+  if (regions.length < 1) {
+    return { ok: false as const, message: "활동 가능 지역을 1곳 이상 선택해 주세요." };
+  }
+  if (regions.length > 300) {
+    return { ok: false as const, message: "활동 가능 지역은 300곳까지 선택할 수 있습니다." };
+  }
+
+  return {
+    ok: true as const,
+    value: {
+      companyName,
+      businessNumber,
+      contactName,
+      phone,
+      companyPhone,
+      postcode,
+      companyAddress,
+      companyAddressDetail: companyAddressDetail || null,
+      baseLocation: [companyAddress, companyAddressDetail].filter(Boolean).join(" ").trim().slice(0, 120),
+      regions,
+    },
+  };
+}
+
 export const JOB_REFERENCE_MAX_LENGTH = 50;
 
 export function parseJob(input: {

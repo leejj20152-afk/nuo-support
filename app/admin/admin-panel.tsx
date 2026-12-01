@@ -47,6 +47,21 @@ export function AdminPanel({
 
   return (
     <div className="space-y-4 px-4 py-4">
+      <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+        <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">의뢰 관리</p>
+        <h2 className="mt-1.5 text-base font-extrabold text-[#092044]">전체 의뢰 조회 · 영구삭제</h2>
+        <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
+          요청중·진행중·작업완료 의뢰를 모두 조회하고, 중복·허위 의뢰 등을 관리자 권한으로 영구삭제합니다.
+        </p>
+        <Link
+          href="/admin/jobs"
+          prefetch
+          className="mt-4 flex h-11 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-bold text-white active:bg-[#123163]"
+        >
+          의뢰 관리 · 영구삭제
+        </Link>
+      </section>
+
       {/* 최상단 슬라이드 광고 배너 관리 바로가기 카드 */}
       <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
         <div>

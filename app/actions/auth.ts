@@ -11,7 +11,7 @@ import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
 import type { ActivitySchedule } from "@/lib/activity-schedule";
 import type { ActivityPurpose, IdPhotoKind } from "@/lib/types";
-import { parseActivitySchedule, parseSignup } from "@/lib/validators";
+import { parseActivitySchedule, parseProfileUpdate, parseSignup } from "@/lib/validators";
 import type { Region } from "@/lib/regions";
 
 function authMessage(message: string) {
@@ -436,6 +436,70 @@ export async function updateMyActivityPurpose(purpose: string) {
   }
 
   return { ok: false as const, message: "활동 목적 저장 중 오류가 발생했습니다." };
+}
+
+const PROFILE_UPDATE_REJECTIONS: Record<string, string> = {
+  unauthenticated: "로그인한 뒤 다시 시도해 주세요.",
+  not_found: "수정할 회원 정보를 찾지 못했습니다.",
+  bad_regions: "활동 가능 지역을 1곳 이상 선택해 주세요.",
+  phone_taken: "이미 다른 회원이 사용 중인 휴대전화번호입니다.",
+  invalid: "입력값 형식을 다시 확인해 주세요.",
+};
+
+/**
+ * 내 정보에서 본인 업체·연락처·주소·활동 지역을 수정합니다.
+ * 회원 유형·승인 상태·포인트·관리자 여부는 바꾸지 않으며, update_my_profile RPC가 auth.uid() 본인 행만 갱신합니다.
+ */
+export async function updateMyProfile(input: {
+  companyName: string;
+  businessNumber?: string;
+  contactName: string;
+  phone: string;
+  companyPhone: string;
+  postcode?: string;
+  companyAddress: string;
+  companyAddressDetail?: string;
+  regions: Region[];
+}) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, message: PROFILE_UPDATE_REJECTIONS.unauthenticated };
+  }
+
+  const parsed = parseProfileUpdate(session.profile.member_type, input);
+  if (!parsed.ok) return parsed;
+  const value = parsed.value;
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("update_my_profile", {
+    p_company_name: value.companyName,
+    p_business_number: value.businessNumber,
+    p_contact_name: value.contactName,
+    p_phone: value.phone,
+    p_company_phone: value.companyPhone,
+    p_postcode: value.postcode,
+    p_company_address: value.companyAddress,
+    p_company_address_detail: value.companyAddressDetail,
+    p_base_location: value.baseLocation,
+    p_regions: value.regions,
+  });
+  if (error) {
+    console.error(`[profile:update] RPC failed (${error.message})`);
+    return { ok: false as const, message: "회원 정보 저장 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  const body = (data ?? {}) as { ok?: boolean; code?: string };
+  if (!body.ok) {
+    return {
+      ok: false as const,
+      message: PROFILE_UPDATE_REJECTIONS[body.code ?? ""] ?? "회원 정보를 저장하지 못했습니다.",
+    };
+  }
+
+  revalidatePath("/", "layout");
+  return { ok: true as const, message: "회원 정보가 저장되었습니다." };
 }
 
 /**

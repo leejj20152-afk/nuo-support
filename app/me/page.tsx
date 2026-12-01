@@ -3,6 +3,7 @@ import { signOut } from "@/app/actions/auth";
 import { ActivityScheduleCard } from "@/app/me/activity-schedule-card";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
+import { ProfileEditCard } from "@/app/me/profile-edit-card";
 import { PurposeSelector } from "@/app/me/purpose-selector";
 import { PushNotificationCard } from "@/app/me/push-notification-card";
 import { WithdrawAccountSection } from "@/app/me/withdraw-account-section";
@@ -123,6 +124,23 @@ export default async function MePage() {
             </dl>
           </section>
 
+          {/* 본인 업체·연락처·주소지·활동 지역 수정 */}
+          <ProfileEditCard
+            profile={{
+              memberType: profile.member_type,
+              companyName: profile.company_name,
+              businessNumber: profile.business_number ?? null,
+              contactName: profile.contact_name,
+              phone: profile.phone,
+              companyPhone: profile.company_phone ?? null,
+              postcode: profile.postcode ?? null,
+              companyAddress: profile.company_address ?? null,
+              companyAddressDetail: profile.company_address_detail ?? null,
+              baseLocation: profile.base_location,
+            }}
+            regions={session.regions.map((region) => ({ sido: region.sido, sigungu: region.sigungu }))}
+          />
+
           {/* 보유 포인트 카드 */}
           <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <div className="flex items-center justify-between gap-3">
@@ -211,6 +229,9 @@ export default async function MePage() {
                 <p className="text-xs text-[#5c6d7e]">등록된 활동 가능 지역이 없습니다.</p>
               )}
             </div>
+            <p className="mt-2.5 text-[11px] leading-4 text-[#5c6d7e]">
+              활동 가능 지역은 위 &lsquo;회원 정보 수정&rsquo;에서 변경할 수 있습니다.
+            </p>
           </section>
 
           {adPerm?.active && adPerm.permission ? (
@@ -251,6 +272,13 @@ export default async function MePage() {
                 className="flex h-12 items-center justify-center rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] text-sm font-bold text-[#092044] active:bg-[#f8efe0]"
               >
                 슬라이드 광고 관리
+              </Link>
+              <Link
+                href="/admin/jobs"
+                prefetch
+                className="col-span-2 flex h-12 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] active:bg-[#f8fafc]"
+              >
+                의뢰 관리 · 영구삭제
               </Link>
             </div>
           ) : null}

@@ -1145,6 +1145,78 @@ export async function getMatchedWorkerProfile(
   };
 }
 
+export type AdminJobRow = {
+  id: string;
+  sido: string;
+  sigungu: string;
+  workType: string;
+  description: string;
+  fee: number;
+  status: JobStatus;
+  completedAt: string | null;
+  createdAt: string;
+  requesterLabel: string;
+  workerLabel: string | null;
+};
+
+/** 관리자 의뢰 관리 화면용 전체 의뢰 목록 (jobs_select RLS의 is_admin_user()로 전 상태 조회). */
+export async function listAllJobsForAdmin(limit = 500) {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("jobs")
+    .select("id, requester_id, matched_profile_id, sido, sigungu, work_type, description, fee, status, completed_at, created_at")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) return { jobs: [] as AdminJobRow[], error: error.message };
+
+  type Row = {
+    id: string;
+    requester_id: string;
+    matched_profile_id: string | null;
+    sido: string;
+    sigungu: string;
+    work_type: string;
+    description: string;
+    fee: number;
+    status: JobStatus;
+    completed_at: string | null;
+    created_at: string;
+  };
+  const rows = (data ?? []) as Row[];
+  const profileIds = Array.from(
+    new Set(rows.flatMap((row) => [row.requester_id, row.matched_profile_id]).filter((id): id is string => Boolean(id))),
+  );
+  const labels = new Map<string, string>();
+  if (profileIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from("profiles")
+      .select("id, member_type, company_name, contact_name")
+      .in("id", profileIds);
+    for (const p of (profiles ?? []) as Array<{ id: string; member_type: MemberType; company_name: string; contact_name: string }>) {
+      labels.set(p.id, displayLabel(p.member_type, p.company_name, p.contact_name));
+    }
+  }
+
+  return {
+    jobs: rows.map(
+      (row): AdminJobRow => ({
+        id: row.id,
+        sido: row.sido,
+        sigungu: row.sigungu,
+        workType: row.work_type,
+        description: row.description,
+        fee: row.fee,
+        status: row.status,
+        completedAt: row.completed_at,
+        createdAt: row.created_at,
+        requesterLabel: labels.get(row.requester_id) ?? "회원사",
+        workerLabel: row.matched_profile_id ? labels.get(row.matched_profile_id) ?? "작업자" : null,
+      }),
+    ),
+    error: null,
+  };
+}
+
 export async function listMembers() {
   const supabase = await createClient();
   const primary = await supabase
