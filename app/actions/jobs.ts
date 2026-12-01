@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { resolveJobRequestAtMs } from "@/lib/activity-schedule";
 import { getRatingEligibility, nowKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
 import {
@@ -165,6 +166,8 @@ export async function createJob(input: {
   isUrgent?: boolean;
   description: string;
   feeDigits: string;
+  vanCompany?: string;
+  posProgram?: string;
   sendAlimtalk?: boolean;
   notifyCountDigits?: string;
 }) {
@@ -197,6 +200,8 @@ export async function createJob(input: {
           visit_at: parsed.value.visitAt,
           description: parsed.value.description,
           fee: parsed.value.fee,
+          van_company: parsed.value.vanCompany,
+          pos_program: parsed.value.posProgram,
           status: "open",
           send_alimtalk: false,
           target_notify_count: 0,
@@ -245,7 +250,14 @@ export async function createJob(input: {
       };
     }
 
-    const matched = await findMatchingMembers(parsed.value.sido, parsed.value.sigungu, session.user.id);
+    // 일반 의뢰는 희망 방문 일시, 당일긴급은 지금(등록 시각)을 기준으로 활동 요일·시간대를 대조
+    const requestAtMs = parsed.value.isUrgent ? Date.now() : Date.parse(parsed.value.visitAt);
+    const matched = await findMatchingMembers(
+      parsed.value.sido,
+      parsed.value.sigungu,
+      session.user.id,
+      requestAtMs,
+    );
     if (matched.skipped) {
       return {
         ok: false as const,
@@ -258,7 +270,10 @@ export async function createJob(input: {
       return {
         ok: false as const,
         code: "no_recipients" as const,
-        message: "선택한 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다. '알림톡 미발송'을 선택해 주세요.",
+        message:
+          matched.regionMatchedCount > 0
+            ? "선택한 지역 회원 중 의뢰 요청시간이 활동 요일·시간대에 해당하는 회원이 없습니다. 요청시간을 바꾸거나 '알림톡 미발송'을 선택해 주세요."
+            : "선택한 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다. '알림톡 미발송'을 선택해 주세요.",
       };
     }
 
@@ -267,7 +282,7 @@ export async function createJob(input: {
         ok: false as const,
         code: "exceeds_recipients" as const,
         availableCount: matched.members.length,
-        message: `선택한 지역의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
+        message: `선택한 지역·요청시간의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
       };
     }
 
@@ -322,6 +337,8 @@ export async function createJob(input: {
         visit_at: parsed.value.visitAt,
         description: parsed.value.description,
         fee: parsed.value.fee,
+        van_company: parsed.value.vanCompany,
+        pos_program: parsed.value.posProgram,
         status: "open",
         send_alimtalk: true,
         target_notify_count: targets.length,
@@ -417,6 +434,8 @@ async function insertJobRow(
     visit_at: string;
     description: string;
     fee: number;
+    van_company: string | null;
+    pos_program: string | null;
     status: "open";
     send_alimtalk: boolean;
     target_notify_count: number;
@@ -424,60 +443,49 @@ async function insertJobRow(
   },
   admin?: ReturnType<typeof createAdminClient>,
 ) {
-  let { data, error } = await supabase.from("jobs").insert(row).select("*").single();
+  // 컬럼 미반영 DB 호환: 전체 → 밴 사/포스프로그램 제외 → 최소 컬럼 순으로 재시도
+  const withoutRefs = Object.fromEntries(
+    Object.entries(row).filter(([key]) => key !== "van_company" && key !== "pos_program"),
+  );
+  const minimal = {
+    requester_id: row.requester_id,
+    sido: row.sido,
+    sigungu: row.sigungu,
+    address_detail: row.address_detail,
+    work_type: row.work_type,
+    visit_at: row.visit_at,
+    description: row.description,
+    fee: row.fee,
+    status: row.status,
+  };
+  const payloads: Record<string, unknown>[] = [row, withoutRefs, minimal];
 
-  if (error && isMissingColumnError(error.message, error.code)) {
-    const retry = await supabase
-      .from("jobs")
-      .insert({
-        requester_id: row.requester_id,
-        sido: row.sido,
-        sigungu: row.sigungu,
-        address_detail: row.address_detail,
-        work_type: row.work_type,
-        visit_at: row.visit_at,
-        description: row.description,
-        fee: row.fee,
-        status: row.status,
-      })
-      .select("*")
-      .single();
-    data = retry.data;
-    error = retry.error;
+  async function attempt(client: NonNullable<typeof admin> | typeof supabase) {
+    let lastError: { message: string; code?: string } | null = null;
+    for (const payload of payloads) {
+      const { data, error } = await client.from("jobs").insert(payload).select("*").single();
+      if (!error && data) return { job: data as Job, error: null };
+      lastError = error;
+      if (!error || !isMissingColumnError(error.message, error.code)) break;
+      console.warn(`[jobs:insertJobRow] column missing (${error.message}), retrying with fewer columns`);
+    }
+    return { job: null, error: lastError };
   }
 
+  const userResult = await attempt(supabase);
+  if (userResult.job) return { ok: true as const, job: userResult.job };
+
   // 사용자 클라이언트에서 RLS 등으로 실패 시 admin 클라이언트로 안전 폴백
-  if ((error || !data) && admin) {
+  let error = userResult.error;
+  if (admin) {
     console.warn(`[jobs:insertJobRow] User client insert failed (${error?.message}), trying admin client`);
-    let adminResult = await admin.from("jobs").insert(row).select("*").single();
-    if (adminResult.error && isMissingColumnError(adminResult.error.message, adminResult.error.code)) {
-      adminResult = await admin
-        .from("jobs")
-        .insert({
-          requester_id: row.requester_id,
-          sido: row.sido,
-          sigungu: row.sigungu,
-          address_detail: row.address_detail,
-          work_type: row.work_type,
-          visit_at: row.visit_at,
-          description: row.description,
-          fee: row.fee,
-          status: row.status,
-        })
-        .select("*")
-        .single();
-    }
-    if (adminResult.data) {
-      return { ok: true as const, job: adminResult.data as Job };
-    }
+    const adminResult = await attempt(admin);
+    if (adminResult.job) return { ok: true as const, job: adminResult.job };
     error = adminResult.error ?? error;
   }
 
-  if (error || !data) {
-    console.error("[jobs:insertJobRow] Insert failed completely:", error);
-    return { ok: false as const, error: error?.message };
-  }
-  return { ok: true as const, job: data as Job };
+  console.error("[jobs:insertJobRow] Insert failed completely:", error);
+  return { ok: false as const, error: error?.message };
 }
 
 export async function completeJob(jobId: string) {
@@ -549,7 +557,7 @@ export async function cancelJob(jobId: string, reason: string) {
           ? "알림톡 미발송 의뢰라 앱 목록에만 다시 공개했습니다."
           : resend.mode === "insufficient_points"
             ? "의뢰자 포인트가 부족해 알림톡 재발송 없이 앱 목록에만 다시 공개했습니다."
-            : "이 지역에 다시 알릴 다른 승인 회원이 없습니다.";
+            : "이 지역에 의뢰 요청시간에 활동하는 다른 승인 회원이 없어 알림톡은 다시 보내지 않았습니다.";
   return { ok: true as const, message: `수락을 취소하고 의뢰를 다시 열었습니다. ${sentText}` };
 }
 
@@ -572,7 +580,12 @@ async function resendOpenedNotice(
   const job = jobRow as Job;
   if (job.send_alimtalk === false) return { mode: "app_only", sentCount: 0 };
 
-  const matched = await findMatchingMembers(sido, sigungu, requesterId);
+  const matched = await findMatchingMembers(
+    sido,
+    sigungu,
+    requesterId,
+    resolveJobRequestAtMs(job.visit_at, job.created_at),
+  );
   if (matched.skipped) return { mode: "skipped", sentCount: 0 };
   const recipients = matched.members.filter((member) => member.profile_id !== cancellerId);
   if (recipients.length === 0) return { mode: "empty", sentCount: 0 };
@@ -739,7 +752,12 @@ export async function resendJobAlimtalk(jobId: string, countDigits: string) {
     return { ok: false as const, code: "not_open" as const, message: "요청중 상태의 의뢰만 알림톡을 재발송할 수 있습니다." };
   }
 
-  const matched = await findMatchingMembers(job.sido, job.sigungu, job.requester_id);
+  const matched = await findMatchingMembers(
+    job.sido,
+    job.sigungu,
+    job.requester_id,
+    resolveJobRequestAtMs(job.visit_at, job.created_at),
+  );
   if (matched.skipped) {
     return { ok: false as const, code: "service_unavailable" as const, message: "알림톡 대상 조회를 사용할 수 없습니다." };
   }
@@ -747,7 +765,10 @@ export async function resendJobAlimtalk(jobId: string, countDigits: string) {
     return {
       ok: false as const,
       code: "no_recipients" as const,
-      message: "이 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다.",
+      message:
+        matched.regionMatchedCount > 0
+          ? "이 지역 회원 중 의뢰 요청시간이 활동 요일·시간대에 해당하는 회원이 없습니다."
+          : "이 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다.",
     };
   }
   if (requestedCount > matched.members.length) {
@@ -755,7 +776,7 @@ export async function resendJobAlimtalk(jobId: string, countDigits: string) {
       ok: false as const,
       code: "exceeds_recipients" as const,
       availableCount: matched.members.length,
-      message: `이 지역의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
+      message: `이 지역·요청시간의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
     };
   }
 

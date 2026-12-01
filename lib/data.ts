@@ -1,6 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { normalizeActivitySchedule, type ActivitySchedule } from "@/lib/activity-schedule";
 import { displayLabel } from "@/lib/format";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { compareWorkerRatingDesc, EMPTY_WORKER_RATING_STATS } from "@/lib/rating-utils";
@@ -510,6 +511,24 @@ export async function listMyWorkedJobs(userId: string, limit = 400) {
   return { jobs: await attachRequesterLabels(merged, userId), error: null };
 }
 
+export async function getProfileActivitySchedule(profileId: string) {
+  const admin = createAdminClient();
+  const reader = admin ?? (await createClient());
+  const { data, error } = await reader
+    .from("profiles")
+    .select("activity_days, activity_start_hour, activity_end_hour")
+    .eq("id", profileId)
+    .maybeSingle();
+  if (error) {
+    return { schedule: null as ActivitySchedule | null, schemaReady: !(error.code === "42703" || error.code === "PGRST204") };
+  }
+  const row = (data ?? {}) as { activity_days?: unknown; activity_start_hour?: unknown; activity_end_hour?: unknown };
+  return {
+    schedule: normalizeActivitySchedule(row.activity_days, row.activity_start_hour, row.activity_end_hour),
+    schemaReady: true,
+  };
+}
+
 export async function getMyActivityCounts(userId: string) {
   const [requested, worked] = await Promise.all([
     listMyRequestedJobs(userId, 200),
@@ -769,7 +788,28 @@ export async function listHomeJobs(options?: {
   };
 }
 
+/** 상세 화면 전용 참조 항목(밴 사·포스프로그램). 목록 카드 조회 컬럼에는 포함하지 않습니다. */
+async function loadJobReferenceFields(jobId: string) {
+  const admin = createAdminClient();
+  if (!admin) return { vanCompany: null, posProgram: null };
+  const { data, error } = await admin
+    .from("jobs")
+    .select("van_company, pos_program")
+    .eq("id", jobId)
+    .maybeSingle();
+  if (error || !data) return { vanCompany: null, posProgram: null };
+  const row = data as { van_company?: string | null; pos_program?: string | null };
+  return { vanCompany: row.van_company?.trim() || null, posProgram: row.pos_program?.trim() || null };
+}
+
 export async function getJobDetail(id: string, viewer?: { userId?: string; approved?: boolean; isAdmin?: boolean }) {
+  const result = await loadJobDetail(id, viewer);
+  if (!result.ok) return result;
+  const refs = await loadJobReferenceFields(result.job.id);
+  return { ok: true as const, job: { ...result.job, ...refs } };
+}
+
+async function loadJobDetail(id: string, viewer?: { userId?: string; approved?: boolean; isAdmin?: boolean }) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("get_job_detail", { p_job_id: id });
   if (error) return { ok: false as const, code: "error", message: error.message };

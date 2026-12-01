@@ -166,6 +166,8 @@ function JobBody({
           <Row label="현장 지역" value={`${shortSido(job.sido)} ${job.sigungu}`} />
           <Row label="희망 방문" value={formatVisit(job.visitAt)} />
           {job.isRequester ? <Row label="알림 발송 대상" value={`${job.notifiedCount}명`} /> : null}
+          {job.vanCompany ? <Row label="밴 사" value={job.vanCompany} /> : null}
+          {job.posProgram ? <Row label="포스프로그램" value={job.posProgram} /> : null}
           <div className="col-span-2 mt-1">
             <Row label="작업 내용" value={job.description} />
           </div>

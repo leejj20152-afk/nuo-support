@@ -58,6 +58,9 @@ create table if not exists public.profiles (
   completed_job_count integer not null default 0,
   withdrawn_at timestamptz,
   withdraw_reason text,
+  activity_days smallint[],
+  activity_start_hour smallint,
+  activity_end_hour smallint,
   status public.member_status not null default 'pending',
   is_admin boolean not null default false,
   created_at timestamptz not null default now(),
@@ -74,7 +77,16 @@ create table if not exists public.profiles (
   constraint profiles_points_non_negative check (points >= 0),
   constraint profiles_id_photo_path_len check (id_photo_path is null or char_length(id_photo_path) <= 300),
   constraint profiles_id_photo_kind_valid check (id_photo_kind in ('id_photo', 'company_logo')),
-  constraint profiles_freelancer_id_photo_only check (member_type <> 'freelancer' or id_photo_kind = 'id_photo')
+  constraint profiles_freelancer_id_photo_only check (member_type <> 'freelancer' or id_photo_kind = 'id_photo'),
+  constraint profiles_activity_schedule_check check (
+    (activity_days is null or (
+      cardinality(activity_days) between 1 and 7
+      and activity_days <@ array[0, 1, 2, 3, 4, 5, 6]::smallint[]
+    ))
+    and (activity_start_hour is null or activity_start_hour between 0 and 23)
+    and (activity_end_hour is null or activity_end_hour between 1 and 24)
+    and (activity_start_hour is null or activity_end_hour is null or activity_start_hour <> activity_end_hour)
+  )
 );
 
 create table if not exists public.profile_regions (
@@ -107,7 +119,13 @@ create table if not exists public.jobs (
   send_alimtalk boolean not null default true,
   target_notify_count integer not null default 0,
   points_charged integer not null default 0,
+  van_company text,
+  pos_program text,
   created_at timestamptz not null default now(),
+  constraint jobs_reference_fields_length_check check (
+    (van_company is null or char_length(van_company) <= 50)
+    and (pos_program is null or char_length(pos_program) <= 50)
+  ),
   constraint jobs_fee_range check (fee > 0 and fee <= 100000000),
   constraint jobs_address_len check (char_length(address_detail) <= 200),
   constraint jobs_work_len check (char_length(work_type) between 1 and 40),

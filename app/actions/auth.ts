@@ -9,8 +9,9 @@ import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import type { ActivitySchedule } from "@/lib/activity-schedule";
 import type { ActivityPurpose, IdPhotoKind } from "@/lib/types";
-import { parseSignup } from "@/lib/validators";
+import { parseActivitySchedule, parseSignup } from "@/lib/validators";
 import type { Region } from "@/lib/regions";
 
 function authMessage(message: string) {
@@ -44,7 +45,26 @@ type ParsedSignupValue = {
   companyAddressDetail: string | null;
   baseLocation: string;
   regions: Region[];
+  activitySchedule: ActivitySchedule;
 };
+
+function activityScheduleColumns(schedule: ActivitySchedule) {
+  return {
+    activity_days: schedule.days,
+    activity_start_hour: schedule.startHour,
+    activity_end_hour: schedule.endHour,
+  };
+}
+
+function isMissingActivityScheduleCol(message: string, code?: string) {
+  return (
+    code === "42703" ||
+    code === "PGRST204" ||
+    message.includes("activity_days") ||
+    message.includes("activity_start_hour") ||
+    message.includes("activity_end_hour")
+  );
+}
 
 export async function signUp(input: {
   memberType: string;
@@ -61,6 +81,9 @@ export async function signUp(input: {
   email: string;
   password: string;
   regions: Region[];
+  activityDays?: number[];
+  activityStartHour?: number;
+  activityEndHour?: number;
   agreedToTerms?: boolean;
 }) {
   if (!isSupabaseConfigured()) {
@@ -115,6 +138,13 @@ export async function signUpWithForm(formData: FormData) {
     return { ok: false as const, message: "가입 전 필독 사항 확인 후 동의 체크박스에 체크해 주세요." };
   }
 
+  let activityDays: unknown = [];
+  try {
+    activityDays = JSON.parse(String(formData.get("activityDays") ?? "[]"));
+  } catch {
+    activityDays = [];
+  }
+
   let regions: Region[] = [];
   try {
     const rawRegions = String(formData.get("regions") ?? "[]");
@@ -145,6 +175,9 @@ export async function signUpWithForm(formData: FormData) {
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
     regions,
+    activityDays,
+    activityStartHour: String(formData.get("activityStartHour") ?? ""),
+    activityEndHour: String(formData.get("activityEndHour") ?? ""),
   });
   if (!parsed.ok) return parsed;
 
@@ -325,6 +358,14 @@ async function ensureProfile(
     }
   }
 
+  const { error: scheduleErr } = await admin
+    .from("profiles")
+    .update(activityScheduleColumns(value.activitySchedule))
+    .eq("id", userId);
+  if (scheduleErr) {
+    console.error(`[signup] 활동 요일·시간대 저장 실패: ${scheduleErr.message}`);
+  }
+
   const rows = value.regions.map((region) => ({
     profile_id: userId,
     sido: region.sido,
@@ -395,6 +436,51 @@ export async function updateMyActivityPurpose(purpose: string) {
   }
 
   return { ok: false as const, message: "활동 목적 저장 중 오류가 발생했습니다." };
+}
+
+/**
+ * 내 정보에서 활동 요일·시간대를 저장합니다. 알림톡 수신 대상 선정 시 의뢰 요청시각(KST)과 대조됩니다.
+ */
+export async function updateMyActivitySchedule(input: { days: number[]; startHour: number; endHour: number }) {
+  if (!isSupabaseConfigured()) {
+    return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
+  }
+
+  const parsed = parseActivitySchedule(input);
+  if (!parsed.ok) return parsed;
+
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, message: "로그인한 뒤 다시 시도해 주세요." };
+  }
+
+  const admin = createAdminClient();
+  if (!admin) {
+    return { ok: false as const, message: "활동 시간 저장 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요." };
+  }
+
+  const { data, error } = await admin
+    .from("profiles")
+    .update(activityScheduleColumns(parsed.value))
+    .eq("id", session.user.id)
+    .select("id");
+
+  if (error) {
+    console.error(`[profile:activitySchedule] 저장 실패: ${error.message}`);
+    return {
+      ok: false as const,
+      message: isMissingActivityScheduleCol(error.message, error.code)
+        ? "DB 마이그레이션(supabase/migrate-activity-schedule-job-refs.sql)을 먼저 실행해 주세요."
+        : "활동 요일·시간대 저장 중 오류가 발생했습니다.",
+    };
+  }
+  if (!data || data.length === 0) {
+    return { ok: false as const, message: "프로필을 찾지 못해 저장하지 못했습니다." };
+  }
+
+  revalidatePath("/me");
+  revalidatePath("/admin");
+  return { ok: true as const, schedule: parsed.value };
 }
 
 export async function signIn(input: { email: string; password: string }) {

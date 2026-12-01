@@ -1,3 +1,4 @@
+import { normalizeActivitySchedule, type ActivitySchedule } from "@/lib/activity-schedule";
 import {
   WORK_TYPES,
   normalizeBusinessNumber,
@@ -54,6 +55,9 @@ export function parseSignup(input: {
   email: string;
   password: string;
   regions: Region[];
+  activityDays?: unknown;
+  activityStartHour?: unknown;
+  activityEndHour?: unknown;
 }) {
   let memberType: "company" | "freelancer";
   if (input.memberType === "freelancer") memberType = "freelancer";
@@ -137,6 +141,14 @@ export function parseSignup(input: {
     return { ok: false as const, message: "활동 가능 지역은 300곳까지 선택할 수 있습니다." };
   }
 
+  const scheduleResult = parseActivitySchedule({
+    days: input.activityDays,
+    startHour: input.activityStartHour,
+    endHour: input.activityEndHour,
+  });
+  if (!scheduleResult.ok) return scheduleResult;
+  const activitySchedule: ActivitySchedule = scheduleResult.value;
+
   return {
     ok: true as const,
     value: {
@@ -155,9 +167,12 @@ export function parseSignup(input: {
       email,
       password: input.password,
       regions,
+      activitySchedule,
     },
   };
 }
+
+export const JOB_REFERENCE_MAX_LENGTH = 50;
 
 export function parseJob(input: {
   sido: string;
@@ -168,6 +183,8 @@ export function parseJob(input: {
   isUrgent?: boolean;
   description: string;
   feeDigits: string;
+  vanCompany?: string;
+  posProgram?: string;
 }) {
   if (!isKnownRegion(input.sido, input.sigungu)) {
     return { ok: false as const, message: "현장 지역(시/도, 시/군/구)을 선택해 주세요." };
@@ -205,6 +222,15 @@ export function parseJob(input: {
     return { ok: false as const, message: "외주용역비는 1원 이상 1억 원 이하로 입력해 주세요." };
   }
 
+  const vanCompany = (input.vanCompany ?? "").replace(/\s+/g, " ").trim();
+  const posProgram = (input.posProgram ?? "").replace(/\s+/g, " ").trim();
+  if (vanCompany.length > JOB_REFERENCE_MAX_LENGTH || posProgram.length > JOB_REFERENCE_MAX_LENGTH) {
+    return {
+      ok: false as const,
+      message: `밴 사·포스프로그램은 각각 ${JOB_REFERENCE_MAX_LENGTH}자 이내로 입력해 주세요.`,
+    };
+  }
+
   return {
     ok: true as const,
     value: {
@@ -214,8 +240,25 @@ export function parseJob(input: {
       addressDetail: "매칭 후 당사자 직접 안내",
       workType,
       visitAt,
+      isUrgent: Boolean(input.isUrgent),
       description,
       fee,
+      vanCompany: vanCompany || null,
+      posProgram: posProgram || null,
     },
   };
+}
+
+export function parseActivitySchedule(input: { days: unknown; startHour: unknown; endHour: unknown }) {
+  if (!Array.isArray(input.days) || input.days.length === 0) {
+    return { ok: false as const, message: "활동 요일을 1개 이상 선택해 주세요." };
+  }
+  const schedule = normalizeActivitySchedule(input.days, input.startHour, input.endHour);
+  if (!schedule) {
+    return {
+      ok: false as const,
+      message: "활동 시간대를 다시 선택해 주세요. 시작과 종료 시각은 같을 수 없습니다.",
+    };
+  }
+  return { ok: true as const, value: schedule };
 }

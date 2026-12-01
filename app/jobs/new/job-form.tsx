@@ -8,6 +8,7 @@ import { WORK_TYPES, formatWon, shortSido } from "@/lib/format";
 import { seoulLocalInputValue } from "@/lib/kst";
 import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
 import { REGIONS, SIDO_ORDER, isSido } from "@/lib/regions";
+import { JOB_REFERENCE_MAX_LENGTH } from "@/lib/validators";
 
 function seoulInputValue(offsetMs = 0) {
   return seoulLocalInputValue(offsetMs);
@@ -16,8 +17,11 @@ function seoulInputValue(offsetMs = 0) {
 type RecipientState =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "ready"; count: number; skipped: boolean }
+  | { status: "ready"; count: number; regionCount: number; skipped: boolean }
   | { status: "error"; message: string };
+
+const MERCHANT_PRIVACY_NOTICE =
+  "영업기밀 유출 방지를 위해 가맹점의 세부정보는 앱 데이터에 남기지않습니다. 반드시 작업자와 개별 소통하세요";
 
 export function JobForm({
   initialPoints,
@@ -27,10 +31,14 @@ export function JobForm({
   onSubmitted?: () => void;
 }) {
   const router = useRouter();
+  const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
   const [sido, setSido] = useState("");
   const [sigungu, setSigungu] = useState("");
   const [workType, setWorkType] = useState<string>(WORK_TYPES[0]);
   const [isUrgent, setIsUrgent] = useState(false);
+  const [visitLocal, setVisitLocal] = useState(() => seoulInputValue(2 * 60 * 60 * 1000));
+  const [vanCompany, setVanCompany] = useState("");
+  const [posProgram, setPosProgram] = useState("");
   const [feeDigits, setFeeDigits] = useState("");
   const [sendAlimtalk, setSendAlimtalk] = useState(true);
   const [notifyCountDigits, setNotifyCountDigits] = useState("");
@@ -50,14 +58,16 @@ export function JobForm({
   const minVisit = useMemo(() => seoulInputValue(), []);
   const sigunguList = isSido(sido) ? REGIONS[sido] : [];
 
-  // 지역(시/도 + 시/군/구) 변경 시 알림톡 수신 대상(수행·모두 목적 승인 회원) 인원 수 조회
+  // 지역·의뢰 요청시간 변경 시 알림톡 수신 대상(수행·모두 목적 + 활동 요일·시간대 일치 승인 회원) 인원 수 조회
   useEffect(() => {
-    if (!sido || !sigungu) {
+    if (!sido || !sigungu || (!isUrgent && !visitLocal)) {
       return;
     }
 
     const controller = new AbortController();
     const params = new URLSearchParams({ sido, sigungu });
+    if (isUrgent) params.set("urgent", "1");
+    else params.set("visitLocal", visitLocal);
 
     fetch(`/api/jobs/recipients?${params.toString()}`, {
       signal: controller.signal,
@@ -67,6 +77,7 @@ export function JobForm({
         const body = (await res.json().catch(() => null)) as {
           ok?: boolean;
           count?: number;
+          regionCount?: number;
           skipped?: boolean;
           myPoints?: number;
           message?: string;
@@ -87,9 +98,14 @@ export function JobForm({
         setRecipientState({
           status: "ready",
           count: nextCount,
+          regionCount: typeof body.regionCount === "number" ? body.regionCount : nextCount,
           skipped: Boolean(body.skipped),
         });
-        setNotifyCountDigits(nextCount > 0 ? String(nextCount) : "");
+        setNotifyCountDigits((current) => {
+          const currentCount = /^\d+$/.test(current) ? Number(current) : 0;
+          if (currentCount >= 1 && currentCount <= nextCount) return current;
+          return nextCount > 0 ? String(nextCount) : "";
+        });
       })
       .catch((fetchErr: unknown) => {
         if (fetchErr instanceof DOMException && fetchErr.name === "AbortError") return;
@@ -100,10 +116,18 @@ export function JobForm({
       });
 
     return () => controller.abort();
-  }, [sido, sigungu]);
+  }, [sido, sigungu, isUrgent, visitLocal]);
+
+  function markRecipientsStale() {
+    if (sido && sigungu) setRecipientState({ status: "loading" });
+  }
 
   const effectiveRecipientState: RecipientState =
-    !sido || !sigungu ? { status: "idle" } : recipientState;
+    !sido || !sigungu || (!isUrgent && !visitLocal) ? { status: "idle" } : recipientState;
+  const scheduleExcludedCount =
+    effectiveRecipientState.status === "ready"
+      ? Math.max(0, effectiveRecipientState.regionCount - effectiveRecipientState.count)
+      : 0;
   const availableCount = effectiveRecipientState.status === "ready" ? effectiveRecipientState.count : 0;
   const parsedSendCount = /^\d+$/.test(notifyCountDigits) ? Number(notifyCountDigits) : 0;
   const isCountInRange =
@@ -131,6 +155,17 @@ export function JobForm({
     if (!/^[0-9]$/.test(event.key)) {
       event.preventDefault();
     }
+  }
+
+  if (!noticeAcknowledged) {
+    return (
+      <Modal
+        title="가맹점 세부정보 안내"
+        body={MERCHANT_PRIVACY_NOTICE}
+        actionLabel="확인"
+        onClose={() => setNoticeAcknowledged(true)}
+      />
+    );
   }
 
   return (
@@ -191,10 +226,12 @@ export function JobForm({
                 sido,
                 sigungu,
                 workType,
-                visitLocal: String(form.get("visitLocal") ?? ""),
+                visitLocal: isUrgent ? "" : visitLocal,
                 isUrgent,
                 description: String(form.get("description") ?? ""),
                 feeDigits,
+                vanCompany,
+                posProgram,
                 sendAlimtalk,
                 notifyCountDigits: sendAlimtalk ? notifyCountDigits : "0",
               });
@@ -209,7 +246,15 @@ export function JobForm({
                   return;
                 }
                 if (result.code === "exceeds_recipients" && "availableCount" in result && typeof result.availableCount === "number") {
-                  setRecipientState({ status: "ready", count: result.availableCount, skipped: false });
+                  setRecipientState({
+                    status: "ready",
+                    count: result.availableCount,
+                    regionCount:
+                      effectiveRecipientState.status === "ready"
+                        ? Math.max(effectiveRecipientState.regionCount, result.availableCount)
+                        : result.availableCount,
+                    skipped: false,
+                  });
                 }
                 setError(result.message);
                 return;
@@ -315,7 +360,10 @@ export function JobForm({
                 <input
                   type="checkbox"
                   checked={isUrgent}
-                  onChange={(e) => setIsUrgent(e.target.checked)}
+                  onChange={(e) => {
+                    setIsUrgent(e.target.checked);
+                    markRecipientsStale();
+                  }}
                   className="h-4 w-4 rounded border-[#dfe6ee] text-[#092044] focus:ring-[#092044]"
                 />
                 <span className="text-sm font-bold text-[#092044]">당일긴급 (날짜·시간 지정 없이 즉시 요청)</span>
@@ -326,12 +374,49 @@ export function JobForm({
                   type="datetime-local"
                   required
                   min={minVisit}
-                  defaultValue={seoulInputValue(2 * 60 * 60 * 1000)}
+                  value={visitLocal}
+                  onChange={(event) => {
+                    setVisitLocal(event.target.value);
+                    markRecipientsStale();
+                  }}
                   className={inputClass}
                 />
               ) : null}
+              <p className="text-xs leading-5 text-[#5c6d7e]">
+                {isUrgent
+                  ? "당일긴급은 의뢰 등록 시각을 요청시간으로 보고, 지금이 활동 요일·시간대인 회원에게만 알림톡이 발송됩니다."
+                  : "희망 방문 일시가 활동 요일·시간대에 포함되는 회원에게만 알림톡이 발송됩니다."}
+              </p>
             </div>
           </Field>
+
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="밴 사 (선택)">
+              <input
+                name="vanCompany"
+                value={vanCompany}
+                onChange={(event) => setVanCompany(event.target.value.slice(0, JOB_REFERENCE_MAX_LENGTH))}
+                maxLength={JOB_REFERENCE_MAX_LENGTH}
+                autoComplete="off"
+                placeholder="예: KIS"
+                className={inputClass}
+              />
+            </Field>
+            <Field label="포스프로그램 (선택)">
+              <input
+                name="posProgram"
+                value={posProgram}
+                onChange={(event) => setPosProgram(event.target.value.slice(0, JOB_REFERENCE_MAX_LENGTH))}
+                maxLength={JOB_REFERENCE_MAX_LENGTH}
+                autoComplete="off"
+                placeholder="예: OKPOS"
+                className={inputClass}
+              />
+            </Field>
+          </div>
+          <p className="-mt-2 text-xs leading-5 text-[#5c6d7e]">
+            작업자 참고용 선택 항목이며 목록 카드에는 표시되지 않고 의뢰 상세에서만 확인할 수 있습니다.
+          </p>
 
           <Field
             label="상세 작업 내용"
@@ -441,8 +526,14 @@ export function JobForm({
                 </div>
                 <p className="mt-1 text-[11px] leading-4 text-[#5c6d7e]">
                   선택 지역에서 활동하며 가입 목적이 <strong className="text-[#092044]">수행 목적</strong> 또는{" "}
-                  <strong className="text-[#092044]">모두 목적</strong>인 승인 회원 수입니다. (본인 및 의뢰 목적 전용 회원 제외)
+                  <strong className="text-[#092044]">모두 목적</strong>이고, 의뢰 요청시간이{" "}
+                  <strong className="text-[#092044]">활동 요일·시간대</strong>에 포함되는 승인 회원 수입니다. (본인, 의뢰 목적 전용 및 활동 시간 미설정 회원 제외)
                 </p>
+                {scheduleExcludedCount > 0 ? (
+                  <p className="mt-1 text-[11px] font-semibold leading-4 text-[#7a5608]">
+                    지역 회원 중 {formatWon(scheduleExcludedCount)}명은 요청시간이 활동 요일·시간대가 아니거나 미설정이라 제외되었습니다.
+                  </p>
+                ) : null}
               </div>
 
               {effectiveRecipientState.status === "error" ? (
@@ -464,7 +555,11 @@ export function JobForm({
 
               {effectiveRecipientState.status === "ready" && !effectiveRecipientState.skipped && availableCount === 0 ? (
                 <div className="rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] p-3.5 text-xs leading-5 text-[#7a5608]">
-                  <p className="font-bold">선택한 지역에 알림톡 수신 대상 회원이 0명입니다.</p>
+                  <p className="font-bold">
+                    {scheduleExcludedCount > 0
+                      ? "의뢰 요청시간에 활동하는 지역 회원이 0명입니다."
+                      : "선택한 지역에 알림톡 수신 대상 회원이 0명입니다."}
+                  </p>
                   <p className="mt-1">
                     알림톡 없이 앱 의뢰 목록에만 등록하려면 &lsquo;알림톡 미발송&rsquo;을 선택해 주세요.
                   </p>

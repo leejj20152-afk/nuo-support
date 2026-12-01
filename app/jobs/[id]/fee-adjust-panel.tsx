@@ -38,7 +38,7 @@ export function FeeAdjustPanel({
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = new URLSearchParams({ sido, sigungu });
+    const params = new URLSearchParams({ jobId, sido, sigungu });
     fetch(`/api/jobs/recipients?${params.toString()}`, { cache: "no-store", signal: controller.signal })
       .then((res) => res.json())
       .then((data: { ok?: boolean; count?: number; skipped?: boolean; myPoints?: number }) => {
@@ -55,7 +55,7 @@ export function FeeAdjustPanel({
         if ((error as { name?: string })?.name !== "AbortError") setRecipients({ status: "error" });
       });
     return () => controller.abort();
-  }, [sido, sigungu, previousSendCount]);
+  }, [jobId, sido, sigungu, previousSendCount]);
 
   const parsedFee = Number(feeDigits || 0);
   const feeChanged = parsedFee > 0 && parsedFee !== fee;

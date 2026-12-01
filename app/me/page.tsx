@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
+import { ActivityScheduleCard } from "@/app/me/activity-schedule-card";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
 import { PurposeSelector } from "@/app/me/purpose-selector";
@@ -9,7 +10,7 @@ import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMyAdPermission } from "@/lib/ads";
-import { listMyRequestedJobs, listMyWorkedJobs } from "@/lib/data";
+import { getProfileActivitySchedule, listMyRequestedJobs, listMyWorkedJobs } from "@/lib/data";
 import {
   displayLabel,
   formatBusinessNumber,
@@ -65,11 +66,12 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const [adPerm, requestedResult, workedResult, myRatingStats] = await Promise.all([
+  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule] = await Promise.all([
     profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
     listMyRequestedJobs(session.user.id, 100),
     listMyWorkedJobs(session.user.id, 100),
     getSingleWorkerRatingStats(session.user.id),
+    getProfileActivitySchedule(session.user.id),
   ]);
 
   return (
@@ -176,6 +178,12 @@ export default async function MePage() {
 
           {/* 가입·활동 목적 변경 */}
           <PurposeSelector initialPurpose={profile.activity_purpose} />
+
+          {/* 알림톡 수신 활동 요일·시간대 */}
+          <ActivityScheduleCard
+            initialSchedule={activitySchedule.schedule}
+            schemaReady={activitySchedule.schemaReady}
+          />
 
           {/* 작업희망 접수 등 웹 푸시 알림 수신 설정 */}
           <PushNotificationCard />

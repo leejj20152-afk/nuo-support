@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signUpWithForm } from "@/app/actions/auth";
+import { ActivitySchedulePicker } from "@/components/activity-schedule-picker";
 import { AddressSearchModal } from "@/components/address-search-modal";
 import { RegionPicker } from "@/components/region-picker";
 import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
@@ -11,6 +12,11 @@ import {
   formatLandlineOrPhone,
   formatWon,
 } from "@/lib/format";
+import {
+  DEFAULT_ACTIVITY_SCHEDULE,
+  normalizeActivitySchedule,
+  type ActivitySchedule,
+} from "@/lib/activity-schedule";
 import { formatKilobytes, optimizeIdPhoto } from "@/lib/image-optimizer";
 import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import type { Region } from "@/lib/regions";
@@ -47,6 +53,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const [addressModalOpen, setAddressModalOpen] = useState(false);
 
   const [regions, setRegions] = useState<Region[]>([]);
+  const [activitySchedule, setActivitySchedule] = useState<ActivitySchedule>(DEFAULT_ACTIVITY_SCHEDULE);
   const [idPhotoKind, setIdPhotoKind] = useState<IdPhotoKind>("id_photo");
   const [uploadedKind, setUploadedKind] = useState<IdPhotoKind | null>(null);
   const [idPhotoFile, setIdPhotoFile] = useState<File | null>(null);
@@ -164,6 +171,16 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             setError(msg);
             return;
           }
+          if (
+            !normalizeActivitySchedule(
+              activitySchedule.days,
+              activitySchedule.startHour,
+              activitySchedule.endHour,
+            )
+          ) {
+            setError("활동 요일을 1개 이상 선택하고, 시작·종료 시각이 다른 활동 시간대를 설정해 주세요.");
+            return;
+          }
 
           const form = new FormData(event.currentTarget);
           const submitData = new FormData();
@@ -181,6 +198,9 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           submitData.set("email", String(form.get("email") ?? ""));
           submitData.set("password", String(form.get("password") ?? ""));
           submitData.set("regions", JSON.stringify(regions));
+          submitData.set("activityDays", JSON.stringify(activitySchedule.days));
+          submitData.set("activityStartHour", String(activitySchedule.startHour));
+          submitData.set("activityEndHour", String(activitySchedule.endHour));
           submitData.set("agreedToTerms", String(agreed));
           submitData.set("idPhoto", idPhotoFile);
 
@@ -653,6 +673,22 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             {/* 2. 활동 가능 지역 선택 카드 */}
             <section className="overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <RegionPicker value={regions} onChange={setRegions} />
+            </section>
+
+            {/* 2-1. 활동 요일 · 시간대 설정 카드 */}
+            <section className="overflow-hidden space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                  활동 요일 · 시간대
+                </h2>
+                <span className="rounded-md border border-[#c89516]/40 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
+                  필수
+                </span>
+              </div>
+              <ActivitySchedulePicker value={activitySchedule} onChange={setActivitySchedule} />
+              <p className="text-xs leading-5 text-[#5c6d7e]">
+                의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 설정한 요일·시간대에 포함될 때만 활동 지역 의뢰 알림톡을 받습니다. 가입 후 내 정보에서 변경할 수 있습니다.
+              </p>
             </section>
 
             {/* 3. 로그인 계정 정보 카드 */}

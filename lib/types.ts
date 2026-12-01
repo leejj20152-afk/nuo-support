@@ -49,6 +49,9 @@ export type Profile = {
   completed_job_count?: number;
   withdrawn_at?: string | null;
   withdraw_reason?: string | null;
+  activity_days?: number[] | null;
+  activity_start_hour?: number | null;
+  activity_end_hour?: number | null;
   status: MemberStatus;
   is_admin: boolean;
   created_at: string;
@@ -84,6 +87,8 @@ export type Job = {
   send_alimtalk?: boolean;
   target_notify_count?: number;
   points_charged?: number;
+  van_company?: string | null;
+  pos_program?: string | null;
   created_at: string;
 };
 
@@ -142,6 +147,8 @@ export type JobDetail = {
   workType: string;
   visitAt: string;
   description: string;
+  vanCompany?: string | null;
+  posProgram?: string | null;
   fee: number;
   status: JobStatus;
   createdAt: string;
