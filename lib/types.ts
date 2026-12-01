@@ -176,6 +176,7 @@ export type JobDetail = {
 };
 
 export type MatchedWorkerProfile = {
+  businessNumber: string | null;
   jobId: string;
   jobSido: string;
   jobSigungu: string;

@@ -4,7 +4,14 @@ import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { getMatchedWorkerProfile } from "@/lib/data";
-import { displayLabel, formatLandlineOrPhone, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import {
+  displayLabel,
+  formatBusinessNumber,
+  formatLandlineOrPhone,
+  formatPhone,
+  formatVisit,
+  shortSido,
+} from "@/lib/format";
 import { formatScore10, formatStars5 } from "@/lib/rating-utils";
 import { getSessionContext } from "@/lib/session";
 
@@ -201,6 +208,16 @@ export default async function MatchedWorkerPage({
               <InfoRow
                 label="업체명"
                 value={result.data.memberType === "freelancer" ? "프리랜서" : result.data.companyName}
+              />
+              <InfoRow
+                label="사업자번호"
+                value={
+                  result.data.businessNumber
+                    ? formatBusinessNumber(result.data.businessNumber)
+                    : result.data.memberType === "freelancer"
+                      ? "해당 없음 (개인 프리랜서)"
+                      : "미등록"
+                }
               />
               <InfoRow label="담당자명" value={result.data.contactName} />
               <InfoRow label="휴대폰" value={formatPhone(result.data.phone)} />

@@ -1019,6 +1019,7 @@ export async function getMatchedWorkerProfile(
     id: string;
     member_type: MemberType;
     company_name: string;
+    business_number?: string | null;
     contact_name: string;
     phone: string;
     company_phone?: string | null;
@@ -1036,7 +1037,7 @@ export async function getMatchedWorkerProfile(
   const primary = await admin
     .from("profiles")
     .select(
-      "id, member_type, company_name, contact_name, phone, company_phone, company_address, company_address_detail, base_location, status, id_photo_path, id_photo_kind, profile_regions(sido, sigungu)",
+      "id, member_type, company_name, business_number, contact_name, phone, company_phone, company_address, company_address_detail, base_location, status, id_photo_path, id_photo_kind, profile_regions(sido, sigungu)",
     )
     .eq("id", job.matched_profile_id)
     .maybeSingle();
@@ -1129,6 +1130,7 @@ export async function getMatchedWorkerProfile(
       workerId: workerRaw.id,
       memberType: workerRaw.member_type,
       companyName: workerRaw.company_name,
+      businessNumber: workerRaw.business_number ?? null,
       contactName: workerRaw.contact_name,
       phone: workerRaw.base_location === "탈퇴회원" ? "탈퇴회원 (비공개)" : workerRaw.phone,
       companyPhone: workerRaw.company_phone ?? null,
