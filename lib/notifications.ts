@@ -1,11 +1,12 @@
 import "server-only";
 
 import { JOB_DETAIL_BASE_URL } from "@/lib/alimtalk-templates";
-import { formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { formatBusinessNumber, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { activityPurposeLabel } from "@/lib/points-constants";
 import { sendPushToProfile } from "@/lib/push";
 import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type { Job, MatchingMember, Profile } from "@/lib/types";
+import type { ActivityPurpose, Job, MatchingMember, MemberType, Profile } from "@/lib/types";
 
 export type NotifyMode = "sent" | "dry_run" | "empty" | "skipped" | "failed" | "app_only";
 
@@ -324,4 +325,95 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
   console.info(
     `[push:notifyJobApplied] job=${jobId} requester=${job.requester_id} mode=${push.mode} sent=${push.sentCount}\n${text}`,
   );
+}
+
+export type PendingSignupPushInput = {
+  userId: string;
+  memberType: MemberType;
+  activityPurpose: ActivityPurpose;
+  companyName: string;
+  contactName: string;
+  businessNumber: string | null;
+  phone: string;
+  baseLocation: string;
+  businessVerifyStatus: "verified" | "unverified" | "check_failed" | null;
+};
+
+function signupBusinessStatusLabel(input: PendingSignupPushInput) {
+  if (input.memberType !== "company") return "사업자 검증 대상 아님";
+  if (input.businessVerifyStatus === "verified") return "국세청 확인 완료";
+  if (input.businessVerifyStatus === "check_failed") return "자동 조회 실패·수동 확인";
+  if (input.businessVerifyStatus === "unverified") return "자동 조회 미설정·수동 확인";
+  return "사업자 확인 기록 없음";
+}
+
+function pendingSignupPushBody(input: PendingSignupPushInput) {
+  const who =
+    input.memberType === "freelancer"
+      ? `${input.contactName.trim() || "프리랜서"} · 프리랜서`
+      : `${input.companyName.trim() || "업체"}(${input.contactName.trim() || "담당자"}) · 업체`;
+  const businessLine =
+    input.memberType === "company" && input.businessNumber
+      ? `${formatBusinessNumber(input.businessNumber)} · ${signupBusinessStatusLabel(input)}`
+      : signupBusinessStatusLabel(input);
+  const place = input.baseLocation.trim() || "주소 없음";
+  const phone = formatPhone(input.phone).trim() || "연락처 없음";
+  return [
+    `${who} · ${activityPurposeLabel(input.activityPurpose)}`,
+    businessLine,
+    `${place} · ${phone}`,
+    "가입 승인 화면에서 확인해 주세요.",
+  ].join("\n");
+}
+
+/**
+ * 승인 대기 가입이 접수되면 관리자(is_admin) 계정에만 웹 푸시를 보냅니다.
+ * 구독이 없거나 발송이 실패해도 예외를 던지지 않습니다.
+ */
+export async function notifyAdminsOfPendingSignup(input: PendingSignupPushInput) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:signupPending] 관리자 푸시를 건너뜁니다. user=${input.userId}`);
+      return;
+    }
+
+    const { data: admins, error } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("is_admin", true)
+      .neq("id", input.userId);
+    if (error) {
+      console.error(`[push:signupPending] 관리자 조회 실패 (${error.message}) user=${input.userId}`);
+      return;
+    }
+
+    const adminIds = [...new Set((admins ?? []).map((row) => row.id).filter((id): id is string => Boolean(id)))];
+    if (adminIds.length === 0) {
+      console.info(`[push:signupPending] 관리자 계정이 없습니다. user=${input.userId}`);
+      return;
+    }
+
+    const payload = {
+      title: "신규 가입 승인 요청",
+      body: pendingSignupPushBody(input),
+      url: "/admin#member-approvals",
+      tag: `signup-pending-${input.userId}`,
+    };
+
+    await Promise.all(
+      adminIds.map(async (adminId) => {
+        try {
+          const push = await sendPushToProfile(adminId, payload);
+          console.info(
+            `[push:signupPending] user=${input.userId} admin=${adminId} mode=${push.mode} sent=${push.sentCount}`,
+          );
+        } catch (err) {
+          console.error(`[push:signupPending] 발송 실패 user=${input.userId} admin=${adminId}:`, err);
+        }
+      }),
+    );
+  } catch (error) {
+    console.error(`[push:signupPending] 관리자 푸시 처리 실패 user=${input.userId}:`, error);
+  }
 }

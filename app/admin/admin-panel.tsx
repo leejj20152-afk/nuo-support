@@ -91,7 +91,10 @@ export function AdminPanel({
         </Link>
       </section>
 
-      <div className="grid grid-cols-4 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-xs font-bold shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
+      <div
+        id="member-approvals"
+        className="scroll-mt-4 grid grid-cols-4 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-xs font-bold shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
+      >
         {(
           [
             ["pending", "대기"],

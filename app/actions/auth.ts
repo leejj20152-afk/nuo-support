@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { verifyBusinessRegistration } from "@/lib/business-verify";
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
+import { notifyAdminsOfPendingSignup } from "@/lib/notifications";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -159,6 +160,17 @@ export async function signUp(input: {
 
   await ensureProfile(data.user.id, parsed.value, null);
   await recordBusinessVerification(data.user.id, business.status);
+  await notifyAdminsOfPendingSignup({
+    userId: data.user.id,
+    memberType: parsed.value.memberType,
+    activityPurpose: parsed.value.activityPurpose,
+    companyName: parsed.value.companyName,
+    contactName: parsed.value.contactName,
+    businessNumber: parsed.value.businessNumber,
+    phone: parsed.value.phone,
+    baseLocation: parsed.value.baseLocation,
+    businessVerifyStatus: business.status,
+  });
   revalidatePath("/", "layout");
   return { ok: true as const, needsEmailConfirm: !data.session };
 }
@@ -271,6 +283,17 @@ export async function signUpWithForm(formData: FormData) {
 
   await ensureProfile(data.user.id, parsed.value, uploadedPath);
   await recordBusinessVerification(data.user.id, business.status);
+  await notifyAdminsOfPendingSignup({
+    userId: data.user.id,
+    memberType: parsed.value.memberType,
+    activityPurpose: parsed.value.activityPurpose,
+    companyName: parsed.value.companyName,
+    contactName: parsed.value.contactName,
+    businessNumber: parsed.value.businessNumber,
+    phone: parsed.value.phone,
+    baseLocation: parsed.value.baseLocation,
+    businessVerifyStatus: business.status,
+  });
   revalidatePath("/", "layout");
   return {
     ok: true as const,
