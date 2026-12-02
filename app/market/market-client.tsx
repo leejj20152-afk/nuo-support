@@ -132,28 +132,28 @@ export function MarketClient({
                   </span>
                 </div>
               ) : (
-                <div className="bg-[#092044] px-1.5 py-1 text-white">
-                  <span className="inline-flex max-w-full truncate rounded bg-[#c89516]/25 px-1 py-px text-[9px] font-extrabold leading-none text-[#f5d580]">
+                <div className="flex items-center gap-1 bg-[#092044] px-1.5 py-1 text-white">
+                  <span className="max-w-[46%] shrink-0 truncate rounded bg-[#c89516]/25 px-1 py-px text-[9px] font-extrabold leading-none text-[#f5d580]">
                     {slide.category}
                   </span>
-                  <h2 className="mt-0.5 line-clamp-1 break-keep text-[11px] font-extrabold leading-tight text-white">
+                  <h2 className="min-w-0 flex-1 truncate text-[11px] font-extrabold leading-tight text-white">
                     {slide.title}
                   </h2>
                 </div>
               )}
 
-              <div className="flex flex-1 flex-col px-1.5 py-1">
+              <div className="flex flex-1 flex-col px-1.5 py-0.5">
                 {slide.banner_image_url ? (
                   <h2 className="line-clamp-1 break-keep text-[11px] font-extrabold leading-tight text-[#092044]">
                     {slide.title}
                   </h2>
                 ) : null}
                 {slide.subtitle ? (
-                  <p className="mt-0.5 line-clamp-1 break-keep text-[10px] leading-tight text-[#5c6d7e]">
+                  <p className="mt-px line-clamp-1 break-keep text-[10px] leading-tight text-[#5c6d7e]">
                     {slide.subtitle}
                   </p>
                 ) : null}
-                <span className="mt-0.5 truncate text-[10px] font-extrabold leading-tight text-[#092044] group-hover:text-[#c89516]">
+                <span className="mt-px truncate text-[10px] font-extrabold leading-tight text-[#092044] group-hover:text-[#c89516]">
                   {slide.cta_label || "상세"} ›
                 </span>
               </div>
