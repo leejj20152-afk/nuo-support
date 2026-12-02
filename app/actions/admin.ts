@@ -1,8 +1,11 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { ADMIN_JOB_DELETE_CONFIRM_TEXT } from "@/lib/admin-constants";
+import { ADMIN_JOB_DELETE_CONFIRM_TEXT, ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM, ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM } from "@/lib/admin-constants";
+import { ID_PHOTO_BUCKET } from "@/lib/id-photo";
+import { nowKstIso } from "@/lib/kst";
 import { getSessionContext } from "@/lib/session";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { optionalHttpUrl } from "@/lib/validators";
 
@@ -25,12 +28,132 @@ export async function reviewMember(profileId: string, status: "approved" | "reje
   const body = (data ?? {}) as { ok?: boolean; code?: string };
   if (!body.ok) {
     if (body.code === "self") return { ok: false as const, message: "본인 계정은 여기서 변경할 수 없습니다." };
+    if (body.code === "not_pending") {
+      return { ok: false as const, message: "승인 대기 회원만 승인하거나 거절할 수 있습니다." };
+    }
+    if (body.code === "withdrawn") {
+      return { ok: false as const, message: "이미 탈퇴한 회원은 승인하거나 거절할 수 없습니다." };
+    }
     return { ok: false as const, message: "대상을 찾지 못했거나 권한이 없습니다." };
   }
 
   revalidatePath("/admin");
   revalidatePath("/me");
   return { ok: true as const };
+}
+
+const ADMIN_WITHDRAW_REJECTIONS: Record<string, string> = {
+  unauthenticated: "로그인한 뒤 다시 시도해 주세요.",
+  forbidden: "관리자만 회원을 탈퇴 처리할 수 있습니다.",
+  self: "본인 계정은 여기서 탈퇴 처리할 수 없습니다.",
+  not_found: "회원을 찾지 못했습니다.",
+  admin_target: "관리자 계정은 여기서 탈퇴 처리할 수 없습니다.",
+  already_withdrawn: "이미 탈퇴한 회원입니다.",
+  bad_mode: "탈퇴 유형이 올바르지 않습니다.",
+  no_business_number: "사업자번호가 없어 영구탈퇴할 수 없습니다. 일반탈퇴를 사용해 주세요.",
+};
+
+/**
+ * 관리자 회원 탈퇴.
+ * normal: 계정·사업자번호를 해제해 이후 같은 번호로 다시 가입할 수 있습니다.
+ * permanent: 탈퇴와 함께 사업자번호 10자리를 영구 가입 차단 목록에 남깁니다.
+ */
+export async function adminWithdrawMember(
+  profileId: string,
+  mode: "normal" | "permanent",
+  confirmText: string,
+) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile?.is_admin) {
+    return { ok: false as const, message: ADMIN_WITHDRAW_REJECTIONS.forbidden };
+  }
+  const expected =
+    mode === "permanent" ? ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM : ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM;
+  if (mode !== "normal" && mode !== "permanent") {
+    return { ok: false as const, message: ADMIN_WITHDRAW_REJECTIONS.bad_mode };
+  }
+  if (confirmText.trim() !== expected) {
+    return {
+      ok: false as const,
+      message: `실수 방지를 위해 확인 입력란에 '${expected}'를 정확히 입력해 주세요.`,
+    };
+  }
+  if (!/^[0-9a-f-]{36}$/i.test(profileId)) {
+    return { ok: false as const, message: ADMIN_WITHDRAW_REJECTIONS.not_found };
+  }
+  if (profileId === session.user.id) {
+    return { ok: false as const, message: ADMIN_WITHDRAW_REJECTIONS.self };
+  }
+
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("admin_withdraw_member", {
+    p_profile_id: profileId,
+    p_mode: mode,
+    p_reason: null,
+  });
+  if (error) {
+    console.error(`[admin:withdrawMember] RPC failed (${error.message}) profile=${profileId} mode=${mode}`);
+    return { ok: false as const, message: "탈퇴 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요." };
+  }
+  const body = (data ?? {}) as { ok?: boolean; code?: string; old_photo_path?: string | null };
+  if (!body.ok) {
+    return {
+      ok: false as const,
+      message: ADMIN_WITHDRAW_REJECTIONS[body.code ?? ""] ?? "탈퇴 처리하지 못했습니다.",
+    };
+  }
+
+  await releaseWithdrawnLogin(profileId, body.old_photo_path ?? null);
+  revalidatePath("/");
+  revalidatePath("/admin");
+  revalidatePath("/me");
+  revalidatePath("/jobs");
+  return {
+    ok: true as const,
+    message:
+      mode === "permanent"
+        ? "영구탈퇴 처리했습니다. 이 사업자번호로는 다시 가입할 수 없습니다."
+        : "일반탈퇴 처리했습니다. 같은 사업자번호와 계정으로 다시 가입 신청할 수 있습니다.",
+  };
+}
+
+async function releaseWithdrawnLogin(profileId: string, photoPath: string | null) {
+  const admin = createAdminClient();
+  if (!admin) return;
+
+  try {
+    const pathsToRemove = new Set<string>();
+    if (photoPath) pathsToRemove.add(photoPath);
+    const { data: listed } = await admin.storage.from(ID_PHOTO_BUCKET).list(profileId);
+    for (const file of listed ?? []) {
+      if (file.name) pathsToRemove.add(`${profileId}/${file.name}`);
+    }
+    if (pathsToRemove.size > 0) {
+      await admin.storage.from(ID_PHOTO_BUCKET).remove(Array.from(pathsToRemove));
+    }
+  } catch (storageErr) {
+    console.warn("[admin:withdraw] 스토리지 정리 중 경미한 오류:", storageErr);
+  }
+
+  try {
+    await admin.from("push_subscriptions").delete().eq("profile_id", profileId);
+  } catch (pushErr) {
+    console.warn("[admin:withdraw] 푸시 구독 정리 중 경미한 오류:", pushErr);
+  }
+
+  try {
+    await admin.auth.admin.updateUserById(profileId, {
+      email: `withdrawn-${profileId}-${Date.now()}@withdrawn.nuo.local`,
+      password: `${crypto.randomUUID()}Aa1!`,
+      ban_duration: "876000h",
+      user_metadata: {
+        withdrawn: true,
+        withdrawn_at: nowKstIso(),
+      },
+    });
+  } catch (authErr) {
+    console.warn("[admin:withdraw] Auth 계정 비식별화 중 경미한 오류:", authErr);
+  }
 }
 
 const ADMIN_DELETE_REJECTIONS: Record<string, string> = {

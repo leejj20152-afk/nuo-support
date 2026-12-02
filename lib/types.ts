@@ -66,6 +66,7 @@ export type RegionRow = {
 
 export type ProfileWithRegions = Profile & {
   profile_regions: RegionRow[];
+  permanently_blocked?: boolean;
 };
 
 export type Job = {

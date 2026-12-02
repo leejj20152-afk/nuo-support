@@ -33,7 +33,7 @@ const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
 
 const EXTENDED_MEMBER_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, business_verify_status, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
+  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, business_verify_status, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, withdrawn_at, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
 const MEMBER_COLUMNS =
   "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
@@ -1286,7 +1286,8 @@ export async function listMembers() {
       error.message.includes("business_number") ||
       error.message.includes("company_phone") ||
       error.message.includes("company_address") ||
-      error.message.includes("id_photo_kind"))
+      error.message.includes("id_photo_kind") ||
+      error.message.includes("withdrawn_at"))
   ) {
     const mid = await supabase
       .from("profiles")
@@ -1313,6 +1314,23 @@ export async function listMembers() {
   }
 
   if (error) return { members: [] as ProfileWithRegions[], error: error.message };
+
+  const blockedIds = new Set<string>();
+  const blocked = await supabase.from("blocked_business_numbers").select("profile_id");
+  if (!blocked.error) {
+    for (const row of (blocked.data ?? []) as Array<{ profile_id?: string | null }>) {
+      if (row.profile_id) blockedIds.add(row.profile_id);
+    }
+  } else {
+    const missing =
+      blocked.error.code === "42P01" ||
+      blocked.error.code === "PGRST205" ||
+      blocked.error.message.includes("blocked_business_numbers");
+    if (!missing) {
+      console.error(`[admin:members] 영구탈퇴 사업자번호 조회 실패 (${blocked.error.message})`);
+    }
+  }
+
   const members: ProfileWithRegions[] = ((rawData ?? []) as Array<Partial<ProfileWithRegions>>).map(
     (row): ProfileWithRegions => {
       const photoPath =
@@ -1335,6 +1353,7 @@ export async function listMembers() {
             : INITIAL_SIGNUP_POINTS,
         id_photo_path: photoPath,
         id_photo_kind: isLogo ? "company_logo" : "id_photo",
+        permanently_blocked: typeof row.id === "string" && blockedIds.has(row.id),
       };
     },
   );

@@ -1,1 +1,3 @@
 export const ADMIN_JOB_DELETE_CONFIRM_TEXT = "영구삭제";
+export const ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM = "일반탈퇴";
+export const ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM = "영구탈퇴";

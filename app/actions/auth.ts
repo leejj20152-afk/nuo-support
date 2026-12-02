@@ -27,6 +27,9 @@ function authMessage(message: string) {
   if (lower.includes("email not confirmed")) {
     return "이메일 인증을 마친 뒤 로그인해 주세요.";
   }
+  if (lower.includes("permanently_withdrawn_business_number")) {
+    return "영구탈퇴 이력으로 인해 이 사업자번호로는 다시 가입할 수 없습니다.";
+  }
   if (lower.includes("database error")) {
     return "가입을 저장하지 못했습니다. 전화번호가 이미 등록됐거나 DB 설정 여부를 확인해 주세요.";
   }
@@ -99,6 +102,33 @@ async function recordBusinessVerification(userId: string, status: BusinessVerify
   if (error) console.error(`[auth:businessVerify] 결과 기록 실패 (${error.message})`);
 }
 
+/** 영구탈퇴로 차단된 사업자번호는 가입 전에 거절합니다. 조회 테이블이 없으면 가입은 계속합니다. */
+async function rejectPermanentlyBlockedBusiness(businessNumber: string | null) {
+  if (!businessNumber) return { ok: true as const };
+  const admin = createAdminClient();
+  if (!admin) return { ok: true as const };
+  const { data, error } = await admin
+    .from("blocked_business_numbers")
+    .select("business_number")
+    .eq("business_number", businessNumber)
+    .maybeSingle();
+  if (error) {
+    const missing =
+      error.code === "42P01" ||
+      error.code === "PGRST205" ||
+      error.message.includes("blocked_business_numbers");
+    if (!missing) console.error(`[signup] 영구탈퇴 사업자번호 조회 실패 (${error.message})`);
+    return { ok: true as const };
+  }
+  if (data) {
+    return {
+      ok: false as const,
+      message: "영구탈퇴 이력으로 인해 이 사업자번호로는 다시 가입할 수 없습니다.",
+    };
+  }
+  return { ok: true as const };
+}
+
 export async function signUp(input: {
   memberType: string;
   activityPurpose?: string;
@@ -129,6 +159,8 @@ export async function signUp(input: {
 
   const parsed = parseSignup(input);
   if (!parsed.ok) return parsed;
+  const blocked = await rejectPermanentlyBlockedBusiness(parsed.value.businessNumber);
+  if (!blocked.ok) return blocked;
   const business = await verifySignupBusiness(parsed.value);
   if (!business.ok) return business;
 
@@ -227,6 +259,8 @@ export async function signUpWithForm(formData: FormData) {
     activityEndHour: String(formData.get("activityEndHour") ?? ""),
   });
   if (!parsed.ok) return parsed;
+  const blocked = await rejectPermanentlyBlockedBusiness(parsed.value.businessNumber);
+  if (!blocked.ok) return blocked;
   const business = await verifySignupBusiness(parsed.value);
   if (!business.ok) return business;
 

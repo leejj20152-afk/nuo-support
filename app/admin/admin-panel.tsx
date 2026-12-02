@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { reviewMember, saveBanner } from "@/app/actions/admin";
+import { reviewMember, adminWithdrawMember, saveBanner } from "@/app/actions/admin";
 import { grantMemberAdPermission } from "@/app/actions/ads";
 import { BannerSlot } from "@/components/banner-slot";
-import { Notice, StatusPill, inputClass } from "@/components/ui";
+import { Notice, inputClass } from "@/components/ui";
+import {
+  ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM,
+  ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM,
+} from "@/lib/admin-constants";
 import { AD_DURATION_MONTHS_LIST, MAX_HOME_AD_SLIDES } from "@/lib/ads-constants";
 import {
   formatBusinessNumber,
@@ -14,6 +18,7 @@ import {
   formatLandlineOrPhone,
   formatPhone,
   formatWon,
+  normalizeBusinessNumber,
   shortSido,
 } from "@/lib/format";
 import { activityPurposeLabel } from "@/lib/points-constants";
@@ -24,6 +29,77 @@ import type {
   MemberStatus,
   ProfileWithRegions,
 } from "@/lib/types";
+
+type MemberListFilter = MemberStatus | "withdrawn" | "all";
+
+function isWithdrawnMember(member: ProfileWithRegions) {
+  return Boolean(member.withdrawn_at) || member.base_location === "탈퇴회원";
+}
+
+function matchesMemberStatus(member: ProfileWithRegions, filter: MemberListFilter) {
+  const withdrawn = isWithdrawnMember(member);
+  if (filter === "all") return true;
+  if (filter === "withdrawn") return withdrawn;
+  if (withdrawn) return false;
+  return member.status === filter;
+}
+
+function matchesMemberQuery(member: ProfileWithRegions, query: string) {
+  const text = query.trim().toLowerCase();
+  if (!text) return true;
+  if (member.company_name.toLowerCase().includes(text)) return true;
+  const queryDigits = text.replace(/\D/g, "");
+  if (!queryDigits) return false;
+  const businessDigits = normalizeBusinessNumber(member.business_number ?? "");
+  return businessDigits.length > 0 && businessDigits.includes(queryDigits);
+}
+
+function memberStateView(member: ProfileWithRegions) {
+  if (isWithdrawnMember(member)) {
+    if (member.permanently_blocked) {
+      return {
+        label: "영구탈퇴",
+        className: "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]",
+      };
+    }
+    return {
+      label: "탈퇴",
+      className: "border border-[#d5dde6] bg-[#f4f7fa] text-[#3d4f63]",
+    };
+  }
+  if (member.status === "approved") {
+    return {
+      label: "승인 완료",
+      className: "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]",
+    };
+  }
+  if (member.status === "rejected") {
+    return {
+      label: "가입 거절",
+      className: "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]",
+    };
+  }
+  return {
+    label: "승인 대기",
+    className: "border border-[#c89516]/40 bg-[#fdf8ed] text-[#7a5608]",
+  };
+}
+
+function businessVerifyView(member: ProfileWithRegions) {
+  if (member.member_type !== "company") {
+    return { label: "사업자 검증 없음", className: "border border-[#dfe6ee] bg-white text-[#5c6d7e]" };
+  }
+  if (member.business_verify_status === "verified") {
+    return { label: "국세청 확인", className: "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]" };
+  }
+  if (member.business_verify_status === "check_failed") {
+    return { label: "조회 실패", className: "border border-[#c89516]/40 bg-[#fdf8ed] text-[#7a5608]" };
+  }
+  if (member.business_verify_status === "unverified") {
+    return { label: "조회 미설정", className: "border border-[#c89516]/40 bg-[#fdf8ed] text-[#7a5608]" };
+  }
+  return { label: "확인 기록 없음", className: "border border-[#dfe6ee] bg-white text-[#5c6d7e]" };
+}
 
 export function AdminPanel({
   members,
@@ -40,8 +116,17 @@ export function AdminPanel({
   adsSchemaMissing: boolean;
   nowMs: number;
 }) {
-  const [filter, setFilter] = useState<MemberStatus | "all">("pending");
-  const visible = members.filter((member) => (filter === "all" ? true : member.status === filter));
+  const [filter, setFilter] = useState<MemberStatus | "withdrawn" | "all">("pending");
+  const [query, setQuery] = useState("");
+  const statusMatched = members.filter((member) => matchesMemberStatus(member, filter));
+  const visible = statusMatched.filter((member) => matchesMemberQuery(member, query));
+  const counts = {
+    pending: members.filter((member) => matchesMemberStatus(member, "pending")).length,
+    approved: members.filter((member) => matchesMemberStatus(member, "approved")).length,
+    rejected: members.filter((member) => matchesMemberStatus(member, "rejected")).length,
+    withdrawn: members.filter((member) => matchesMemberStatus(member, "withdrawn")).length,
+    all: members.length,
+  };
   const top = banners.find((banner) => banner.slot === "top") ?? null;
   const bottom = banners.find((banner) => banner.slot === "bottom") ?? null;
 
@@ -91,32 +176,51 @@ export function AdminPanel({
         </Link>
       </section>
 
-      <div
-        id="member-approvals"
-        className="scroll-mt-4 grid grid-cols-4 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-xs font-bold shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
-      >
-        {(
-          [
-            ["pending", "대기"],
-            ["approved", "승인"],
-            ["rejected", "거절"],
-            ["all", "전체"],
-          ] as const
-        ).map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            onClick={() => setFilter(value)}
-            className={`h-9 rounded-lg transition-colors ${
-              filter === value ? "bg-[#092044] text-white" : "text-[#5c6d7e] hover:text-[#092044]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <section id="member-approvals" className="scroll-mt-4 space-y-3">
+        <div>
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">가입 회원</p>
+          <h2 className="mt-1.5 text-base font-extrabold text-[#092044]">회원 목록 · 승인 · 탈퇴</h2>
+          <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
+            사업자명 또는 사업자번호로 바로 검색합니다. 번호는 하이픈을 넣거나 숫자 10자리만 입력해도 같은 회원으로 찾습니다.
+          </p>
+        </div>
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="사업자명 또는 사업자번호"
+          aria-label="사업자명 또는 사업자번호 검색"
+          className={inputClass}
+        />
+        <div className="grid grid-cols-5 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-[11px] font-bold shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
+          {(
+            [
+              ["pending", "대기"],
+              ["approved", "승인"],
+              ["rejected", "거절"],
+              ["withdrawn", "탈퇴"],
+              ["all", "전체"],
+            ] as const
+          ).map(([value, label]) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              className={`h-9 rounded-lg transition-colors ${
+                filter === value ? "bg-[#092044] text-white" : "text-[#5c6d7e] hover:text-[#092044]"
+              }`}
+            >
+              {label} {counts[value]}
+            </button>
+          ))}
+        </div>
+        <p className="text-xs font-semibold text-[#5c6d7e]">
+          {query.trim() ? `검색 결과 ${visible.length}명` : `표시 ${visible.length}명`}
+        </p>
+      </section>
 
-      {visible.length === 0 ? <Notice>표시할 회원이 없습니다.</Notice> : null}
+      {visible.length === 0 ? (
+        <Notice>{query.trim() ? "검색 조건에 맞는 회원이 없습니다." : "표시할 회원이 없습니다."}</Notice>
+      ) : null}
 
       {visible.map((member) => (
         <MemberCard
@@ -153,9 +257,15 @@ function MemberCard({
   const [permMessage, setPermMessage] = useState("");
   const [months, setMonths] = useState<AdDurationMonths>(adPermission?.duration_months ?? 1);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [withdrawMode, setWithdrawMode] = useState<"normal" | "permanent" | null>(null);
   const [pending, startTransition] = useTransition();
   const regions = member.profile_regions ?? [];
   const hasIdPhoto = Boolean(member.id_photo_path);
+  const withdrawn = isWithdrawnMember(member);
+  const canReview = !member.is_admin && !withdrawn && member.status === "pending";
+  const canWithdraw = !member.is_admin && !withdrawn;
+  const businessDigits = normalizeBusinessNumber(member.business_number ?? "");
+  const canPermanent = canWithdraw && businessDigits.length === 10;
 
   const permExpired = adPermission ? Date.parse(adPermission.expires_at) <= nowMs : false;
   const permActive = Boolean(
@@ -240,7 +350,10 @@ function MemberCard({
             <p className="text-sm text-[#5c6d7e]">{member.contact_name}</p>
           </div>
         </div>
-        <StatusPill status={member.status} />
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          <MemberStatePill member={member} />
+          <BusinessVerifyPill member={member} />
+        </div>
       </div>
 
       {photoOpen && hasIdPhoto ? (
@@ -266,7 +379,7 @@ function MemberCard({
                   {member.company_name} · {member.contact_name}
                 </p>
               </div>
-              <StatusPill status={member.status} />
+              <MemberStatePill member={member} />
             </div>
             <div className="aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#dfe6ee] bg-[#f8fafc]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -364,28 +477,87 @@ function MemberCard({
       {error ? <p className="mt-2 text-sm text-[#b42318]">{error}</p> : null}
       {permMessage ? <p className="mt-2 text-xs font-semibold text-[#0f6b63]">{permMessage}</p> : null}
 
-      {!member.is_admin ? (
-        <>
-          <div className="mt-4 grid grid-cols-2 gap-2">
+      {canReview ? (
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => review("approved")}
+            className="h-11 rounded-xl bg-[#092044] text-sm font-bold text-white disabled:opacity-50"
+          >
+            승인
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => review("rejected")}
+            className="h-11 rounded-xl border border-[#f1c4c0] bg-white text-sm font-bold text-[#b42318] disabled:opacity-50"
+          >
+            거절
+          </button>
+        </div>
+      ) : null}
+
+      {canWithdraw ? (
+        <div className="mt-3">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               disabled={pending}
-              onClick={() => review("approved")}
-              className="h-11 rounded-xl bg-[#092044] text-sm font-bold text-white disabled:opacity-50"
+              onClick={() => {
+                setError("");
+                setWithdrawMode("normal");
+              }}
+              className="h-11 rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] disabled:opacity-50"
             >
-              승인
+              일반탈퇴
             </button>
             <button
               type="button"
-              disabled={pending}
-              onClick={() => review("rejected")}
+              disabled={pending || !canPermanent}
+              onClick={() => {
+                setError("");
+                setWithdrawMode("permanent");
+              }}
               className="h-11 rounded-xl border border-[#f1c4c0] bg-white text-sm font-bold text-[#b42318] disabled:opacity-50"
             >
-              거절
+              영구탈퇴
             </button>
           </div>
+          {canPermanent ? null : (
+            <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
+              사업자번호가 없는 회원은 영구탈퇴 대신 일반탈퇴를 사용합니다. 일반탈퇴 후에는 같은 번호로 다시 가입할 수 있습니다.
+            </p>
+          )}
+        </div>
+      ) : null}
 
-          {/* 일반회원 광고 배너 등록/편집 권한 부여 (1~6개월) */}
+      {withdrawMode ? (
+        <WithdrawConfirmModal
+          member={member}
+          mode={withdrawMode}
+          pending={pending}
+          error={error}
+          onClose={() => {
+            if (!pending) setWithdrawMode(null);
+          }}
+          onConfirm={(confirmText) => {
+            const mode = withdrawMode;
+            setError("");
+            startTransition(async () => {
+              const result = await adminWithdrawMember(member.id, mode, confirmText);
+              if (!result.ok) {
+                setError(result.message);
+                return;
+              }
+              setWithdrawMode(null);
+              router.refresh();
+            });
+          }}
+        />
+      ) : null}
+
+      {!member.is_admin && !withdrawn ? (
           <div className="mt-3.5 rounded-xl border border-[#e3eaf0] bg-[#f8fafc] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-extrabold text-[#092044]">광고 배너 권한 (1~6개월)</span>
@@ -441,9 +613,107 @@ function MemberCard({
               ) : null}
             </div>
           </div>
-        </>
       ) : null}
     </article>
+  );
+}
+
+function MemberStatePill({ member }: { member: ProfileWithRegions }) {
+  const view = memberStateView(member);
+  return (
+    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-bold ${view.className}`}>
+      {view.label}
+    </span>
+  );
+}
+
+function BusinessVerifyPill({ member }: { member: ProfileWithRegions }) {
+  const view = businessVerifyView(member);
+  return (
+    <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-bold ${view.className}`}>
+      {view.label}
+    </span>
+  );
+}
+
+function WithdrawConfirmModal({
+  member,
+  mode,
+  pending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  member: ProfileWithRegions;
+  mode: "normal" | "permanent";
+  pending: boolean;
+  error: string;
+  onClose: () => void;
+  onConfirm: (confirmText: string) => void;
+}) {
+  const [confirmText, setConfirmText] = useState("");
+  const expected = mode === "permanent" ? ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM : ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM;
+  const canSubmit = confirmText.trim() === expected && !pending;
+  const businessDigits = normalizeBusinessNumber(member.business_number ?? "");
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="admin-withdraw-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/60 px-4 py-6 sm:items-center"
+      onClick={onClose}
+    >
+      <form
+        className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-2xl"
+        onClick={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (canSubmit) onConfirm(confirmText);
+        }}
+      >
+        <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+          {mode === "permanent" ? "영구탈퇴" : "일반탈퇴"}
+        </p>
+        <h3 id="admin-withdraw-title" className="mt-2 text-base font-extrabold text-[#092044]">
+          {member.company_name} 회원을 {mode === "permanent" ? "영구탈퇴" : "일반탈퇴"}할까요?
+        </h3>
+        <p className="mt-2 text-sm leading-6 text-[#3d4f63]">
+          {mode === "permanent"
+            ? `사업자번호 ${formatBusinessNumber(businessDigits)}를 영구 가입 차단 목록에 등록합니다. 이후 같은 번호로는 다시 가입할 수 없습니다.`
+            : "계정과 사업자번호를 해제합니다. 이후 같은 사업자번호와 계정으로 다시 가입 신청할 수 있습니다."}
+        </p>
+        <label className="mt-4 block text-xs font-bold text-[#092044]">
+          확인을 위해 {expected} 를 입력해 주세요.
+          <input
+            value={confirmText}
+            onChange={(event) => setConfirmText(event.target.value)}
+            autoComplete="off"
+            className={`${inputClass} mt-1.5`}
+          />
+        </label>
+        {error ? <p className="mt-3 text-sm font-semibold text-[#b42318]">{error}</p> : null}
+        <div className="mt-4 grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={pending}
+            className="h-11 rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] disabled:opacity-50"
+          >
+            취소
+          </button>
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className={`h-11 rounded-xl text-sm font-bold text-white disabled:opacity-50 ${
+              mode === "permanent" ? "bg-[#b42318]" : "bg-[#092044]"
+            }`}
+          >
+            {pending ? "처리 중..." : expected}
+          </button>
+        </div>
+      </form>
+    </div>
   );
 }
 

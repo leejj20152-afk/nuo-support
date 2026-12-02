@@ -34,7 +34,7 @@ export default async function AdminPage() {
     <div className="min-h-full bg-[#f8fafc] pb-8">
       <PageHeader
         title="승인 · 광고 관리"
-        description="가입 승인 처리, 일반회원 광고 권한(1~6개월) 부여, 홈 슬라이드 배너를 관리합니다."
+        description="가입 회원을 검색·승인하고, 일반탈퇴·영구탈퇴와 광고 권한, 홈 배너를 관리합니다."
       />
       <div className="px-4 pt-3">
         <Link href="/admin/settings" prefetch className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2">
