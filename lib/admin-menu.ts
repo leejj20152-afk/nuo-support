@@ -43,7 +43,7 @@ export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = [
       {
         href: "/admin/news",
         title: "POS 소식",
-        description: "홈 헤더와 배너 사이에 보이는 5줄 뉴스·이슈를 등록하고 순서와 노출을 바꿉니다.",
+        description: "홈 헤더와 배너 사이 한 줄 티커에 올라갈 뉴스·이슈를 등록하고 순서와 노출을 바꿉니다.",
       },
       {
         href: "/ads/manage",

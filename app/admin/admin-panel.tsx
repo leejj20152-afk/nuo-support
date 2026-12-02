@@ -178,9 +178,9 @@ export function AdminPanel({
 
       <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
         <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">홈 POS 소식</p>
-        <h2 className="mt-1.5 text-base font-extrabold text-[#092044]">뉴스 · 이슈 5줄 슬라이더</h2>
+        <h2 className="mt-1.5 text-base font-extrabold text-[#092044]">뉴스 · 이슈 한 줄 티커</h2>
         <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
-          헤더와 광고 배너 사이에 보이는 소식을 등록하고, 순서와 노출을 조정합니다.
+          헤더와 광고 배너 사이에 한 줄로 보이고, 앞 5개가 약 5초마다 아래로 넘어갑니다.
         </p>
         <Link
           href="/admin/news"

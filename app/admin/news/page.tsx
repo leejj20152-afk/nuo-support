@@ -28,7 +28,7 @@ export default async function AdminPosNewsPage() {
     <div className="min-h-full bg-[#f8fafc] pb-8">
       <PageHeader
         title="POS 소식"
-        description="홈 헤더와 광고 배너 사이에 5줄로 보이는 뉴스·이슈를 등록합니다. 약 5초마다 다음 줄로 넘어갑니다."
+        description="홈에는 한 줄만 보입니다. 표시 순서 앞 5개가 약 5초마다 위에서 아래로 넘어갑니다."
       />
       <div className="space-y-3 px-4 pt-4">
         <Link href="/admin/settings" prefetch className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2">

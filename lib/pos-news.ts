@@ -1,4 +1,4 @@
-export const POS_NEWS_VISIBLE_ROWS = 5;
+export const POS_NEWS_CYCLE_SIZE = 5;
 export const POS_NEWS_ROLL_MS = 5000;
 
 export type PosNewsItem = {

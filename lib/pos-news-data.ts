@@ -15,7 +15,7 @@ export async function listActivePosNews(): Promise<PosNewsTickerItem[]> {
     .eq("active", true)
     .order("sort_order", { ascending: true })
     .order("created_at", { ascending: true })
-    .limit(40);
+    .limit(5);
 
   if (error) {
     if (!isMissingTable(error.message, error.code)) {

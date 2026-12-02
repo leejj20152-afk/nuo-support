@@ -1,46 +1,51 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { POS_NEWS_ROLL_MS, POS_NEWS_VISIBLE_ROWS, type PosNewsTickerItem } from "@/lib/pos-news";
+import { POS_NEWS_CYCLE_SIZE, POS_NEWS_ROLL_MS, type PosNewsTickerItem } from "@/lib/pos-news";
 
-const ROW_HEIGHT = 34;
+const ROW_HEIGHT = 36;
 const SLIDE_MS = 650;
 
 export function PosNewsTicker({ items }: { items: PosNewsTickerItem[] }) {
-  const [index, setIndex] = useState(0);
-  const [animate, setAnimate] = useState(true);
+  const cycle = items.slice(0, POS_NEWS_CYCLE_SIZE);
+  const count = cycle.length;
+  const [cursor, setCursor] = useState(0);
+  const [offset, setOffset] = useState(1);
+  const [animate, setAnimate] = useState(false);
   const [paused, setPaused] = useState(false);
-  const count = items.length;
-  const visible = Math.min(POS_NEWS_VISIBLE_ROWS, count);
   const rolling = count > 1;
+  const safeCursor = count === 0 ? 0 : cursor % count;
 
   useEffect(() => {
     if (!rolling || paused) return;
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => {
       setAnimate(true);
-      setIndex((current) => current + 1);
+      setOffset(0);
     }, POS_NEWS_ROLL_MS);
     return () => window.clearInterval(timer);
   }, [paused, rolling]);
 
   useEffect(() => {
-    if (!rolling || index < count) return;
+    if (!rolling || offset !== 0) return;
     const timeout = window.setTimeout(() => {
       setAnimate(false);
-      setIndex(0);
+      setCursor((current) => (current + 1) % count);
+      setOffset(1);
     }, SLIDE_MS);
     return () => window.clearTimeout(timeout);
-  }, [count, index, rolling]);
+  }, [count, offset, rolling]);
 
   if (count === 0) return null;
 
-  const track = rolling ? [...items, ...items.slice(0, visible)] : items;
+  const current = cycle[safeCursor];
+  const incoming = cycle[(safeCursor + 1) % count];
+  const track = rolling ? [incoming, current] : [current];
 
   return (
     <section
       aria-label="POS 소식"
-      className="overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
+      className="flex h-10 items-center gap-2 overflow-hidden rounded-xl border border-[#e3eaf0] bg-white px-3 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocusCapture={() => setPaused(true)}
@@ -48,25 +53,18 @@ export function PosNewsTicker({ items }: { items: PosNewsTickerItem[] }) {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false);
       }}
     >
-      <div className="flex items-center justify-between border-b border-[#e8eef3] px-3 py-1.5">
-        <p className="border-l-2 border-[#c89516] pl-2 text-[11px] font-extrabold tracking-tight text-[#092044]">
-          POS 소식
-        </p>
-        <p className="text-[10px] font-semibold text-[#8aa0b4]">뉴스 · 이슈</p>
-      </div>
-      <div className="overflow-hidden" style={{ height: visible * ROW_HEIGHT }}>
+      <p className="shrink-0 border-l-2 border-[#c89516] pl-2 text-[11px] font-extrabold tracking-tight text-[#092044]">
+        POS 소식
+      </p>
+      <div className="min-w-0 flex-1 overflow-hidden" style={{ height: ROW_HEIGHT }}>
         <div
           style={{
-            transform: `translateY(-${index * ROW_HEIGHT}px)`,
+            transform: rolling ? `translateY(-${offset * ROW_HEIGHT}px)` : undefined,
             transition: animate && rolling ? `transform ${SLIDE_MS}ms ease` : "none",
           }}
         >
           {track.map((item, rowIndex) => (
-            <NewsRow
-              key={`${item.id}-${rowIndex}`}
-              item={item}
-              focusable={!rolling || (rowIndex >= index && rowIndex < index + visible)}
-            />
+            <NewsRow key={`${item.id}-${rowIndex}`} item={item} focusable={!rolling || rowIndex === offset} />
           ))}
         </div>
       </div>
@@ -75,8 +73,7 @@ export function PosNewsTicker({ items }: { items: PosNewsTickerItem[] }) {
 }
 
 function NewsRow({ item, focusable }: { item: PosNewsTickerItem; focusable: boolean }) {
-  const className =
-    "flex h-[34px] items-center gap-2 border-b border-[#eef3f7] px-3 last:border-b-0 hover:bg-[#f8fafc]";
+  const className = "flex h-9 items-center gap-2";
   const body = (
     <>
       {item.tag ? (
@@ -90,18 +87,10 @@ function NewsRow({ item, focusable }: { item: PosNewsTickerItem; focusable: bool
     </>
   );
 
-  if (!item.linkUrl) {
-    return <div className={className}>{body}</div>;
-  }
+  if (!item.linkUrl) return <div className={className}>{body}</div>;
 
   return (
-    <a
-      href={item.linkUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      tabIndex={focusable ? 0 : -1}
-      className={className}
-    >
+    <a href={item.linkUrl} target="_blank" rel="noopener noreferrer" tabIndex={focusable ? 0 : -1} className={className}>
       {body}
     </a>
   );
