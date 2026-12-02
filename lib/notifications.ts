@@ -417,3 +417,58 @@ export async function notifyAdminsOfPendingSignup(input: PendingSignupPushInput)
     console.error(`[push:signupPending] 관리자 푸시 처리 실패 user=${input.userId}:`, error);
   }
 }
+
+export async function notifyAdminsOfMemberReport(input: {
+  reportId: string;
+  reporterId: string;
+  companyName: string;
+  businessNumber: string;
+  reason: string;
+}) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:memberReport] 관리자 푸시를 건너뜁니다. report=${input.reportId}`);
+      return;
+    }
+
+    const { data: admins, error } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("is_admin", true)
+      .neq("id", input.reporterId);
+    if (error) {
+      console.error(`[push:memberReport] 관리자 조회 실패 (${error.message}) report=${input.reportId}`);
+      return;
+    }
+
+    const adminIds = [...new Set((admins ?? []).map((row) => row.id).filter((id): id is string => Boolean(id)))];
+    if (adminIds.length === 0) {
+      console.info(`[push:memberReport] 관리자 계정이 없습니다. report=${input.reportId}`);
+      return;
+    }
+
+    const summary = input.reason.replace(/\s+/g, " ").trim().slice(0, 80);
+    const payload = {
+      title: "불량회원 신고 접수",
+      body: `${input.companyName}\n${formatBusinessNumber(input.businessNumber)}\n${summary}`,
+      url: `/admin/reports#report-${input.reportId}`,
+      tag: `member-report-${input.reportId}`,
+    };
+
+    await Promise.all(
+      adminIds.map(async (adminId) => {
+        try {
+          const push = await sendPushToProfile(adminId, payload);
+          console.info(
+            `[push:memberReport] report=${input.reportId} admin=${adminId} mode=${push.mode} sent=${push.sentCount}`,
+          );
+        } catch (err) {
+          console.error(`[push:memberReport] 발송 실패 report=${input.reportId} admin=${adminId}:`, err);
+        }
+      }),
+    );
+  } catch (error) {
+    console.error(`[push:memberReport] 관리자 푸시 처리 실패 report=${input.reportId}:`, error);
+  }
+}

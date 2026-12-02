@@ -273,6 +273,20 @@ export default async function MePage() {
             </section>
           ) : null}
 
+          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">불량회원 신고</h3>
+            <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
+              사업자번호, 업체명, 신고 사유를 제출하면 관리자에게 전달됩니다.
+            </p>
+            <Link
+              href="/reports/new"
+              prefetch
+              className="mt-3.5 flex h-11 items-center justify-center rounded-xl border border-[#dfe6ee] bg-[#f8fafc] text-sm font-bold text-[#092044] active:bg-white"
+            >
+              신고서 작성
+            </Link>
+          </section>
+
           {profile.is_admin ? (
             <section className="rounded-2xl border border-[#c89516]/40 bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">관리자 전용</h3>
