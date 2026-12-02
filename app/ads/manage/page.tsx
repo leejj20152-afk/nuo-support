@@ -4,6 +4,7 @@ import { AdManager } from "@/app/ads/manage/ad-manager";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader } from "@/components/ui";
 import { getMyAdPermission, listManageableAdSlides } from "@/lib/ads";
+import { isAdPlacement } from "@/lib/ads-constants";
 import { formatDateDot } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
 
@@ -12,7 +13,7 @@ export const metadata = { title: "슬라이드 광고 관리" };
 export default async function AdManagePage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; placement?: string }>;
 }) {
   const [session, query] = await Promise.all([
     getSessionContext({ includeRegions: false }),
@@ -65,8 +66,8 @@ export default async function AdManagePage({
         title="슬라이드 광고 관리"
         description={
           isAdmin
-            ? "홈 상단 슬라이드 배너(최대 4페이지)와 세부 랜딩페이지를 등록·관리합니다."
-            : `부여된 광고 권한 기간(${myPerm?.permission?.duration_months ?? 1}개월 · 만료일 ${formatDateDot(myPerm?.permission?.expires_at ?? "")}) 동안 배너와 랜딩페이지를 관리할 수 있습니다.`
+            ? "홈 상단, 마켓, 내 의뢰 1~4번 슬라이드를 위치별로 따로 등록·수정합니다."
+            : `부여된 광고 권한 기간(${myPerm?.permission?.duration_months ?? 1}개월 · 만료일 ${formatDateDot(myPerm?.permission?.expires_at ?? "")}) 동안 위치별 배너를 관리할 수 있습니다.`
         }
       />
 
@@ -103,6 +104,7 @@ export default async function AdManagePage({
         isAdmin={isAdmin}
         permissionExpiresAt={myPerm?.permission?.expires_at ?? null}
         initialEditId={query.edit ?? null}
+        initialPlacement={isAdPlacement(query.placement) ? query.placement : null}
         nowMs={listResult.fetchedAtMs}
       />
     </div>

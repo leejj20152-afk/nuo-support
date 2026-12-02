@@ -8,8 +8,10 @@ import { Field, Notice, inputClass } from "@/components/ui";
 import {
   AD_DURATION_MONTHS_LIST,
   AD_MARKET_CATEGORIES,
+  AD_PLACEMENTS,
   MAX_AD_DETAIL_IMAGES,
-  MAX_HOME_AD_SLIDES,
+  isAdPlacement,
+  type AdPlacement,
 } from "@/lib/ads-constants";
 import { formatDateDot } from "@/lib/format";
 import { formatKilobytes, optimizeAdImage } from "@/lib/image-optimizer";
@@ -21,24 +23,32 @@ type Props = {
   isAdmin: boolean;
   permissionExpiresAt: string | null;
   initialEditId: string | null;
+  initialPlacement?: string | null;
   nowMs: number;
 };
 
 export function AdManager({
   slides,
-  activeHomeCount,
   isAdmin,
   permissionExpiresAt,
   initialEditId,
+  initialPlacement = null,
   nowMs,
 }: Props) {
   const router = useRouter();
   const initialSlide = initialEditId ? slides.find((item) => item.id === initialEditId) ?? null : null;
+  const startingPlacement: AdPlacement = initialSlide
+    ? initialSlide.placement
+    : isAdPlacement(initialPlacement)
+      ? initialPlacement
+      : "home";
 
   const [editingId, setEditingId] = useState<string | null>(initialSlide?.id ?? null);
   const [category, setCategory] = useState<AdMarketCategory>(
     initialSlide?.category ?? "POS 및 주변기기",
   );
+  const [listPlacement, setListPlacement] = useState<AdPlacement>(startingPlacement);
+  const [placement, setPlacement] = useState<AdPlacement>(startingPlacement);
   const [slotOrder, setSlotOrder] = useState<number>(initialSlide?.slot_order ?? 1);
   const [durationMonths, setDurationMonths] = useState<AdDurationMonths>(
     initialSlide?.duration_months ?? 1,
@@ -67,6 +77,8 @@ export function AdManager({
 
   function loadSlideIntoForm(slide: AdSlide) {
     setEditingId(slide.id);
+    setPlacement(slide.placement);
+    setListPlacement(slide.placement);
     setCategory(slide.category);
     setSlotOrder(slide.slot_order);
     setDurationMonths(slide.duration_months);
@@ -90,8 +102,9 @@ export function AdManager({
 
   function resetToNewForm() {
     setEditingId(null);
+    setPlacement(listPlacement);
     setCategory("POS 및 주변기기");
-    setSlotOrder(Math.min(MAX_HOME_AD_SLIDES, activeHomeCount + 1));
+    setSlotOrder(1);
     setDurationMonths(1);
     setResetPeriod(false);
     setActive(true);
@@ -200,16 +213,27 @@ export function AdManager({
     }
   }
 
+  function liveCount(target: AdPlacement) {
+    return slides.filter((slide) => {
+      if (slide.placement !== target || !slide.active) return false;
+      return Date.parse(slide.starts_at) <= nowMs && Date.parse(slide.expires_at) > nowMs;
+    }).length;
+  }
+
+  const visibleSlides = slides
+    .filter((slide) => slide.placement === listPlacement)
+    .sort((a, b) => a.slot_order - b.slot_order || Date.parse(b.updated_at) - Date.parse(a.updated_at));
+
   return (
     <div className="space-y-4 px-4 pt-4">
       {/* 현재 슬롯 현황 배너 */}
       <div className="flex items-center justify-between rounded-2xl border border-[#e3eaf0] bg-white px-4 py-3.5 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
         <div>
           <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-            마켓 · 홈 배너 노출 현황
+            위치별 배너 노출
           </p>
           <p className="mt-1 text-sm font-extrabold text-[#122033]">
-            홈 슬라이드 {activeHomeCount}/{MAX_HOME_AD_SLIDES} · 마켓 카테고리 상시 연동
+            홈 {liveCount("home")}/4 · 마켓 {liveCount("market")} · 내 의뢰 {liveCount("jobs")}/4
           </p>
         </div>
         <div className="flex items-center gap-1.5">
@@ -241,6 +265,7 @@ export function AdManager({
           startTransition(async () => {
             const result = await saveAdSlide({
               id: editingId ?? undefined,
+              placement,
               slotOrder,
               category,
               badge,
@@ -264,8 +289,8 @@ export function AdManager({
             setFeedback({
               tone: "ok",
               text: editingId
-                ? "제휴 배너와 마켓 카테고리 설정을 수정했습니다."
-                : "새 제휴 배너를 등록했습니다. 마켓 화면에서 바로 확인할 수 있습니다.",
+                ? "선택한 위치의 배너를 수정했습니다. 다른 위치 배너는 그대로입니다."
+                : "선택한 위치에 배너를 등록했습니다.",
             });
             if (!editingId) {
               resetToNewForm();
@@ -288,6 +313,35 @@ export function AdManager({
             노출 켜기
           </label>
         </div>
+
+        <Field
+          label="노출 위치"
+          hint="홈 상단, 마켓, 내 의뢰 슬라이더는 서로 다른 배너로 저장됩니다."
+        >
+          <div className="grid grid-cols-3 gap-1.5">
+            {AD_PLACEMENTS.map((item) => {
+              const selected = placement === item.value;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => {
+                    setPlacement(item.value);
+                    setListPlacement(item.value);
+                    setSlotOrder((current) => Math.min(item.maxSlot, Math.max(1, current)));
+                  }}
+                  className={`h-10 rounded-xl border px-2 text-xs font-extrabold ${
+                    selected
+                      ? "border-[#092044] bg-[#092044] text-white"
+                      : "border-[#dfe6ee] bg-[#f8fafc] text-[#5c6d7e]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
 
         {/* 5가지 마켓 카테고리 선택 (필수) */}
         <Field
@@ -321,15 +375,15 @@ export function AdManager({
         </Field>
 
         <div className="grid grid-cols-2 gap-3">
-          <Field label="홈 슬라이드 우선순위 (1~4)">
+          <Field label={placement === "market" ? "마켓 정렬 순서" : placement === "jobs" ? "내 의뢰 슬라이드 (1~4)" : "홈 슬라이드 순서 (1~4)"}>
             <select
               value={slotOrder}
               onChange={(event) => setSlotOrder(Number(event.target.value))}
               className={inputClass}
             >
-              {[1, 2, 3, 4].map((num) => (
+              {Array.from({ length: placement === "market" ? 12 : 4 }, (_, index) => index + 1).map((num) => (
                 <option key={num} value={num}>
-                  {num}순위 슬롯
+                  {placement === "market" ? `${num}번 정렬` : `${num}번 슬롯`}
                 </option>
               ))}
             </select>
@@ -597,13 +651,30 @@ export function AdManager({
       {/* 등록된 광고 배너 목록 */}
       <section className="space-y-3">
         <h2 className="text-base font-extrabold text-ink">
-          {isAdmin ? "전체 등록 제휴 배너 목록" : "내가 등록한 제휴 배너 목록"} ({slides.length})
+          {isAdmin ? "등록된 배너" : "내가 등록한 배너"} · {AD_PLACEMENTS.find((item) => item.value === listPlacement)?.label} ({visibleSlides.length})
         </h2>
+        <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-[11px] font-bold">
+          {AD_PLACEMENTS.map((item) => (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => {
+                setListPlacement(item.value);
+                if (!editingId) setPlacement(item.value);
+              }}
+              className={`h-9 rounded-lg ${
+                listPlacement === item.value ? "bg-[#092044] text-white" : "text-[#5c6d7e]"
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
 
-        {slides.length === 0 ? (
-          <Notice>아직 등록된 제휴 배너가 없습니다.</Notice>
+        {visibleSlides.length === 0 ? (
+          <Notice>이 위치에 등록된 배너가 없습니다.</Notice>
         ) : (
-          slides.map((slide) => {
+          visibleSlides.map((slide) => {
             const expired = Date.parse(slide.expires_at) <= nowMs;
             const live = slide.active && !expired && Date.parse(slide.starts_at) <= nowMs;
 
@@ -618,8 +689,12 @@ export function AdManager({
                       <span className="rounded-full border border-[#c89516]/40 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-extrabold text-[#092044]">
                         {slide.category}
                       </span>
-                      <span className="rounded-full bg-navy/10 px-2 py-0.5 text-[11px] font-extrabold text-navy">
-                        #{slide.slot_order}순위
+                      <span className="rounded-full bg-[#092044]/10 px-2 py-0.5 text-[11px] font-extrabold text-[#092044]">
+                        {slide.placement === "jobs"
+                          ? `내 의뢰 ${slide.slot_order}번`
+                          : slide.placement === "market"
+                            ? `마켓 ${slide.slot_order}번`
+                            : `홈 ${slide.slot_order}번`}
                       </span>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${

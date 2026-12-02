@@ -11,9 +11,15 @@ const SWIPE_THRESHOLD_PX = 36;
 export function AdHeroCarousel({
   slides,
   canManageAds = false,
+  label = "상단 광고 배너 슬라이드",
+  emptyTitle = "현재 진행 중인 제휴 배너가 없습니다.",
+  manageHref = "/ads/manage",
 }: {
   slides: AdSlide[];
   canManageAds?: boolean;
+  label?: string;
+  emptyTitle?: string;
+  manageHref?: string;
 }) {
   const items = slides.slice(0, MAX_HOME_AD_SLIDES);
   const count = items.length;
@@ -62,7 +68,7 @@ export function AdHeroCarousel({
 
   if (count === 0) {
     return (
-      <section aria-label="상단 슬라이드 배너">
+      <section aria-label={label}>
         <div className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center border-l-2 border-[#c89516] pl-2 text-xs font-bold text-[#092044]">
@@ -70,7 +76,7 @@ export function AdHeroCarousel({
             </span>
             {canManageAds ? (
               <Link
-                href="/ads/manage"
+                href={manageHref}
                 prefetch
                 className="rounded-lg border border-[#d7e1e8] bg-[#f8fafc] px-2.5 py-1 text-[11px] font-bold text-[#092044] active:bg-slate-100"
               >
@@ -78,7 +84,7 @@ export function AdHeroCarousel({
               </Link>
             ) : null}
           </div>
-          <p className="mt-2.5 text-sm font-bold text-[#122033]">현재 진행 중인 제휴 배너가 없습니다.</p>
+          <p className="mt-2.5 text-sm font-bold text-[#122033]">{emptyTitle}</p>
           <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
             노출 기간이 시작된 활성 광고가 등록되면 최대 4페이지 슬라이드로 표시됩니다.
           </p>
@@ -90,7 +96,7 @@ export function AdHeroCarousel({
   return (
     <section
       aria-roledescription="carousel"
-      aria-label="상단 광고 배너 슬라이드"
+      aria-label={label}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onFocusCapture={() => setIsFocusWithin(true)}
@@ -281,7 +287,7 @@ export function AdHeroCarousel({
 
         {canManageAds ? (
           <Link
-            href="/ads/manage"
+            href={manageHref}
             prefetch
             className="text-[11px] font-bold text-[#092044] hover:underline"
           >

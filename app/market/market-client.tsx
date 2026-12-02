@@ -111,75 +111,51 @@ export function MarketClient({
           ) : null}
         </section>
       ) : (
-        <div className="space-y-3.5">
+        <div className="grid grid-cols-2 gap-2">
           {filteredSlides.map((slide) => (
             <Link
               key={slide.id}
               href={`/ads/${slide.id}?from=market`}
               prefetch
-              className="group block overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white shadow-[0_2px_10px_rgba(9,32,68,0.04)] transition hover:border-[#c89516]/55 active:scale-[0.995]"
+              className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-[#e3eaf0] bg-white shadow-[0_1px_6px_rgba(9,32,68,0.04)] transition hover:border-[#c89516]/55 active:scale-[0.99]"
             >
               {slide.banner_image_url ? (
-                <div className="relative aspect-[10/3] w-full overflow-hidden border-b border-[#e8eef3] bg-[#092044]">
+                <div className="relative h-16 w-full overflow-hidden bg-[#092044]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={slide.banner_image_url}
                     alt={slide.title}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+                    className="h-full w-full object-cover"
                   />
-                  <span className="absolute top-2.5 left-2.5 rounded-lg border border-[#c89516]/45 bg-[#092044]/90 px-2.5 py-0.5 text-[11px] font-extrabold text-white backdrop-blur-xs">
+                  <span className="absolute top-1 left-1 max-w-[calc(100%-8px)] truncate rounded bg-[#092044]/90 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
                     {slide.category}
                   </span>
                 </div>
               ) : (
-                <div className="relative overflow-hidden border-b border-[#0d2d5e] bg-gradient-to-br from-[#092044] via-[#0d2d5e] to-[#123a75] px-4 py-4 text-white">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center rounded-md border border-[#c89516]/60 bg-[#c89516]/20 px-2.5 py-0.5 text-[11px] font-extrabold text-[#f5d580]">
-                      {slide.category}
-                    </span>
-                    <span className="text-[11px] font-semibold text-white/75">
-                      {slide.contact_name || "제휴 파트너"}
-                    </span>
-                  </div>
-                  <h2 className="mt-2.5 line-clamp-2 break-keep text-base font-extrabold leading-snug text-white">
+                <div className="bg-[#092044] px-2 py-2 text-white">
+                  <span className="inline-flex max-w-full truncate rounded bg-[#c89516]/25 px-1.5 py-0.5 text-[9px] font-extrabold text-[#f5d580]">
+                    {slide.category}
+                  </span>
+                  <h2 className="mt-1 line-clamp-2 break-keep text-[12px] font-extrabold leading-4 text-white">
                     {slide.title}
                   </h2>
                 </div>
               )}
 
-              <div className="p-4">
+              <div className="flex flex-1 flex-col px-2 py-1.5">
                 {slide.banner_image_url ? (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
-                        {slide.category}
-                      </span>
-                      {slide.contact_name ? (
-                        <span className="truncate text-xs font-semibold text-[#5c6d7e]">
-                          {slide.contact_name}
-                        </span>
-                      ) : null}
-                    </div>
-                    <h2 className="mt-2 line-clamp-2 break-keep text-[15px] font-extrabold leading-snug text-[#092044]">
-                      {slide.title}
-                    </h2>
-                  </>
+                  <h2 className="line-clamp-2 break-keep text-[12px] font-extrabold leading-4 text-[#092044]">
+                    {slide.title}
+                  </h2>
                 ) : null}
-
                 {slide.subtitle ? (
-                  <p className="mt-1 line-clamp-2 break-keep text-xs leading-5 text-[#5c6d7e]">
+                  <p className="mt-0.5 line-clamp-1 break-keep text-[10px] leading-4 text-[#5c6d7e]">
                     {slide.subtitle}
                   </p>
                 ) : null}
-
-                <div className="mt-3 flex items-center justify-between border-t border-[#eef2f6] pt-2.5">
-                  <span className="text-xs font-semibold text-[#5c6d7e]">
-                    {slide.contact_name || "제휴 안내 상세 보기"}
-                  </span>
-                  <span className="text-xs font-extrabold text-[#092044] group-hover:text-[#c89516]">
-                    {slide.cta_label || "상세 보기"} ›
-                  </span>
-                </div>
+                <span className="mt-1 text-[10px] font-extrabold text-[#092044] group-hover:text-[#c89516]">
+                  {slide.cta_label || "상세"} ›
+                </span>
               </div>
             </Link>
           ))}

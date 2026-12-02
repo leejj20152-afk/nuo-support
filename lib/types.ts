@@ -225,10 +225,13 @@ export type AdPermission = {
   updated_at: string;
 };
 
+export type AdPlacement = "home" | "market" | "jobs";
+
 export type AdSlide = {
   id: string;
   owner_id: string | null;
   created_by: string | null;
+  placement: AdPlacement;
   slot_order: number;
   category: AdMarketCategory;
   badge: string;

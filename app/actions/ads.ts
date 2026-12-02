@@ -4,21 +4,27 @@ import { revalidatePath, revalidateTag } from "next/cache";
 import {
   AD_DURATION_OPTIONS,
   MAX_AD_DETAIL_IMAGES,
-  MAX_HOME_AD_SLIDES,
   getMyAdPermission,
   isAdsTableMissingError,
   isCategoryColumnMissingError,
+  isPlacementColumnMissingError,
 } from "@/lib/ads";
-import { isAdMarketCategory } from "@/lib/ads-constants";
+import { isAdMarketCategory, isAdPlacement, maxSlotForPlacement } from "@/lib/ads-constants";
 import { addCalendarMonths, normalizePhone } from "@/lib/format";
 import { nowKstIso, toKstIsoString } from "@/lib/kst";
 import { getSessionContext } from "@/lib/session";
 import { createClient } from "@/lib/supabase/server";
-import type { AdDurationMonths, AdMarketCategory } from "@/lib/types";
+import type { AdDurationMonths, AdMarketCategory, AdPlacement } from "@/lib/types";
 import { optionalHttpUrl } from "@/lib/validators";
 
 function isValidUuid(value: string) {
   return /^[0-9a-f-]{36}$/i.test(value);
+}
+
+function withoutPlacement<T extends { placement: AdPlacement }>(payload: T) {
+  const { placement, ...rest } = payload;
+  void placement;
+  return rest;
 }
 
 function isValidDurationMonths(value: number): value is AdDurationMonths {
@@ -73,6 +79,7 @@ export async function grantMemberAdPermission(input: {
     revalidateTag("ads", { expire: 0 });
     revalidatePath("/");
     revalidatePath("/market");
+    revalidatePath("/jobs");
     revalidatePath("/admin");
     revalidatePath("/me");
     revalidatePath("/ads/manage");
@@ -106,15 +113,17 @@ export async function grantMemberAdPermission(input: {
 
   revalidateTag("ads", { expire: 0 });
   revalidatePath("/");
-  revalidatePath("/market");
-  revalidatePath("/admin");
-  revalidatePath("/me");
-  revalidatePath("/ads/manage");
-  return { ok: true as const, expiresAt: toKstIsoString(expiresAt) };
+    revalidatePath("/market");
+    revalidatePath("/jobs");
+    revalidatePath("/admin");
+    revalidatePath("/me");
+    revalidatePath("/ads/manage");
+    return { ok: true as const, expiresAt: toKstIsoString(expiresAt) };
 }
 
 export async function saveAdSlide(input: {
   id?: string;
+  placement?: string;
   slotOrder: number;
   category: string;
   badge?: string;
@@ -145,9 +154,19 @@ export async function saveAdSlide(input: {
     };
   }
 
+  const placement: AdPlacement = isAdPlacement(input.placement) ? input.placement : "home";
+  const slotLimit = maxSlotForPlacement(placement);
   const slotOrder = Number(input.slotOrder);
-  if (!Number.isInteger(slotOrder) || slotOrder < 1 || slotOrder > MAX_HOME_AD_SLIDES) {
-    return { ok: false as const, message: "슬라이드 순서는 1~4 사이로 선택해 주세요." };
+  if (!Number.isInteger(slotOrder) || slotOrder < 1 || slotOrder > slotLimit) {
+    return {
+      ok: false as const,
+      message:
+        placement === "market"
+          ? "마켓 배너 정렬 순서는 1~99 사이로 선택해 주세요."
+          : placement === "jobs"
+            ? "내 의뢰 슬라이드는 1~4번 중 하나를 선택해 주세요."
+            : "홈 슬라이드 순서는 1~4 사이로 선택해 주세요.",
+    };
   }
 
   if (!isAdMarketCategory(input.category)) {
@@ -264,6 +283,7 @@ export async function saveAdSlide(input: {
   }
 
   const basePayload = {
+    placement,
     slot_order: slotOrder,
     badge,
     title,
@@ -284,15 +304,21 @@ export async function saveAdSlide(input: {
   let savedId = editingId;
 
   if (editingId) {
-    let { error } = await supabase
-      .from("ad_slides")
-      .update({ ...basePayload, category })
-      .eq("id", editingId);
+    const payload: Record<string, unknown> = { ...basePayload, category };
+    let { error } = await supabase.from("ad_slides").update(payload).eq("id", editingId);
+
+    if (error && isPlacementColumnMissingError(error.message, error.code)) {
+      const retry = await supabase
+        .from("ad_slides")
+        .update({ ...withoutPlacement(basePayload), category })
+        .eq("id", editingId);
+      error = retry.error;
+    }
 
     if (error && isCategoryColumnMissingError(error.message, error.code)) {
       const fallback = await supabase
         .from("ad_slides")
-        .update({ ...basePayload, badge: category })
+        .update({ ...withoutPlacement(basePayload), badge: category })
         .eq("id", editingId);
       error = fallback.error;
     }
@@ -301,22 +327,38 @@ export async function saveAdSlide(input: {
       return { ok: false as const, message: "광고 배너 수정에 실패했습니다." };
     }
   } else {
+    const insertPayload: Record<string, unknown> = {
+      ...basePayload,
+      category,
+      owner_id: session.user.id,
+      created_by: session.user.id,
+    };
     let { data: inserted, error } = await supabase
       .from("ad_slides")
-      .insert({
-        ...basePayload,
-        category,
-        owner_id: session.user.id,
-        created_by: session.user.id,
-      })
+      .insert(insertPayload)
       .select("id")
       .single();
+
+    if (error && isPlacementColumnMissingError(error.message, error.code)) {
+      const retry = await supabase
+        .from("ad_slides")
+        .insert({
+          ...withoutPlacement(basePayload),
+          category,
+          owner_id: session.user.id,
+          created_by: session.user.id,
+        })
+        .select("id")
+        .single();
+      inserted = retry.data;
+      error = retry.error;
+    }
 
     if (error && isCategoryColumnMissingError(error.message, error.code)) {
       const fallback = await supabase
         .from("ad_slides")
         .insert({
-          ...basePayload,
+          ...withoutPlacement(basePayload),
           badge: category,
           owner_id: session.user.id,
           created_by: session.user.id,
@@ -342,6 +384,7 @@ export async function saveAdSlide(input: {
   revalidateTag("ads", { expire: 0 });
   revalidatePath("/");
   revalidatePath("/market");
+  revalidatePath("/jobs");
   revalidatePath("/admin");
   revalidatePath("/ads/manage");
   if (savedId) revalidatePath(`/ads/${savedId}`);
@@ -371,6 +414,7 @@ export async function deleteAdSlide(id: string) {
   revalidateTag("ads", { expire: 0 });
   revalidatePath("/");
   revalidatePath("/market");
+  revalidatePath("/jobs");
   revalidatePath("/admin");
   revalidatePath("/ads/manage");
   revalidatePath(`/ads/${id}`);

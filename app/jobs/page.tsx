@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AdHeroCarousel } from "@/components/ad-carousel";
 import { ApprovalGate } from "@/components/approval-gate";
 import { JobCreateTrigger } from "@/components/job-create-modal";
 import { JobsListClient } from "@/components/jobs-list-client";
@@ -6,6 +7,7 @@ import type { JobCardMode } from "@/components/job-card";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice } from "@/components/ui";
 import { listMyRequestedJobs, listMyWorkedJobs, listRegionJobs } from "@/lib/data";
+import { getJobsAdSlides, getMyAdPermission } from "@/lib/ads";
 import { INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import { getLocalSessionUserId, getSessionContext } from "@/lib/session";
 
@@ -31,7 +33,7 @@ export default async function JobsPage({
   const activeTab = resolveTab(rawTab);
   const isMyActivityTab = activeTab === "requested" || activeTab === "worked";
 
-  const [session, jobsResult] = await Promise.all([
+  const [session, jobsResult, jobsAds] = await Promise.all([
     getSessionContext({ includeRegions: false }),
     localUserId
       ? activeTab === "requested"
@@ -40,6 +42,7 @@ export default async function JobsPage({
           ? listMyWorkedJobs(localUserId, 400)
           : listRegionJobs(localUserId, 400)
       : Promise.resolve({ jobs: [], error: null }),
+    getJobsAdSlides(),
   ]);
 
   if (!session.configured) return <SetupGuide />;
@@ -47,6 +50,9 @@ export default async function JobsPage({
 
   const approved =
     session.profile?.status === "approved" || Boolean(session.profile?.is_admin);
+  const myPerm =
+    session.user && !session.profile?.is_admin ? await getMyAdPermission(session.user.id) : null;
+  const canManageAds = Boolean(session.profile?.is_admin) || Boolean(myPerm?.active);
   const canViewList = Boolean(session.user) && (isMyActivityTab || approved);
   const jobs = canViewList ? jobsResult.jobs : [];
   const error = canViewList ? jobsResult.error : null;
@@ -67,6 +73,17 @@ export default async function JobsPage({
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-6">
+      {jobsAds.slides.length > 0 || canManageAds ? (
+        <div className="px-4 pt-3">
+          <AdHeroCarousel
+            slides={jobsAds.slides}
+            canManageAds={canManageAds}
+            label="내 의뢰 광고 배너"
+            emptyTitle="내 의뢰 상단 광고가 없습니다."
+            manageHref="/ads/manage?placement=jobs"
+          />
+        </div>
+      ) : null}
       <header className="border-b border-[#e5ebf1] bg-white px-5 pt-6 pb-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">

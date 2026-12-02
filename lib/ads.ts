@@ -1,17 +1,20 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
-import { isAdMarketCategory } from "@/lib/ads-constants";
+import { isAdMarketCategory, isAdPlacement, maxSlotForPlacement } from "@/lib/ads-constants";
 import { nowKstIso, toKstIsoString } from "@/lib/kst";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
-import type { AdDurationMonths, AdMarketCategory, AdPermission, AdSlide } from "@/lib/types";
+import type { AdDurationMonths, AdMarketCategory, AdPermission, AdPlacement, AdSlide } from "@/lib/types";
 
 export const AD_DURATION_OPTIONS: readonly AdDurationMonths[] = [1, 2, 3, 4, 5, 6];
 export const MAX_HOME_AD_SLIDES = 4;
 export const MAX_AD_DETAIL_IMAGES = 5;
 
 const AD_SLIDE_COLUMNS =
+  "id, owner_id, created_by, placement, slot_order, category, badge, title, subtitle, banner_image_url, body, detail_image_urls, cta_label, cta_url, contact_name, contact_phone, active, duration_months, starts_at, expires_at, created_at, updated_at";
+
+const AD_SLIDE_COLUMNS_NO_PLACEMENT =
   "id, owner_id, created_by, slot_order, category, badge, title, subtitle, banner_image_url, body, detail_image_urls, cta_label, cta_url, contact_name, contact_phone, active, duration_months, starts_at, expires_at, created_at, updated_at";
 
 const LEGACY_AD_SLIDE_COLUMNS =
@@ -39,6 +42,14 @@ export function isCategoryColumnMissingError(message?: string, code?: string) {
   );
 }
 
+export function isPlacementColumnMissingError(message?: string, code?: string) {
+  if (!message && !code) return false;
+  return (
+    (code === "42703" || code === "PGRST204") &&
+    Boolean(message?.includes("placement"))
+  );
+}
+
 const PLACEHOLDER_EXPIRES = "2099-12-31T23:59:59.000Z";
 const PLACEHOLDER_STARTS = "2025-01-01T00:00:00.000Z";
 
@@ -47,6 +58,7 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     id: "slot-1",
     owner_id: null,
     created_by: null,
+    placement: "home",
     slot_order: 1,
     category: "POS 및 주변기기",
     badge: "POS 및 주변기기",
@@ -71,6 +83,7 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     id: "slot-2",
     owner_id: null,
     created_by: null,
+    placement: "home",
     slot_order: 2,
     category: "소모품",
     badge: "소모품",
@@ -95,6 +108,7 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     id: "slot-3",
     owner_id: null,
     created_by: null,
+    placement: "home",
     slot_order: 3,
     category: "대행.서비스",
     badge: "대행.서비스",
@@ -119,6 +133,7 @@ export const PLACEHOLDER_AD_SLIDES: AdSlide[] = [
     id: "slot-4",
     owner_id: null,
     created_by: null,
+    placement: "home",
     slot_order: 4,
     category: "업무제휴",
     badge: "업무제휴",
@@ -167,11 +182,13 @@ function normalizeSlideRow(
   const months = Number(raw.duration_months ?? 1);
   const safeMonths = (months >= 1 && months <= 6 ? months : 1) as AdDurationMonths;
   const category = inferCategoryFromRow(raw);
+  const placement: AdPlacement = isAdPlacement(raw.placement) ? raw.placement : "home";
   return {
     id: raw.id,
     owner_id: raw.owner_id ?? null,
     created_by: raw.created_by ?? null,
-    slot_order: Math.min(4, Math.max(1, Number(raw.slot_order ?? 1))),
+    placement,
+    slot_order: Math.min(maxSlotForPlacement(placement), Math.max(1, Number(raw.slot_order ?? 1))),
     category,
     badge: raw.badge?.trim() || category,
     title: raw.title,
@@ -214,41 +231,43 @@ const fetchActiveSlidesSnapshot = unstable_cache(
   async (): Promise<{
     schemaMissing: boolean;
     hasRegisteredRows: boolean;
+    legacyShared: boolean;
     slides: AdSlide[];
   }> => {
     const admin = createAdminClient();
     const publicClient = createPublicClient();
     const client = publicClient ?? admin;
     if (!client) {
-      return { schemaMissing: false, hasRegisteredRows: false, slides: [] };
+      return { schemaMissing: false, hasRegisteredRows: false, legacyShared: false, slides: [] };
     }
 
     const nowIso = nowKstIso();
-    const activeRes = await client
-      .from("ad_slides")
-      .select(AD_SLIDE_COLUMNS)
-      .eq("active", true)
-      .lte("starts_at", nowIso)
-      .gt("expires_at", nowIso)
-      .order("slot_order", { ascending: true })
-      .order("updated_at", { ascending: false })
-      .limit(120);
-
-    let activeData: unknown = activeRes.data;
-    let activeError = activeRes.error;
-
-    if (activeError && isCategoryColumnMissingError(activeError.message, activeError.code)) {
-      const fallbackRes = await client
+    const runSelect = (columns: string) =>
+      client
         .from("ad_slides")
-        .select(LEGACY_AD_SLIDE_COLUMNS)
+        .select(columns)
         .eq("active", true)
         .lte("starts_at", nowIso)
         .gt("expires_at", nowIso)
         .order("slot_order", { ascending: true })
         .order("updated_at", { ascending: false })
         .limit(120);
+
+    let legacyShared = false;
+    let activeRes = await runSelect(AD_SLIDE_COLUMNS);
+    if (activeRes.error && isPlacementColumnMissingError(activeRes.error.message, activeRes.error.code)) {
+      legacyShared = true;
+      activeRes = await runSelect(AD_SLIDE_COLUMNS_NO_PLACEMENT);
+    }
+
+    let activeData: unknown = activeRes.data;
+    let activeError = activeRes.error;
+
+    if (activeError && isCategoryColumnMissingError(activeError.message, activeError.code)) {
+      const fallbackRes = await runSelect(LEGACY_AD_SLIDE_COLUMNS);
       activeData = fallbackRes.data;
       activeError = fallbackRes.error;
+      legacyShared = true;
     }
 
     const anyCountRes = await (admin ?? client)
@@ -257,9 +276,9 @@ const fetchActiveSlidesSnapshot = unstable_cache(
 
     if (activeError) {
       if (isAdsTableMissingError(activeError.message, activeError.code)) {
-        return { schemaMissing: true, hasRegisteredRows: false, slides: [] };
+        return { schemaMissing: true, hasRegisteredRows: false, legacyShared, slides: [] };
       }
-      return { schemaMissing: false, hasRegisteredRows: false, slides: [] };
+      return { schemaMissing: false, hasRegisteredRows: false, legacyShared, slides: [] };
     }
 
     const rawRows = (activeData ?? []) as Array<
@@ -294,6 +313,7 @@ const fetchActiveSlidesSnapshot = unstable_cache(
     return {
       schemaMissing: false,
       hasRegisteredRows: (anyCountRes.count ?? rawRows.length) > 0,
+      legacyShared,
       slides: normalized,
     };
   },
@@ -301,16 +321,38 @@ const fetchActiveSlidesSnapshot = unstable_cache(
   { tags: ["ads"], revalidate: 60 },
 );
 
+function pickLiveSlides(slides: AdSlide[], placement: AdPlacement, legacyShared: boolean) {
+  const scoped =
+    legacyShared && placement !== "jobs"
+      ? slides
+      : slides.filter((slide) => slide.placement === placement);
+  const live = scoped.filter((slide) => isAdSlideCurrentlyLive(slide));
+  if (placement === "market") {
+    return [...live].sort(
+      (a, b) => a.slot_order - b.slot_order || Date.parse(b.updated_at) - Date.parse(a.updated_at),
+    );
+  }
+
+  const chosen = new Map<number, AdSlide>();
+  for (const slide of live) {
+    if (slide.slot_order < 1 || slide.slot_order > MAX_HOME_AD_SLIDES) continue;
+    const prev = chosen.get(slide.slot_order);
+    if (!prev || Date.parse(slide.updated_at) >= Date.parse(prev.updated_at)) {
+      chosen.set(slide.slot_order, slide);
+    }
+  }
+  return [1, 2, 3, 4]
+    .map((slot) => chosen.get(slot))
+    .filter((slide): slide is AdSlide => Boolean(slide));
+}
+
 export async function getHomeAdSlides(): Promise<{
   slides: AdSlide[];
   usingPlaceholders: boolean;
   schemaMissing: boolean;
 }> {
   const snapshot = await fetchActiveSlidesSnapshot();
-  const nowMs = Date.now();
-  const liveSlides = snapshot.slides
-    .filter((slide) => isAdSlideCurrentlyLive(slide, nowMs))
-    .slice(0, MAX_HOME_AD_SLIDES);
+  const liveSlides = pickLiveSlides(snapshot.slides, "home", snapshot.legacyShared);
 
   if (liveSlides.length > 0) {
     return {
@@ -341,8 +383,7 @@ export async function getMarketAdSlides(): Promise<{
   schemaMissing: boolean;
 }> {
   const snapshot = await fetchActiveSlidesSnapshot();
-  const nowMs = Date.now();
-  const liveSlides = snapshot.slides.filter((slide) => isAdSlideCurrentlyLive(slide, nowMs));
+  const liveSlides = pickLiveSlides(snapshot.slides, "market", snapshot.legacyShared);
 
   if (liveSlides.length > 0) {
     return {
@@ -354,7 +395,7 @@ export async function getMarketAdSlides(): Promise<{
 
   if (!snapshot.hasRegisteredRows) {
     return {
-      slides: PLACEHOLDER_AD_SLIDES,
+      slides: PLACEHOLDER_AD_SLIDES.map((slide) => ({ ...slide, placement: "market" as const })),
       usingPlaceholders: true,
       schemaMissing: snapshot.schemaMissing,
     };
@@ -363,6 +404,17 @@ export async function getMarketAdSlides(): Promise<{
   return {
     slides: [],
     usingPlaceholders: false,
+    schemaMissing: snapshot.schemaMissing,
+  };
+}
+
+export async function getJobsAdSlides(): Promise<{
+  slides: AdSlide[];
+  schemaMissing: boolean;
+}> {
+  const snapshot = await fetchActiveSlidesSnapshot();
+  return {
+    slides: pickLiveSlides(snapshot.slides, "jobs", snapshot.legacyShared),
     schemaMissing: snapshot.schemaMissing,
   };
 }
@@ -396,6 +448,16 @@ export async function getAdSlideDetail(
     .select(AD_SLIDE_COLUMNS)
     .eq("id", id)
     .maybeSingle();
+
+  if (error && isPlacementColumnMissingError(error.message, error.code)) {
+    const withoutPlacement = await supabase
+      .from("ad_slides")
+      .select(AD_SLIDE_COLUMNS_NO_PLACEMENT)
+      .eq("id", id)
+      .maybeSingle();
+    data = withoutPlacement.data as typeof data;
+    error = withoutPlacement.error;
+  }
 
   if (error && isCategoryColumnMissingError(error.message, error.code)) {
     const fallback = await supabase
@@ -519,15 +581,17 @@ export async function listManageableAdSlides(options: {
   };
 
   const nowIso = toKstIsoString(fetchedAtMs);
-  const [initialRes, activeCountRes] = await Promise.all([
-    buildQuery(AD_SLIDE_COLUMNS),
-    supabase
-      .from("ad_slides")
-      .select("id", { count: "exact", head: true })
-      .eq("active", true)
-      .lte("starts_at", nowIso)
-      .gt("expires_at", nowIso),
-  ]);
+  let initialRes = await buildQuery(AD_SLIDE_COLUMNS);
+  if (initialRes.error && isPlacementColumnMissingError(initialRes.error.message, initialRes.error.code)) {
+    initialRes = await buildQuery(AD_SLIDE_COLUMNS_NO_PLACEMENT);
+  }
+
+  const activeCountRes = await supabase
+    .from("ad_slides")
+    .select("id", { count: "exact", head: true })
+    .eq("active", true)
+    .lte("starts_at", nowIso)
+    .gt("expires_at", nowIso);
 
   let data = initialRes.data;
   let error = initialRes.error;
