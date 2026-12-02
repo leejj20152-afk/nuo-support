@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { partnerUploadAllowed } from "@/lib/partner-ads";
 import { getMyAdPermission } from "@/lib/ads";
 import {
   BANNER_HARD_MAX_BYTES,
@@ -67,26 +68,38 @@ export async function POST(request: Request) {
   if (!session.configured) {
     return NextResponse.json({ ok: false, message: "Supabase 설정이 필요합니다." }, { status: 503 });
   }
-  if (!session.user || !session.profile) {
-    return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
-  }
-
-  const isAdmin = session.profile.is_admin;
-  if (!isAdmin) {
-    const perm = await getMyAdPermission(session.user.id);
-    if (!perm.active) {
-      return NextResponse.json(
-        { ok: false, message: "관리자 또는 유효한 광고 권한이 부여된 회원만 업로드할 수 있습니다." },
-        { status: 403 },
-      );
-    }
-  }
 
   let formData: FormData;
   try {
     formData = await request.formData();
   } catch {
     return NextResponse.json({ ok: false, message: "업로드 요청 형식이 올바르지 않습니다." }, { status: 400 });
+  }
+
+  const partnerTokenRaw = formData.get("partnerToken");
+  const partnerToken = typeof partnerTokenRaw === "string" ? partnerTokenRaw : "";
+  const partnerAccess = partnerToken ? await partnerUploadAllowed(partnerToken) : null;
+  if (partnerToken && !partnerAccess) {
+    return NextResponse.json(
+      { ok: false, message: "게재 기간이 아니거나 편집 링크가 올바르지 않습니다." },
+      { status: 403 },
+    );
+  }
+
+  if (!partnerAccess) {
+    if (!session.user || !session.profile) {
+      return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
+    }
+    const isAdmin = session.profile.is_admin;
+    if (!isAdmin) {
+      const perm = await getMyAdPermission(session.user.id);
+      if (!perm.active) {
+        return NextResponse.json(
+          { ok: false, message: "관리자 또는 유효한 광고 권한이 부여된 회원만 업로드할 수 있습니다." },
+          { status: 403 },
+        );
+      }
+    }
   }
 
   const kind = formData.get("kind");
@@ -132,7 +145,11 @@ export async function POST(request: Request) {
   const storageClient = admin ?? userClient;
 
   const folder = kind === "banner" ? "banners" : "details";
-  const objectPath = `${folder}/${session.user.id}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${detected.ext}`;
+  const ownerFolder = partnerAccess ? `partner/${partnerAccess.linkId}` : session.user?.id;
+  if (!ownerFolder) {
+    return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
+  }
+  const objectPath = `${folder}/${ownerFolder}/${Date.now()}-${crypto.randomUUID().slice(0, 8)}.${detected.ext}`;
 
   const { error: uploadError } = await storageClient.storage
     .from(BUCKET_NAME)

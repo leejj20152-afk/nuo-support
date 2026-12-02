@@ -388,6 +388,19 @@ export async function saveAdSlide(input: {
   revalidatePath("/admin");
   revalidatePath("/ads/manage");
   if (savedId) revalidatePath(`/ads/${savedId}`);
+  if (isAdmin && savedId) {
+    await supabase
+      .from("ad_partner_links")
+      .update({
+        placement,
+        slot_order: slotOrder,
+        category,
+        duration_months: durationMonths,
+        starts_at: basePayload.starts_at,
+        expires_at: basePayload.expires_at,
+      })
+      .eq("slide_id", savedId);
+  }
   return { ok: true as const, id: savedId };
 }
 

@@ -3,6 +3,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { isAdMarketCategory, isAdPlacement, maxSlotForPlacement } from "@/lib/ads-constants";
 import { nowKstIso, toKstIsoString } from "@/lib/kst";
+import { hideSlidesOutsidePartnerWindow, partnerSlideIsHidden } from "@/lib/partner-ads";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import type { AdDurationMonths, AdMarketCategory, AdPermission, AdPlacement, AdSlide } from "@/lib/types";
@@ -310,6 +311,8 @@ const fetchActiveSlidesSnapshot = unstable_cache(
       });
     }
 
+    normalized = await hideSlidesOutsidePartnerWindow(normalized);
+
     return {
       schemaMissing: false,
       hasRegisteredRows: (anyCountRes.count ?? rawRows.length) > 0,
@@ -487,7 +490,8 @@ export async function getAdSlideDetail(
   const nowMs = Date.now();
   const isOwner = Boolean(viewer?.userId && slide.owner_id === viewer.userId);
   const canPrivilegeView = Boolean(viewer?.isAdmin || isOwner);
-  const isLive = isAdSlideCurrentlyLive(slide, nowMs);
+  const partnerHidden = await partnerSlideIsHidden(slide.id, nowMs);
+  const isLive = isAdSlideCurrentlyLive(slide, nowMs) && !partnerHidden;
 
   if (!isLive && !canPrivilegeView) {
     return { slide: null, canEdit: false, isExpired: true, schemaMissing: false };

@@ -227,6 +227,22 @@ export type AdPermission = {
 
 export type AdPlacement = "home" | "market" | "jobs";
 
+export type AdPartnerLink = {
+  id: string;
+  partner_name: string;
+  token: string;
+  placement: AdPlacement;
+  slot_order: number;
+  category: AdMarketCategory;
+  slide_id: string | null;
+  duration_months: AdDurationMonths;
+  starts_at: string;
+  expires_at: string;
+  enabled: boolean;
+  content_published: boolean;
+  created_at: string;
+};
+
 export type AdSlide = {
   id: string;
   owner_id: string | null;
