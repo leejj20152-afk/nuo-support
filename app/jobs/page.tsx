@@ -8,6 +8,7 @@ import { SetupGuide } from "@/components/setup-guide";
 import { Notice } from "@/components/ui";
 import { listMyRequestedJobs, listMyWorkedJobs, listRegionJobs } from "@/lib/data";
 import { getJobsAdSlides, getMyAdPermission } from "@/lib/ads";
+import { isRequestSubmissionLocked } from "@/lib/service-settings";
 import { INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import { getLocalSessionUserId, getSessionContext } from "@/lib/session";
 
@@ -33,7 +34,7 @@ export default async function JobsPage({
   const activeTab = resolveTab(rawTab);
   const isMyActivityTab = activeTab === "requested" || activeTab === "worked";
 
-  const [session, jobsResult, jobsAds] = await Promise.all([
+  const [session, jobsResult, jobsAds, submissionLocked] = await Promise.all([
     getSessionContext({ includeRegions: false }),
     localUserId
       ? activeTab === "requested"
@@ -43,6 +44,7 @@ export default async function JobsPage({
           : listRegionJobs(localUserId, 400)
       : Promise.resolve({ jobs: [], error: null }),
     getJobsAdSlides(),
+    isRequestSubmissionLocked(),
   ]);
 
   if (!session.configured) return <SetupGuide />;
@@ -93,6 +95,8 @@ export default async function JobsPage({
           <JobCreateTrigger
             isLoggedIn={Boolean(session.user)}
             approved={approved}
+            isAdmin={Boolean(session.profile?.is_admin)}
+            submissionLocked={submissionLocked}
             memberStatus={session.profile?.status ?? null}
             initialPoints={session.profile?.points ?? INITIAL_SIGNUP_POINTS}
             initialOpen={compose === "1"}

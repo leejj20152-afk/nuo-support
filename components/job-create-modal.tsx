@@ -4,24 +4,32 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { JobForm } from "@/app/jobs/new/job-form";
 import { Modal } from "@/components/ui";
+import { REQUEST_SUBMISSION_LOCKED_MESSAGE } from "@/lib/request-lock";
 import type { MemberStatus } from "@/lib/types";
 
 export function JobCreateTrigger({
   isLoggedIn,
   approved,
+  isAdmin = false,
+  submissionLocked = false,
   memberStatus,
   initialPoints,
   initialOpen = false,
 }: {
   isLoggedIn: boolean;
   approved: boolean;
+  isAdmin?: boolean;
+  submissionLocked?: boolean;
   memberStatus: MemberStatus | null;
   initialPoints: number;
   initialOpen?: boolean;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(initialOpen && isLoggedIn && approved);
-  const [gateModal, setGateModal] = useState(false);
+  const lockedForMember = submissionLocked && !isAdmin;
+  const [open, setOpen] = useState(initialOpen && isLoggedIn && approved && !lockedForMember);
+  const [gateModal, setGateModal] = useState<"approval" | "locked" | null>(
+    initialOpen && isLoggedIn && approved && lockedForMember ? "locked" : null,
+  );
 
   function handleClose() {
     setOpen(false);
@@ -52,7 +60,11 @@ export function JobCreateTrigger({
       return;
     }
     if (!approved) {
-      setGateModal(true);
+      setGateModal("approval");
+      return;
+    }
+    if (lockedForMember) {
+      setGateModal("locked");
       return;
     }
     setOpen(true);
@@ -80,14 +92,16 @@ export function JobCreateTrigger({
 
       {gateModal ? (
         <Modal
-          title="의뢰등록 권한 안내"
+          title={gateModal === "locked" ? "의뢰 등록 안내" : "의뢰등록 권한 안내"}
           body={
-            memberStatus === "rejected"
-              ? "가입 신청이 거절된 계정입니다. 내 정보에서 상태를 확인해 주세요."
-              : "관리자 승인 완료 후 의뢰서를 작성·등록할 수 있습니다."
+            gateModal === "locked"
+              ? REQUEST_SUBMISSION_LOCKED_MESSAGE
+              : memberStatus === "rejected"
+                ? "가입 신청이 거절된 계정입니다. 내 정보에서 상태를 확인해 주세요."
+                : "관리자 승인 완료 후 의뢰서를 작성·등록할 수 있습니다."
           }
           actionLabel="확인"
-          onClose={() => setGateModal(false)}
+          onClose={() => setGateModal(null)}
         />
       ) : null}
 

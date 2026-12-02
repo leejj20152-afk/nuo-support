@@ -12,7 +12,9 @@ import {
   notifyJobOpened,
   type NotifyMode,
 } from "@/lib/notifications";
+import { REQUEST_SUBMISSION_LOCKED_MESSAGE } from "@/lib/request-lock";
 import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
+import { isRequestSubmissionLocked } from "@/lib/service-settings";
 import {
   EMPTY_WORKER_RATING_STATS,
   RATING_MAX_SCORE,
@@ -179,6 +181,13 @@ export async function createJob(input: {
     if (session.profile.status !== "approved") {
       return { ok: false as const, code: "not_approved" as const, message: "승인된 회원만 의뢰를 등록할 수 있습니다." };
     }
+    if (!session.profile.is_admin && (await isRequestSubmissionLocked())) {
+      return {
+        ok: false as const,
+        code: "submission_locked" as const,
+        message: REQUEST_SUBMISSION_LOCKED_MESSAGE,
+      };
+    }
 
     const parsed = parseJob(input);
     if (!parsed.ok) return { ok: false as const, code: "invalid" as const, message: parsed.message };
@@ -211,12 +220,17 @@ export async function createJob(input: {
       );
 
       if (!inserted.ok) {
+        const lockedMessage = inserted.error?.includes("request_submission_locked")
+          ? REQUEST_SUBMISSION_LOCKED_MESSAGE
+          : null;
         return {
           ok: false as const,
-          code: "insert_failed" as const,
-          message: inserted.error
-            ? `의뢰를 등록하지 못했습니다 (${inserted.error}). 승인 상태를 확인해 주세요.`
-            : "의뢰를 등록하지 못했습니다. 승인 상태를 확인해 주세요.",
+          code: lockedMessage ? ("submission_locked" as const) : ("insert_failed" as const),
+          message:
+            lockedMessage ??
+            (inserted.error
+              ? `의뢰를 등록하지 못했습니다 (${inserted.error}). 승인 상태를 확인해 주세요.`
+              : "의뢰를 등록하지 못했습니다. 승인 상태를 확인해 주세요."),
         };
       }
 
@@ -349,12 +363,17 @@ export async function createJob(input: {
 
     if (!inserted.ok) {
       await refundPoints(admin, session.user.id, requiredPoints, null, "job_insert_failed_refund");
+      const lockedMessage = inserted.error?.includes("request_submission_locked")
+        ? REQUEST_SUBMISSION_LOCKED_MESSAGE
+        : null;
       return {
         ok: false as const,
-        code: "insert_failed" as const,
-        message: inserted.error
-          ? `의뢰를 등록하지 못했습니다 (${inserted.error}). 승인 상태를 확인해 주세요.`
-          : "의뢰를 등록하지 못했습니다. 승인 상태를 확인해 주세요.",
+        code: lockedMessage ? ("submission_locked" as const) : ("insert_failed" as const),
+        message:
+          lockedMessage ??
+          (inserted.error
+            ? `의뢰를 등록하지 못했습니다 (${inserted.error}). 승인 상태를 확인해 주세요.`
+            : "의뢰를 등록하지 못했습니다. 승인 상태를 확인해 주세요."),
       };
     }
 
