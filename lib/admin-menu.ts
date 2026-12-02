@@ -41,6 +41,11 @@ export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = [
         description: "회원이 접수한 사업자번호·업체명·신고 사유를 확인하고 처리 상태를 바꿉니다.",
       },
       {
+        href: "/admin/news",
+        title: "POS 소식",
+        description: "홈 헤더와 배너 사이에 보이는 5줄 뉴스·이슈를 등록하고 순서와 노출을 바꿉니다.",
+      },
+      {
         href: "/ads/manage",
         title: "슬라이드 광고 관리",
         description: "홈 상단 슬라이드 광고와 랜딩페이지를 등록·편집합니다.",

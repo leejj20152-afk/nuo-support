@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { AdHeroCarousel } from "@/components/ad-carousel";
+import { PosNewsTicker } from "@/components/pos-news-ticker";
 import { GuestConsentActions } from "@/components/guest-consent-actions";
 import { HomeHeroBanner } from "@/components/home-hero";
 import { HomeJobsSection } from "@/components/home-sections";
 import { SetupGuide } from "@/components/setup-guide";
 import { getHomeAdSlides, getMyAdPermission } from "@/lib/ads";
+import { listActivePosNews } from "@/lib/pos-news-data";
 import { listHomeJobs } from "@/lib/data";
 import { displayLabel } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
@@ -41,12 +43,13 @@ export default async function HomePage() {
   const approved = session.profile?.status === "approved";
 
   // 로그인 후 홈 화면: 상단 헤더 + 2초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터 + 상태 필터 + 20개 페이징)
-  const [adResult, myPerm, jobsResult] = await Promise.all([
+  const [adResult, myPerm, jobsResult, posNews] = await Promise.all([
     getHomeAdSlides(),
     isAdmin
       ? Promise.resolve({ active: true, permission: null })
       : getMyAdPermission(session.user.id),
     listHomeJobs({ limit: 400, approved, isAdmin, userId: session.user.id }),
+    listActivePosNews(),
   ]);
 
   const canManageAds = isAdmin || myPerm.active;
@@ -90,6 +93,7 @@ export default async function HomePage() {
       </header>
 
       <div className="space-y-4 px-4 py-4">
+        <PosNewsTicker key={posNews.map((item) => item.id).join(",")} items={posNews} />
         <AdHeroCarousel slides={adResult.slides} canManageAds={canManageAds} />
         <HomeJobsSection
           jobs={jobsResult.jobs}
