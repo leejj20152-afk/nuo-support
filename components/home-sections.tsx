@@ -50,7 +50,7 @@ export function HomeJobsSection({
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const [selectedSido, setSelectedSido] = useState<"" | Sido>("");
-  const [statusFilter, setStatusFilter] = useState<JobStatusFilter>("active");
+  const [statusFilter, setStatusFilter] = useState<Exclude<JobStatusFilter, "completed">>("active");
   const [page, setPage] = useState(1);
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
 
@@ -73,24 +73,20 @@ export function HomeJobsSection({
   const counts = useMemo(() => {
     let open = 0;
     let matched = 0;
-    let completed = 0;
     for (const job of regionFiltered) {
       const st = effectiveJobStatus(job);
       if (st === "open") open += 1;
       else if (st === "matched") matched += 1;
-      else if (st === "completed") completed += 1;
     }
-    return { active: open + matched, open, matched, completed };
+    return { active: open + matched, open, matched };
   }, [regionFiltered]);
 
-  // 2단계: 상태 필터 적용 (기본: '요청중'·'진행중'만 노출, '작업완료'는 선택 시 노출)
   const filteredJobs = useMemo(() => {
     return regionFiltered.filter((job) => {
       const st = effectiveJobStatus(job);
-      if (statusFilter === "active") return st === "open" || st === "matched";
       if (statusFilter === "open") return st === "open";
       if (statusFilter === "matched") return st === "matched";
-      return st === "completed";
+      return st === "open" || st === "matched";
     });
   }, [regionFiltered, statusFilter]);
 
@@ -154,14 +150,12 @@ export function HomeJobsSection({
           </div>
         </div>
 
-        {/* 상태 필터 바: 기본 '요청중·진행중'만 노출, '작업완료'는 선택 시 노출 */}
-        <div className="flex flex-wrap items-center gap-1.5 border-t border-[#eef2f6] pt-2.5">
+        <div className="grid grid-cols-3 gap-1.5 border-t border-[#eef2f6] pt-2.5">
           {(
             [
               ["active", `요청·진행 (${counts.active})`],
               ["open", `요청중 (${counts.open})`],
               ["matched", `진행중 (${counts.matched})`],
-              ["completed", `작업완료 (${counts.completed})`],
             ] as const
           ).map(([value, label]) => {
             const active = statusFilter === value;
@@ -173,11 +167,9 @@ export function HomeJobsSection({
                   setStatusFilter(value);
                   setPage(1);
                 }}
-                className={`h-8 rounded-lg px-2.5 text-[11.5px] font-bold transition-colors ${
+                className={`h-8 rounded-lg px-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
                   active
-                    ? value === "completed"
-                      ? "bg-slate-600 text-white"
-                      : "bg-[#092044] text-white"
+                    ? "bg-[#092044] text-white"
                     : "border border-[#dfe6ee] bg-[#f8fafc] text-[#5c6d7e] hover:text-[#092044]"
                 }`}
               >
@@ -198,17 +190,13 @@ export function HomeJobsSection({
       {!error && (approved || jobs.length > 0) && filteredJobs.length === 0 ? (
         <div className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-8 text-center shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
           <p className="text-sm font-bold text-[#092044]">
-            {statusFilter === "completed"
-              ? "표시할 작업완료 의뢰가 없습니다."
-              : selectedSido
-                ? `${SIDO_LABELS[selectedSido]} 지역에 표시할 의뢰가 없습니다.`
-                : "현재 표시할 의뢰가 없습니다."}
+            {selectedSido
+              ? `${SIDO_LABELS[selectedSido]} 지역에 표시할 의뢰가 없습니다.`
+              : "현재 표시할 의뢰가 없습니다."}
           </p>
-          {statusFilter === "completed" || selectedSido ? (
+          {selectedSido ? (
             <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
-              {statusFilter === "completed"
-                ? "작업이 완료 처리되면 이곳에서 확인할 수 있습니다."
-                : "다른 광역시·도를 선택하거나 전체 지역으로 확인해 보세요."}
+              다른 광역시·도를 선택하거나 전체 지역으로 확인해 보세요.
             </p>
           ) : null}
           {statusFilter !== "active" || selectedSido ? (
