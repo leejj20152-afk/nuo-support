@@ -94,7 +94,7 @@ export default async function HomePage() {
 
       <div className="space-y-4 px-4 py-4">
         <PosNewsTicker key={posNews.map((item) => item.id).join(",")} items={posNews} />
-        <AdHeroCarousel slides={adResult.slides} canManageAds={canManageAds} />
+        <AdHeroCarousel slides={adResult.slides} canManageAds={canManageAds} compact />
         <HomeJobsSection
           jobs={jobsResult.jobs}
           error={jobsResult.error}

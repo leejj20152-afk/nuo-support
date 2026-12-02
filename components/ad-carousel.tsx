@@ -14,12 +14,15 @@ export function AdHeroCarousel({
   label = "상단 광고 배너 슬라이드",
   emptyTitle = "현재 진행 중인 제휴 배너가 없습니다.",
   manageHref = "/ads/manage",
+  compact = false,
 }: {
   slides: AdSlide[];
   canManageAds?: boolean;
   label?: string;
   emptyTitle?: string;
   manageHref?: string;
+  /** 홈 상단만 세로 높이를 기존 대비 약 2/3로 줄입니다. */
+  compact?: boolean;
 }) {
   const items = slides.slice(0, MAX_HOME_AD_SLIDES);
   const count = items.length;
@@ -69,7 +72,11 @@ export function AdHeroCarousel({
   if (count === 0) {
     return (
       <section aria-label={label}>
-        <div className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+        <div
+          className={`rounded-2xl border border-[#e3eaf0] bg-white shadow-[0_2px_10px_rgba(9,32,68,0.04)] ${
+            compact ? "px-4 py-3" : "px-5 py-5"
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center border-l-2 border-[#c89516] pl-2 text-xs font-bold text-[#092044]">
               제휴·공지 안내
@@ -84,8 +91,8 @@ export function AdHeroCarousel({
               </Link>
             ) : null}
           </div>
-          <p className="mt-2.5 text-sm font-bold text-[#122033]">{emptyTitle}</p>
-          <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
+          <p className={`font-bold text-[#122033] ${compact ? "mt-1.5 text-[13px]" : "mt-2.5 text-sm"}`}>{emptyTitle}</p>
+          <p className={`text-xs text-[#5c6d7e] ${compact ? "mt-0.5 leading-4" : "mt-1 leading-5"}`}>
             노출 기간이 시작된 활성 광고가 등록되면 최대 4페이지 슬라이드로 표시됩니다.
           </p>
         </div>
@@ -176,7 +183,9 @@ export function AdHeroCarousel({
                       suppressClickRef.current = false;
                     }
                   }}
-                  className="group relative block aspect-[10/3] min-h-[140px] w-full overflow-hidden focus:outline-none"
+                  className={`group relative block w-full overflow-hidden focus:outline-none ${
+                    compact ? "h-[93px]" : "aspect-[10/3] min-h-[140px]"
+                  }`}
                 >
                   {slide.banner_image_url ? (
                     <>
@@ -187,37 +196,53 @@ export function AdHeroCarousel({
                         className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.01]"
                       />
                       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#092044]/75 via-[#092044]/15 to-transparent" />
-                      <div className="absolute inset-x-0 bottom-0 flex flex-col justify-end px-10 py-3.5 pr-16">
-                        <span className="w-fit rounded bg-white/95 px-2 py-0.5 text-[10px] font-bold text-[#092044]">
+                      <div
+                        className={`absolute inset-x-0 bottom-0 flex flex-col justify-end ${
+                          compact ? "py-2 pl-11 pr-[4.5rem]" : "px-10 py-3.5 pr-16"
+                        }`}
+                      >
+                        <span className="w-fit rounded bg-white/95 px-2 py-0.5 text-[10px] font-bold leading-none text-[#092044]">
                           {cleanBadge}
                         </span>
-                        <h2 className="mt-1 line-clamp-1 break-keep text-[15px] font-extrabold leading-snug text-white">
+                        <h2
+                          className={`line-clamp-1 break-keep font-extrabold text-white ${
+                            compact ? "mt-1 text-[13px] leading-tight" : "mt-1 text-[15px] leading-snug"
+                          }`}
+                        >
                           {slide.title}
                         </h2>
                         {slide.subtitle ? (
-                          <p className="mt-0.5 line-clamp-1 text-xs text-white/90">
+                          <p className={`line-clamp-1 text-white/90 ${compact ? "mt-0.5 text-[11px] leading-tight" : "mt-0.5 text-xs"}`}>
                             {slide.subtitle}
                           </p>
                         ) : null}
                       </div>
                     </>
                   ) : (
-                    <div className="relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-white via-[#fafbfd] to-[#f2f6fa] px-10 py-4 pr-14">
+                    <div
+                      className={`relative flex h-full w-full flex-col justify-between bg-gradient-to-br from-white via-[#fafbfd] to-[#f2f6fa] ${
+                        compact ? "py-2 pl-11 pr-[4.5rem]" : "px-10 py-4 pr-14"
+                      }`}
+                    >
                       <div className="absolute inset-y-0 left-0 w-1 bg-[#c89516]" aria-hidden="true" />
                       <div className="flex items-center gap-2">
-                        <span className="inline-flex items-center rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
+                        <span className="inline-flex items-center rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold leading-none text-[#092044]">
                           {cleanBadge}
                         </span>
-                        <span className="text-[11px] font-semibold text-[#5c6d7e] group-hover:text-[#092044]">
+                        <span className="truncate text-[11px] font-semibold text-[#5c6d7e] group-hover:text-[#092044]">
                           자세히 보기 ›
                         </span>
                       </div>
-                      <div className="mt-1.5">
-                        <h2 className="line-clamp-2 break-keep text-[15px] font-extrabold leading-snug text-[#092044] sm:text-base">
+                      <div className={compact ? "mt-1" : "mt-1.5"}>
+                        <h2
+                          className={`break-keep font-extrabold text-[#092044] ${
+                            compact ? "line-clamp-1 text-[13px] leading-tight" : "line-clamp-2 text-[15px] leading-snug sm:text-base"
+                          }`}
+                        >
                           {slide.title}
                         </h2>
                         {slide.subtitle ? (
-                          <p className="mt-1 line-clamp-1 break-keep text-xs text-[#5c6d7e]">
+                          <p className={`line-clamp-1 break-keep text-[#5c6d7e] ${compact ? "mt-0.5 text-[11px] leading-tight" : "mt-1 text-xs"}`}>
                             {slide.subtitle}
                           </p>
                         ) : null}
@@ -257,7 +282,11 @@ export function AdHeroCarousel({
         ) : null}
 
         {/* 페이지 카운터 (예: 1 / 4) */}
-        <div className="pointer-events-none absolute bottom-2.5 right-3 z-10 inline-flex items-center gap-0.5 rounded-full border border-[#dfe6ee] bg-white/95 px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#092044] shadow-xs">
+        <div
+          className={`pointer-events-none absolute right-3 z-10 inline-flex items-center gap-0.5 rounded-full border border-[#dfe6ee] bg-white/95 px-2.5 py-0.5 text-[11px] font-bold tabular-nums leading-none text-[#092044] shadow-xs ${
+            compact ? "bottom-1.5" : "bottom-2.5"
+          }`}
+        >
           <span>{safeIndex + 1}</span>
           <span className="text-[#94a3b8]">/</span>
           <span className="text-[#64748b]">{count}</span>
@@ -265,7 +294,7 @@ export function AdHeroCarousel({
       </div>
 
       {/* 하단 인디케이터 도트 */}
-      <div className="mt-2 flex items-center justify-between px-1">
+      <div className={`flex items-center justify-between px-1 ${compact ? "mt-1.5" : "mt-2"}`}>
         <div className="flex items-center gap-1.5" role="tablist" aria-label="슬라이드 페이지 선택">
           {items.map((slide, idx) => {
             const active = idx === safeIndex;
