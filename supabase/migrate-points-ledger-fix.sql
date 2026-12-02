@@ -9,7 +9,7 @@
 -- ---------------------------------------------------------------------------
 
 alter table public.profiles
-  add column if not exists points integer not null default 1500;
+  add column if not exists points integer not null default 1000;
 
 do $$ begin
   alter table public.profiles

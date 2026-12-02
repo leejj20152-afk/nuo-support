@@ -41,7 +41,7 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   member_type public.member_type not null,
   activity_purpose public.activity_purpose not null default 'both',
-  points integer not null default 1500,
+  points integer not null default 1000,
   id_photo_path text,
   id_photo_kind text not null default 'id_photo',
   company_name text not null,
@@ -356,14 +356,14 @@ begin
     postcode, company_address, company_address_detail, base_location,
     status, is_admin
   ) values (
-    new.id, v_type, v_purpose, 1500, v_photo_kind,
+    new.id, v_type, v_purpose, 1000, v_photo_kind,
     v_company, v_biz, v_name, v_phone, v_company_phone,
     v_postcode, v_addr, v_addr_detail, v_base,
     'pending', false
   );
 
   insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
-  values (new.id, null, 1500, 1500, 'signup_bonus');
+  values (new.id, null, 1000, 1000, 'signup_bonus');
 
   insert into public.profile_regions (profile_id, sido, sigungu)
   select distinct new.id, trim(item->>'sido'), trim(item->>'sigungu')
@@ -2760,3 +2760,12 @@ revoke all on table public.ad_partner_links from anon;
 grant select, insert, update, delete on table public.ad_partner_links to authenticated, service_role;
 
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------------
+-- 신규 가입 초기 포인트 1,000P (운영 DB 단독 반영 시 supabase/migrate-signup-points-1000.sql 사용)
+-- ---------------------------------------------------------------------------
+-- 신규 가입 초기 포인트를 1,000P로 변경합니다.
+-- 컬럼 기본값만 바꿉니다. 이미 가입한 회원의 profiles.points 는 수정하지 않습니다.
+
+alter table public.profiles
+  alter column points set default 1000;

@@ -14,12 +14,12 @@ exception when duplicate_object then null;
 end $$;
 
 -- ---------------------------------------------------------------------------
--- 2. profiles 컬럼 추가: activity_purpose, points (최초 1,500P)
+-- 2. profiles 컬럼 추가: activity_purpose, points (최초 1,000P)
 -- ---------------------------------------------------------------------------
 
 alter table public.profiles
   add column if not exists activity_purpose public.activity_purpose not null default 'both',
-  add column if not exists points integer not null default 1500;
+  add column if not exists points integer not null default 1000;
 
 do $$ begin
   alter table public.profiles
@@ -100,7 +100,7 @@ end;
 $$;
 
 -- ---------------------------------------------------------------------------
--- 6. 신규 가입 트리거: 가입 목적 저장 + 최초 1,500포인트 자동 지급 및 원장 기록
+-- 6. 신규 가입 트리거: 가입 목적 저장 + 최초 1,000포인트 자동 지급 및 원장 기록
 -- ---------------------------------------------------------------------------
 
 create or replace function public.handle_new_user()
@@ -168,11 +168,11 @@ begin
   insert into public.profiles (
     id, member_type, activity_purpose, points, company_name, contact_name, phone, base_location, status, is_admin
   ) values (
-    new.id, v_type, v_purpose, 1500, v_company, v_name, v_phone, v_base, 'pending', false
+    new.id, v_type, v_purpose, 1000, v_company, v_name, v_phone, v_base, 'pending', false
   );
 
   insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
-  values (new.id, null, 1500, 1500, 'signup_bonus');
+  values (new.id, null, 1000, 1000, 'signup_bonus');
 
   insert into public.profile_regions (profile_id, sido, sigungu)
   select distinct new.id, trim(item->>'sido'), trim(item->>'sigungu')

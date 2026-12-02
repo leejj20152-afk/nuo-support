@@ -1,6 +1,6 @@
 import type { ActivityPurpose } from "@/lib/types";
 
-export const INITIAL_SIGNUP_POINTS = 1500;
+export const INITIAL_SIGNUP_POINTS = 1000;
 export const ALIMTALK_POINT_COST = 30;
 
 export const ACTIVITY_PURPOSE_OPTIONS: ReadonlyArray<{

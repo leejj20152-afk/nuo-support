@@ -180,7 +180,7 @@ begin
     new.id,
     v_type,
     v_purpose,
-    1500,
+    1000,
     v_photo_kind,
     v_company,
     v_biz,
@@ -196,7 +196,7 @@ begin
   );
 
   insert into public.point_transactions (profile_id, job_id, amount, balance_after, reason)
-  values (new.id, null, 1500, 1500, 'signup_bonus');
+  values (new.id, null, 1000, 1000, 'signup_bonus');
 
   insert into public.profile_regions (profile_id, sido, sigungu)
   select distinct new.id, trim(item->>'sido'), trim(item->>'sigungu')
