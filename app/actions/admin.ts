@@ -51,6 +51,7 @@ const ADMIN_WITHDRAW_REJECTIONS: Record<string, string> = {
   already_withdrawn: "이미 탈퇴한 회원입니다.",
   bad_mode: "탈퇴 유형이 올바르지 않습니다.",
   no_business_number: "사업자번호가 없어 영구탈퇴할 수 없습니다. 일반탈퇴를 사용해 주세요.",
+  phone_unavailable: "임시 연락처를 만들지 못해 탈퇴를 완료하지 못했습니다. 잠시 후 다시 시도해 주세요.",
 };
 
 /**
@@ -62,6 +63,7 @@ export async function adminWithdrawMember(
   profileId: string,
   mode: "normal" | "permanent",
   confirmText: string,
+  reason?: string,
 ) {
   const session = await getSessionContext({ includeRegions: false });
   if (!session.user || !session.profile?.is_admin) {
@@ -84,12 +86,13 @@ export async function adminWithdrawMember(
   if (profileId === session.user.id) {
     return { ok: false as const, message: ADMIN_WITHDRAW_REJECTIONS.self };
   }
+  const cleanedReason = (reason ?? "").replace(/[\u200B-\u200D\uFEFF]/g, "").trim().slice(0, 200);
 
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("admin_withdraw_member", {
     p_profile_id: profileId,
     p_mode: mode,
-    p_reason: null,
+    p_reason: cleanedReason || null,
   });
   if (error) {
     console.error(`[admin:withdrawMember] RPC failed (${error.message}) profile=${profileId} mode=${mode}`);

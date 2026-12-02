@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { reviewMember, adminWithdrawMember, saveBanner } from "@/app/actions/admin";
 import { grantMemberAdPermission } from "@/app/actions/ads";
@@ -541,11 +541,11 @@ function MemberCard({
           onClose={() => {
             if (!pending) setWithdrawMode(null);
           }}
-          onConfirm={(confirmText) => {
+          onConfirm={(confirmText, reason) => {
             const mode = withdrawMode;
             setError("");
             startTransition(async () => {
-              const result = await adminWithdrawMember(member.id, mode, confirmText);
+              const result = await adminWithdrawMember(member.id, mode, confirmText, reason);
               if (!result.ok) {
                 setError(result.message);
                 return;
@@ -636,6 +636,10 @@ function BusinessVerifyPill({ member }: { member: ProfileWithRegions }) {
   );
 }
 
+function normalizeConfirmPhrase(value: string) {
+  return value.replace(/[\u200B-\u200D\uFEFF]/g, "").trim().normalize("NFC");
+}
+
 function WithdrawConfirmModal({
   member,
   mode,
@@ -649,12 +653,24 @@ function WithdrawConfirmModal({
   pending: boolean;
   error: string;
   onClose: () => void;
-  onConfirm: (confirmText: string) => void;
+  onConfirm: (confirmText: string, reason: string) => void;
 }) {
+  const confirmRef = useRef<HTMLInputElement>(null);
   const [confirmText, setConfirmText] = useState("");
+  const [reason, setReason] = useState("");
+  const [formError, setFormError] = useState("");
   const expected = mode === "permanent" ? ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM : ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM;
-  const canSubmit = confirmText.trim() === expected && !pending;
+  const expectedPhrase = expected.normalize("NFC");
+  const phraseMatches = normalizeConfirmPhrase(confirmText) === expectedPhrase;
   const businessDigits = normalizeBusinessNumber(member.business_number ?? "");
+  const legacyNormal =
+    mode === "normal" &&
+    (member.status === "rejected" || businessDigits.length !== 10 || !member.business_verify_status);
+
+  function syncConfirm(value: string) {
+    setConfirmText(value);
+    if (normalizeConfirmPhrase(value) === expectedPhrase) setFormError("");
+  }
 
   return (
     <div
@@ -669,7 +685,17 @@ function WithdrawConfirmModal({
         onClick={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault();
-          if (canSubmit) onConfirm(confirmText);
+          if (pending) return;
+          const typed = normalizeConfirmPhrase(confirmRef.current?.value ?? "");
+          setConfirmText(confirmRef.current?.value ?? "");
+          if (typed !== expectedPhrase) {
+            setFormError(
+              `확인 문구가 일치하지 않아 버튼이 처리되지 않습니다. '${expected}'를 그대로 입력해 주세요. 탈퇴 사유는 선택이며, 사유만 입력해서는 실행되지 않습니다.`,
+            );
+            return;
+          }
+          setFormError("");
+          onConfirm(typed, reason);
         }}
       >
         <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
@@ -680,18 +706,50 @@ function WithdrawConfirmModal({
         </h3>
         <p className="mt-2 text-sm leading-6 text-[#3d4f63]">
           {mode === "permanent"
-            ? `사업자번호 ${formatBusinessNumber(businessDigits)}를 영구 가입 차단 목록에 등록합니다. 이후 같은 번호로는 다시 가입할 수 없습니다.`
-            : "계정과 사업자번호를 해제합니다. 이후 같은 사업자번호와 계정으로 다시 가입 신청할 수 있습니다."}
+            ? `사업자번호 ${formatBusinessNumber(businessDigits) || "없음"}를 영구 가입 차단 목록에 등록합니다. 이후 같은 번호로는 다시 가입할 수 없습니다.`
+            : "이메일·휴대전화·사업자번호를 해제합니다. 이후 같은 이메일, 휴대전화, 사업자번호로 다시 가입 신청할 수 있습니다."}
         </p>
+        {legacyNormal ? (
+          <p className="mt-2 text-sm leading-6 text-[#3d4f63]">
+            가입 거절 회원, 사업자번호가 없는 회원, 국세청 확인 기록이 없는 기존 가입 회원도 일반탈퇴할 수 있습니다. 재가입은 막지 않습니다.
+          </p>
+        ) : null}
         <label className="mt-4 block text-xs font-bold text-[#092044]">
-          확인을 위해 {expected} 를 입력해 주세요.
+          확인 문구 (필수)
           <input
+            ref={confirmRef}
             value={confirmText}
-            onChange={(event) => setConfirmText(event.target.value)}
+            onChange={(event) => syncConfirm(event.target.value)}
+            onCompositionEnd={(event) => syncConfirm(event.currentTarget.value)}
             autoComplete="off"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder={expected}
+            aria-describedby="admin-withdraw-phrase-help"
             className={`${inputClass} mt-1.5`}
           />
         </label>
+        <p id="admin-withdraw-phrase-help" className="mt-1.5 text-xs leading-5 text-[#5c6d7e]">
+          {phraseMatches
+            ? "확인 문구가 일치했습니다. 아래 버튼이 활성화되었습니다."
+            : `'${expected}'를 그대로 입력하면 실행 버튼이 바로 활성화됩니다.`}
+        </p>
+        <label className="mt-3 block text-xs font-bold text-[#5c6d7e]">
+          탈퇴 사유 (선택)
+          <input
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={200}
+            autoComplete="off"
+            placeholder="비워 두어도 탈퇴할 수 있습니다"
+            className={`${inputClass} mt-1.5`}
+          />
+        </label>
+        <p className="mt-1.5 text-xs leading-5 text-[#5c6d7e]">
+          사유는 선택입니다. 사유를 입력해도 확인 문구가 맞기 전에는 실행되지 않고, 사유를 비워도 확인 문구가 맞으면 바로 처리됩니다.
+        </p>
+        {formError ? <p className="mt-3 text-sm font-semibold text-[#b42318]">{formError}</p> : null}
         {error ? <p className="mt-3 text-sm font-semibold text-[#b42318]">{error}</p> : null}
         <div className="mt-4 grid grid-cols-2 gap-2">
           <button
@@ -704,9 +762,14 @@ function WithdrawConfirmModal({
           </button>
           <button
             type="submit"
-            disabled={!canSubmit}
+            disabled={pending}
+            aria-disabled={pending || !phraseMatches}
             className={`h-11 rounded-xl text-sm font-bold text-white disabled:opacity-50 ${
-              mode === "permanent" ? "bg-[#b42318]" : "bg-[#092044]"
+              phraseMatches
+                ? mode === "permanent"
+                  ? "bg-[#b42318]"
+                  : "bg-[#092044]"
+                : "bg-[#94a3b8]"
             }`}
           >
             {pending ? "처리 중..." : expected}

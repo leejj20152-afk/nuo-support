@@ -100,6 +100,19 @@ begin
     return jsonb_build_object('ok', false, 'code', 'already_withdrawn');
   end if;
 
+  -- 일반탈퇴는 가입 상태(거절 포함), 사업자번호 유무, 국세청 확인 기록과 관계없이 처리합니다.
+  -- 사업자번호가 없거나 형식이 달라도 번호를 비우고, 차단 목록에는 넣지 않습니다.
+  loop
+    v_try := v_try + 1;
+    v_placeholder_phone := '010' || lpad((floor(random() * 100000000))::bigint::text, 8, '0');
+    exit when not exists (
+      select 1 from public.profiles where phone = v_placeholder_phone and id <> p_profile_id
+    );
+    if v_try > 30 then
+      return jsonb_build_object('ok', false, 'code', 'phone_unavailable');
+    end if;
+  end loop;
+
   v_biz := nullif(regexp_replace(coalesce(v_target.business_number, ''), '[^0-9]', '', 'g'), '');
   if p_mode = 'permanent' then
     if v_biz is null or v_biz !~ '^[0-9]{10}$' then
@@ -149,19 +162,11 @@ begin
     values (p_profile_id, null, -v_target.points, 0, 'admin_account_withdrawal');
   end if;
 
-  loop
-    v_try := v_try + 1;
-    v_placeholder_phone := '019' || lpad((floor(random() * 100000000))::bigint::text, 8, '0');
-    exit when not exists (
-      select 1 from public.profiles where phone = v_placeholder_phone and id <> p_profile_id
-    ) or v_try > 30;
-  end loop;
-
   v_company_tombstone := case
     when v_target.member_type = 'freelancer' then '프리랜서'
-    else left(regexp_replace(v_target.company_name, '\s*\(탈퇴회원\)$', ''), 70) || ' (탈퇴회원)'
+    else left(coalesce(nullif(regexp_replace(coalesce(v_target.company_name, ''), '\s*\(탈퇴회원\)$', ''), ''), '회원'), 70) || ' (탈퇴회원)'
   end;
-  v_contact_tombstone := left(regexp_replace(v_target.contact_name, '\s*\(탈퇴회원\)$', ''), 30) || ' (탈퇴회원)';
+  v_contact_tombstone := left(coalesce(nullif(regexp_replace(coalesce(v_target.contact_name, ''), '\s*\(탈퇴회원\)$', ''), ''), '회원'), 30) || ' (탈퇴회원)';
 
   update public.profiles
   set status = 'rejected',
