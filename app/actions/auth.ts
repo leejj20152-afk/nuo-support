@@ -6,7 +6,7 @@ import { verifyBusinessRegistration } from "@/lib/business-verify";
 import { findActiveBusinessOwner, insertCrewMembership } from "@/lib/crew-data";
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
-import { notifyAdminsOfPendingSignup } from "@/lib/notifications";
+import { notifyAdminsOfPendingSignup, notifyOwnerOfCrewApplication } from "@/lib/notifications";
 import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -148,7 +148,23 @@ async function resolveSignupBusiness(value: ParsedSignupValue) {
     if (!owner || owner.ownerId !== value.crewOwnerId) {
       return { ok: false as const, message: "선택한 등록 사업자를 다시 검색해 주세요." };
     }
-    const next = { ...value, companyName: owner.companyName, businessNumber: null };
+    const ownerPhone =
+      owner.companyPhone && owner.companyPhone.length >= 8 && owner.companyPhone.length <= 20
+        ? owner.companyPhone
+        : value.phone;
+    const companyAddress = (owner.companyAddress || owner.baseLocation || value.companyAddress || "소속 사업장").slice(0, 160);
+    const companyAddressDetail = (owner.companyAddressDetail || value.companyAddressDetail || "").slice(0, 120);
+    const baseLocation = [companyAddress, companyAddressDetail].filter(Boolean).join(" ").trim().slice(0, 120);
+    const next = {
+      ...value,
+      companyName: owner.companyName,
+      businessNumber: null,
+      companyPhone: ownerPhone,
+      postcode: owner.postcode || value.postcode,
+      companyAddress,
+      companyAddressDetail: companyAddressDetail || null,
+      baseLocation: baseLocation || companyAddress.slice(0, 120),
+    };
     return { ok: true as const, value: next, verifyStatus: null as BusinessVerifyStatus | null };
   }
 
@@ -165,6 +181,26 @@ async function resolveSignupBusiness(value: ParsedSignupValue) {
   const business = await verifySignupBusiness(value);
   if (!business.ok) return business;
   return { ok: true as const, value, verifyStatus: business.status };
+}
+
+async function attachCrewMembership(userId: string, value: ParsedSignupValue) {
+  if (!value.crewOwnerId || !value.crewBusinessNumber) return { ok: true as const, attached: false };
+  const crew = await insertCrewMembership({
+    ownerId: value.crewOwnerId,
+    memberId: userId,
+    businessNumber: value.crewBusinessNumber,
+    jobTitle: value.jobTitle,
+  });
+  if (!crew.ok) return crew;
+  await notifyOwnerOfCrewApplication({
+    ownerId: value.crewOwnerId,
+    applicantId: userId,
+    applicantName: value.contactName,
+    jobTitle: value.jobTitle,
+    companyName: value.companyName,
+    businessNumber: value.crewBusinessNumber,
+  });
+  return { ok: true as const, attached: true };
 }
 
 function signupMetadata(value: ParsedSignupValue) {
@@ -234,15 +270,8 @@ export async function signUp(input: {
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
   await ensureProfile(data.user.id, signupValue, null);
-  if (signupValue.crewOwnerId && signupValue.crewBusinessNumber) {
-    const crew = await insertCrewMembership({
-      ownerId: signupValue.crewOwnerId,
-      memberId: data.user.id,
-      businessNumber: signupValue.crewBusinessNumber,
-      jobTitle: signupValue.jobTitle,
-    });
-    if (!crew.ok) return crew;
-  }
+  const crew = await attachCrewMembership(data.user.id, signupValue);
+  if (!crew.ok) return crew;
   await recordBusinessVerification(data.user.id, prepared.verifyStatus);
   await notifyAdminsOfPendingSignup({
     userId: data.user.id,
@@ -318,8 +347,10 @@ export async function signUpWithForm(formData: FormData) {
   if (!prepared.ok) return prepared;
   const signupValue = prepared.value;
 
+  const isCrewSignup = Boolean(signupValue.crewOwnerId);
   const photoEntry = formData.get("idPhoto");
-  if (!(photoEntry instanceof File) || photoEntry.size <= 0) {
+  const photoFile = photoEntry instanceof File && photoEntry.size > 0 ? photoEntry : null;
+  if (!isCrewSignup && !photoFile) {
     return {
       ok: false as const,
       message:
@@ -329,12 +360,14 @@ export async function signUpWithForm(formData: FormData) {
     };
   }
 
-  const photoCheck = await validateIdPhotoFile(photoEntry, {
-    memberType: signupValue.memberType,
-    photoKind: signupValue.idPhotoKind,
-  });
-  if (!photoCheck.ok) {
-    return { ok: false as const, message: photoCheck.message };
+  if (photoFile) {
+    const photoCheck = await validateIdPhotoFile(photoFile, {
+      memberType: signupValue.memberType,
+      photoKind: signupValue.idPhotoKind,
+    });
+    if (!photoCheck.ok) {
+      return { ok: false as const, message: photoCheck.message };
+    }
   }
 
   const supabase = await createClient();
@@ -347,22 +380,17 @@ export async function signUpWithForm(formData: FormData) {
   if (error) return { ok: false as const, message: authMessage(error.message) };
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
-  const uploaded = await uploadIdPhotoForUser(data.user.id, photoEntry, {
-    memberType: signupValue.memberType,
-    photoKind: signupValue.idPhotoKind,
-  });
+  const uploaded = photoFile
+    ? await uploadIdPhotoForUser(data.user.id, photoFile, {
+        memberType: signupValue.memberType,
+        photoKind: signupValue.idPhotoKind,
+      })
+    : { ok: false as const, path: null };
   const uploadedPath = uploaded.ok ? uploaded.path : null;
 
   await ensureProfile(data.user.id, signupValue, uploadedPath);
-  if (signupValue.crewOwnerId && signupValue.crewBusinessNumber) {
-    const crew = await insertCrewMembership({
-      ownerId: signupValue.crewOwnerId,
-      memberId: data.user.id,
-      businessNumber: signupValue.crewBusinessNumber,
-      jobTitle: signupValue.jobTitle,
-    });
-    if (!crew.ok) return crew;
-  }
+  const crew = await attachCrewMembership(data.user.id, signupValue);
+  if (!crew.ok) return crew;
   await recordBusinessVerification(data.user.id, prepared.verifyStatus);
   await notifyAdminsOfPendingSignup({
     userId: data.user.id,
@@ -380,6 +408,7 @@ export async function signUpWithForm(formData: FormData) {
     ok: true as const,
     needsEmailConfirm: !data.session,
     photoSaved: uploaded.ok,
+    crewApplied: crew.attached,
   };
 }
 

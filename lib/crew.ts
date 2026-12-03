@@ -1,3 +1,6 @@
+export const CREW_AFFILIATION_NOTICE =
+  "귀속 가입자 승인은 최초가입자의 승인만으로 가입이 진행됩니다. 최초가입자에게 승인 요청을 하세요";
+
 export const CREW_LIABILITY_STATEMENT =
   "해당 가입자가 거래과정 중 불미스러운 상황이 발생할 경우 연대 책임을 지겠습니다.";
 

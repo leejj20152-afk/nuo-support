@@ -4,26 +4,54 @@ import { CREW_LIABILITY_STATEMENT, type CrewMemberRecord, type CrewStatus, type 
 import { normalizeBusinessNumber } from "@/lib/format";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-type OwnerRow = { id: string; company_name: string; business_number: string };
+type OwnerRow = {
+  id: string;
+  company_name: string;
+  business_number: string;
+  company_phone?: string | null;
+  postcode?: string | null;
+  company_address?: string | null;
+  company_address_detail?: string | null;
+  base_location?: string | null;
+};
+
+export type BusinessOwnerDetails = RegisteredBusinessHit & {
+  companyPhone: string | null;
+  postcode: string | null;
+  companyAddress: string | null;
+  companyAddressDetail: string | null;
+  baseLocation: string;
+};
 
 function adminOrNull() {
   return createAdminClient();
 }
 
-export async function findActiveBusinessOwner(businessNumber: string): Promise<RegisteredBusinessHit | null> {
+export async function findActiveBusinessOwner(businessNumber: string): Promise<BusinessOwnerDetails | null> {
   const digits = normalizeBusinessNumber(businessNumber);
   if (!/^\d{10}$/.test(digits)) return null;
   const admin = adminOrNull();
   if (!admin) return null;
   const { data, error } = await admin
     .from("profiles")
-    .select("id, company_name, business_number")
+    .select(
+      "id, company_name, business_number, company_phone, postcode, company_address, company_address_detail, base_location",
+    )
     .eq("business_number", digits)
     .is("withdrawn_at", null)
     .maybeSingle();
   if (error || !data?.business_number) return null;
   const row = data as OwnerRow;
-  return { ownerId: row.id, companyName: row.company_name, businessNumber: row.business_number };
+  return {
+    ownerId: row.id,
+    companyName: row.company_name,
+    businessNumber: row.business_number,
+    companyPhone: row.company_phone?.replace(/\D/g, "") || null,
+    postcode: row.postcode ?? null,
+    companyAddress: row.company_address ?? null,
+    companyAddressDetail: row.company_address_detail ?? null,
+    baseLocation: row.base_location ?? "",
+  };
 }
 
 export async function searchRegisteredBusinesses(query: string): Promise<RegisteredBusinessHit[]> {

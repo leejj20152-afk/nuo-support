@@ -370,6 +370,38 @@ function pendingSignupPushBody(input: PendingSignupPushInput) {
  * 승인 대기 가입이 접수되면 관리자(is_admin) 계정에만 웹 푸시를 보냅니다.
  * 구독이 없거나 발송이 실패해도 예외를 던지지 않습니다.
  */
+/**
+ * 연대 가입 신청이 접수되면 해당 사업자의 최초 가입자에게만 웹 푸시를 보냅니다.
+ * 구독이 없거나 발송이 실패해도 예외를 던지지 않습니다.
+ */
+export async function notifyOwnerOfCrewApplication(input: {
+  ownerId: string;
+  applicantId: string;
+  applicantName: string;
+  jobTitle: string;
+  companyName: string;
+  businessNumber: string;
+}) {
+  if (!input.ownerId || input.ownerId === input.applicantId) return;
+  try {
+    const who = input.applicantName.trim() || "신청자";
+    const rank = input.jobTitle.trim() || "직급 미기재";
+    const company = input.companyName.trim() || "소속 사업자";
+    const business = formatBusinessNumber(input.businessNumber);
+    const push = await sendPushToProfile(input.ownerId, {
+      title: "연대 가입 신청",
+      body: `${who} · ${rank}\n${company} · ${business}\n내 정보에서 승인 또는 해제를 진행해 주세요.`,
+      url: "/me#crew-desk",
+      tag: `crew-apply-${input.applicantId}`,
+    });
+    console.info(
+      `[push:crewApply] applicant=${input.applicantId} owner=${input.ownerId} mode=${push.mode} sent=${push.sentCount}`,
+    );
+  } catch (error) {
+    console.error(`[push:crewApply] 발송 실패 applicant=${input.applicantId} owner=${input.ownerId}:`, error);
+  }
+}
+
 export async function notifyAdminsOfPendingSignup(input: PendingSignupPushInput) {
   try {
     const admin = createAdminClient();

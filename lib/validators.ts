@@ -130,15 +130,17 @@ export function parseSignup(input: {
   if (!validatePhone(phone)) {
     return { ok: false as const, message: "휴대전화번호는 010으로 시작하는 숫자로 입력해 주세요." };
   }
-  if (!companyPhoneDigits || !validateCompanyPhone(companyPhoneDigits)) {
+  if (!crewMode && (!companyPhoneDigits || !validateCompanyPhone(companyPhoneDigits))) {
     return {
       ok: false as const,
       message: "업체 전화번호(지역번호·070·대표번호·연락번호)를 정확히 입력해 주세요.",
     };
   }
 
-  const resolvedPrimaryAddr = companyAddress || (input.baseLocation ?? "").trim();
-  if (resolvedPrimaryAddr.length < 2 || resolvedPrimaryAddr.length > 160) {
+  const resolvedPrimaryAddr = crewMode
+    ? companyAddress || (input.baseLocation ?? "").trim() || "소속 사업장"
+    : companyAddress || (input.baseLocation ?? "").trim();
+  if (!crewMode && (resolvedPrimaryAddr.length < 2 || resolvedPrimaryAddr.length > 160)) {
     return { ok: false as const, message: "업체 주소지를 주소 검색 또는 직접 입력해 주세요." };
   }
   if (companyAddressDetail.length > 120) {
@@ -158,7 +160,7 @@ export function parseSignup(input: {
   if (input.password.length < 8) {
     return { ok: false as const, message: "비밀번호는 8자 이상으로 설정해 주세요." };
   }
-  if (regions.length < 1) {
+  if (!crewMode && regions.length < 1) {
     return { ok: false as const, message: "활동 가능 지역을 1곳 이상 선택해 주세요." };
   }
   if (regions.length > 300) {
@@ -182,7 +184,7 @@ export function parseSignup(input: {
       companyName,
       contactName,
       phone,
-      companyPhone: companyPhoneDigits,
+      companyPhone: companyPhoneDigits || phone,
       postcode,
       companyAddress: resolvedPrimaryAddr,
       companyAddressDetail: companyAddressDetail || null,

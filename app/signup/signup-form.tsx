@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signUpWithForm } from "@/app/actions/auth";
+import { CREW_AFFILIATION_NOTICE, type RegisteredBusinessHit } from "@/lib/crew";
 import { searchBusinessesForCrew } from "@/app/actions/crew";
 import { checkBusinessNumber } from "@/app/actions/business";
 import { ActivitySchedulePicker } from "@/components/activity-schedule-picker";
@@ -26,7 +27,6 @@ import {
 } from "@/lib/activity-schedule";
 import { formatKilobytes, optimizeIdPhoto } from "@/lib/image-optimizer";
 import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
-import type { RegisteredBusinessHit } from "@/lib/crew";
 import type { Region } from "@/lib/regions";
 import type { ActivityPurpose, IdPhotoKind, MemberType } from "@/lib/types";
 
@@ -80,6 +80,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
 
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
+  const [crewDone, setCrewDone] = useState<null | { needsEmailConfirm: boolean }>(null);
   const [pending, startTransition] = useTransition();
 
   const isFreelancer = memberType === "freelancer";
@@ -104,6 +105,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   function handleMemberTypeSwitch(nextType: MemberType) {
     setMemberType(nextType);
     if (nextType === "freelancer") {
+      setCrewPick(null);
       setIdPhotoKind("id_photo");
       if (uploadedKind === "company_logo") {
         clearPhoto("프리랜서 회원은 업체 로고를 사용할 수 없습니다. 본인 정면 증명사진을 업로드해 주세요.");
@@ -174,7 +176,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
             focusConsentCheckbox();
             return;
           }
-          if (!idPhotoFile) {
+          if (!crewPick && !idPhotoFile) {
             const msg = isFreelancer
               ? "가입확인서 제출을 위해 프리랜서 본인 증명사진을 첨부해 주세요."
               : "가입확인서 제출을 위해 업체 관계자 증명사진 또는 업체 로고를 첨부해 주세요.";
@@ -226,13 +228,17 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           submitData.set("activityStartHour", String(activitySchedule.startHour));
           submitData.set("activityEndHour", String(activitySchedule.endHour));
           submitData.set("agreedToTerms", String(agreed));
-          submitData.set("idPhoto", idPhotoFile);
+          if (idPhotoFile) submitData.set("idPhoto", idPhotoFile);
 
           setError("");
           startTransition(async () => {
             const result = await signUpWithForm(submitData);
             if (!result.ok) {
               setError(result.message);
+              return;
+            }
+            if (result.crewApplied) {
+              setCrewDone({ needsEmailConfirm: result.needsEmailConfirm });
               return;
             }
             if (result.needsEmailConfirm) {
@@ -375,6 +381,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 })}
               </div>
 
+              {crewPick ? null : (
               <Field
                 label="가입·활동 목적"
                 hint="'의뢰 목적'만 선택하면 현장 출동 의뢰 알림톡 수신 대상에서 제외됩니다. 가입 후 내 정보에서 언제든 변경할 수 있습니다."
@@ -405,7 +412,9 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                   </span>
                 </p>
               </Field>
+              )}
 
+              {crewPick ? null : (
               <Field
                 label="업체명"
                 hint={isFreelancer ? "프리랜서는 업체명이 자동으로 입력됩니다." : undefined}
@@ -420,10 +429,12 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                   className={`${inputClass} ${isFreelancer ? "bg-[#f8fafc] text-[#5c6d7e]" : ""}`}
                 />
               </Field>
+              )}
 
               {/* 업체명 아래 사업자번호 입력란 (프리랜서 선택 시 숨김·불필요 처리) */}
               {!isFreelancer ? (
                 <>
+                {crewPick ? null : (
                 <Field
                   label="사업자번호"
                   hint="숫자 10자리를 입력하면 하이픈(-)이 자동 표시되며, 가입 시 국세청 사업자 상태(계속·휴업·폐업)를 확인합니다."
@@ -469,6 +480,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                     </p>
                   ) : null}
                 </Field>
+                )}
 
                 <Field
                   label="등록 사업자 검색 · 연대등록"
@@ -498,6 +510,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                     <div className="mt-2 rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] px-3 py-2 text-xs leading-5 text-[#092044]">
                       <p className="font-extrabold">연대등록: {crewPick.companyName}</p>
                       <p className="tabular-nums">{formatBusinessNumber(crewPick.businessNumber)}</p>
+                      <p className="mt-1 text-[#5c6d7e]">이름, 휴대전화, 직급과 로그인 계정만 입력하면 됩니다.</p>
                       <button
                         type="button"
                         onClick={() => setCrewPick(null)}
@@ -543,7 +556,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 />
               </Field>
 
-              <Field label="담당자 이름">
+              <Field label={crewPick ? "이름" : "담당자 이름"}>
                 <input
                   name="contactName"
                   autoComplete="name"
@@ -553,7 +566,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 />
               </Field>
 
-              <Field label="휴대전화번호" hint="의뢰 발생 시 알림톡을 수신할 번호입니다.">
+              <Field label={crewPick ? "휴대전화" : "휴대전화번호"} hint={crewPick ? undefined : "의뢰 발생 시 알림톡을 수신할 번호입니다."}>
                 <input
                   name="phone"
                   type="tel"
@@ -565,6 +578,8 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 />
               </Field>
 
+              {crewPick ? null : (
+              <>
               <Field
                 label="업체 전화번호"
                 hint={
@@ -648,8 +663,12 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                   우편번호·도로명·지번 자동검색 후 동·층·호수 등 세부주소지를 함께 기재해 주세요.
                 </p>
               </div>
+              </>
+              )}
             </section>
 
+            {crewPick ? null : (
+            <>
             {/* 1-2. 가입확인서 · 증명사진 / 업체 로고 업로드 카드 */}
             <section className="overflow-hidden space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <div className="flex items-center justify-between gap-2">
@@ -821,6 +840,8 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 설정한 요일·시간대에 포함될 때만 활동 지역 의뢰 알림톡을 받습니다. 가입 후 내 정보에서 변경할 수 있습니다.
               </p>
             </section>
+            </>
+            )}
 
             {/* 3. 로그인 계정 정보 카드 */}
             <section className="overflow-hidden space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
@@ -885,6 +906,24 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           </div>
         </div>
       </form>
+
+      {crewDone ? (
+        <Modal
+          title="귀속 가입 안내"
+          body={CREW_AFFILIATION_NOTICE}
+          actionLabel="확인"
+          onClose={() => {
+            const next = crewDone;
+            setCrewDone(null);
+            if (next.needsEmailConfirm) {
+              setConfirming(true);
+              return;
+            }
+            router.push("/me");
+            router.refresh();
+          }}
+        />
+      ) : null}
 
       {purposeNoticeOpen ? (
         <Modal

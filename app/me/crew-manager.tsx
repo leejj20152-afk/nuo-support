@@ -48,7 +48,10 @@ export function CrewManager({
   }
 
   return (
-    <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+    <section
+      id="crew-desk"
+      className="scroll-mt-24 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]"
+    >
       <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">연대 직원</h3>
       {mine ? (
         <p className="mt-3 text-sm leading-5 text-[#122033]">
