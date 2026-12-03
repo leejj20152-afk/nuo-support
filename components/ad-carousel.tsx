@@ -16,6 +16,7 @@ export function AdHeroCarousel({
   manageHref = "/ads/manage",
   compact = false,
   snug = false,
+  bleed = false,
 }: {
   slides: AdSlide[];
   canManageAds?: boolean;
@@ -26,6 +27,8 @@ export function AdHeroCarousel({
   compact?: boolean;
   /** 내 의뢰 상단 배너만 더 낮춥니다. 홈 슬라이더에는 쓰지 않습니다. */
   snug?: boolean;
+  /** 내 의뢰 배너만 화면 양옆 끝까지 붙입니다. */
+  bleed?: boolean;
 }) {
   const items = slides.slice(0, MAX_HOME_AD_SLIDES);
   const count = items.length;
@@ -76,9 +79,13 @@ export function AdHeroCarousel({
     return (
       <section aria-label={label}>
         <div
-          className={`rounded-2xl border border-[#e3eaf0] bg-white shadow-[0_2px_10px_rgba(9,32,68,0.04)] ${
-            snug ? "px-3.5 py-2" : compact ? "px-4 py-3" : "px-5 py-5"
-          }`}
+          className={
+            bleed
+              ? "border-b border-[#e3eaf0] bg-white px-4 py-2"
+              : `rounded-2xl border border-[#e3eaf0] bg-white shadow-[0_2px_10px_rgba(9,32,68,0.04)] ${
+                  snug ? "px-3.5 py-2" : compact ? "px-4 py-3" : "px-5 py-5"
+                }`
+          }
         >
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center border-l-2 border-[#c89516] pl-2 text-xs font-bold text-[#092044]">
@@ -118,7 +125,11 @@ export function AdHeroCarousel({
       className="relative select-none"
     >
       <div
-        className="relative overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_3px_14px_rgba(9,32,68,0.05)]"
+        className={
+          bleed
+            ? "relative overflow-hidden border-b border-[#e3eaf0] bg-white"
+            : "relative overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_3px_14px_rgba(9,32,68,0.05)]"
+        }
         onTouchStart={(event) => {
           const touch = event.touches[0];
           if (!touch) return;
@@ -265,7 +276,7 @@ export function AdHeroCarousel({
               type="button"
               aria-label="이전 배너"
               onClick={() => goTo(safeIndex - 1)}
-              className="absolute left-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[#dfe6ee] bg-white/90 text-[#092044] shadow-sm transition hover:bg-white active:scale-95"
+              className={`absolute top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[#dfe6ee] bg-white/90 text-[#092044] shadow-sm transition hover:bg-white active:scale-95 ${bleed ? "left-3" : "left-2"}`}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m15 18-6-6 6-6" />
@@ -275,7 +286,7 @@ export function AdHeroCarousel({
               type="button"
               aria-label="다음 배너"
               onClick={() => goTo(safeIndex + 1)}
-              className="absolute right-2 top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[#dfe6ee] bg-white/90 text-[#092044] shadow-sm transition hover:bg-white active:scale-95"
+              className={`absolute top-1/2 z-10 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full border border-[#dfe6ee] bg-white/90 text-[#092044] shadow-sm transition hover:bg-white active:scale-95 ${bleed ? "right-3" : "right-2"}`}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m9 18 6-6-6-6" />
@@ -286,9 +297,9 @@ export function AdHeroCarousel({
 
         {/* 페이지 카운터 (예: 1 / 4) */}
         <div
-          className={`pointer-events-none absolute right-3 z-10 inline-flex items-center gap-0.5 rounded-full border border-[#dfe6ee] bg-white/95 px-2.5 py-0.5 text-[11px] font-bold tabular-nums leading-none text-[#092044] shadow-xs ${
-            snug ? "bottom-1" : compact ? "bottom-1.5" : "bottom-2.5"
-          }`}
+          className={`pointer-events-none absolute z-10 inline-flex items-center gap-0.5 rounded-full border border-[#dfe6ee] bg-white/95 px-2.5 py-0.5 text-[11px] font-bold tabular-nums leading-none text-[#092044] shadow-xs ${
+            bleed ? "right-4" : "right-3"
+          } ${snug ? "bottom-1" : compact ? "bottom-1.5" : "bottom-2.5"}`}
         >
           <span>{safeIndex + 1}</span>
           <span className="text-[#94a3b8]">/</span>
@@ -297,7 +308,7 @@ export function AdHeroCarousel({
       </div>
 
       {/* 하단 인디케이터 도트 */}
-      <div className={`flex items-center justify-between px-1 ${snug ? "mt-1.5" : compact ? "mt-1.5" : "mt-2"}`}>
+      <div className={`flex items-center justify-between ${bleed ? "px-4" : "px-1"} ${snug || compact ? "mt-1.5" : "mt-2"}`}>
         <div className="flex items-center gap-1.5" role="tablist" aria-label="슬라이드 페이지 선택">
           {items.map((slide, idx) => {
             const active = idx === safeIndex;

@@ -66,6 +66,8 @@ export default async function JobsPage({
         ? "worked"
         : "browse";
 
+  const showJobsBanner = jobsAds.slides.length > 0 || canManageAds;
+
   const headerDescription =
     activeTab === "requested"
       ? "본인이 등록한 의뢰 목록입니다. 요청중 상태 의뢰는 취소하여 앱에서 완전히 삭제할 수 있습니다."
@@ -75,18 +77,6 @@ export default async function JobsPage({
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-6">
-      {jobsAds.slides.length > 0 || canManageAds ? (
-        <div className="mb-6 px-4 pt-3">
-          <AdHeroCarousel
-            slides={jobsAds.slides}
-            canManageAds={canManageAds}
-            label="내 의뢰 광고 배너"
-            emptyTitle="내 의뢰 상단 광고가 없습니다."
-            manageHref="/ads/manage?placement=jobs"
-            snug
-          />
-        </div>
-      ) : null}
       <header className="border-b border-[#e5ebf1] bg-white px-5 pt-6 pb-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -105,7 +95,21 @@ export default async function JobsPage({
         </div>
       </header>
 
-      <div className="px-4 pt-4">
+      {showJobsBanner ? (
+        <div className="mb-4">
+          <AdHeroCarousel
+            slides={jobsAds.slides}
+            canManageAds={canManageAds}
+            label="내 의뢰 광고 배너"
+            emptyTitle="내 의뢰 상단 광고가 없습니다."
+            manageHref="/ads/manage?placement=jobs"
+            snug
+            bleed
+          />
+        </div>
+      ) : null}
+
+      <div className={showJobsBanner ? "px-4" : "px-4 pt-4"}>
         <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
           <Tab href="/jobs" active={activeTab === "region"} label="내 지역 의뢰" />
           <Tab
