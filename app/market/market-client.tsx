@@ -120,40 +120,40 @@ export function MarketClient({
               className="group flex h-full min-w-0 flex-col overflow-hidden rounded-xl border border-[#e3eaf0] bg-white shadow-[0_1px_6px_rgba(9,32,68,0.04)] transition hover:border-[#c89516]/55 active:scale-[0.99]"
             >
               {slide.banner_image_url ? (
-                <div className="relative h-8 w-full overflow-hidden bg-[#092044]">
+                <div className="relative h-16 w-full overflow-hidden bg-[#092044]">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={slide.banner_image_url}
                     alt={slide.title}
                     className="h-full w-full object-cover"
                   />
-                  <span className="absolute top-0.5 left-1 max-w-[calc(100%-8px)] truncate rounded bg-[#092044]/90 px-1 py-px text-[9px] font-extrabold leading-none text-white">
+                  <span className="absolute top-1 left-1 max-w-[calc(100%-8px)] truncate rounded bg-[#092044]/90 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
                     {slide.category}
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center gap-1 bg-[#092044] px-1.5 py-1 text-white">
-                  <span className="max-w-[46%] shrink-0 truncate rounded bg-[#c89516]/25 px-1 py-px text-[9px] font-extrabold leading-none text-[#f5d580]">
+                <div className="bg-[#092044] px-2 py-2 text-white">
+                  <span className="inline-flex max-w-full truncate rounded bg-[#c89516]/25 px-1.5 py-0.5 text-[9px] font-extrabold text-[#f5d580]">
                     {slide.category}
                   </span>
-                  <h2 className="min-w-0 flex-1 truncate text-[11px] font-extrabold leading-tight text-white">
+                  <h2 className="mt-1 line-clamp-2 break-keep text-[12px] font-extrabold leading-4 text-white">
                     {slide.title}
                   </h2>
                 </div>
               )}
 
-              <div className="flex flex-1 flex-col px-1.5 py-0.5">
+              <div className="flex flex-1 flex-col px-2 py-1.5">
                 {slide.banner_image_url ? (
-                  <h2 className="line-clamp-1 break-keep text-[11px] font-extrabold leading-tight text-[#092044]">
+                  <h2 className="line-clamp-2 break-keep text-[12px] font-extrabold leading-4 text-[#092044]">
                     {slide.title}
                   </h2>
                 ) : null}
                 {slide.subtitle ? (
-                  <p className="mt-px line-clamp-1 break-keep text-[10px] leading-tight text-[#5c6d7e]">
+                  <p className="mt-0.5 line-clamp-1 break-keep text-[10px] leading-4 text-[#5c6d7e]">
                     {slide.subtitle}
                   </p>
                 ) : null}
-                <span className="mt-px truncate text-[10px] font-extrabold leading-tight text-[#092044] group-hover:text-[#c89516]">
+                <span className="mt-1 text-[10px] font-extrabold text-[#092044] group-hover:text-[#c89516]">
                   {slide.cta_label || "상세"} ›
                 </span>
               </div>

@@ -32,11 +32,11 @@ export default async function MarketPage({
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
-      <header className="border-b border-[#e5ebf1] bg-white px-5 pt-6 pb-4">
-        <div className="flex items-start justify-between gap-3">
+      <header className="border-b border-[#e5ebf1] bg-white px-4 pt-3 pb-2">
+        <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
-            <h1 className="text-xl font-extrabold tracking-tight text-[#092044]">마켓</h1>
-            <p className="mt-1.5 text-sm leading-5 text-[#5c6d7e]">
+            <h1 className="text-lg font-extrabold leading-tight tracking-tight text-[#092044]">마켓</h1>
+            <p className="mt-0.5 text-xs leading-4 text-[#5c6d7e]">
               제휴 업체 홍보 배너 및 카테고리별 파트너 안내를 확인하세요.
             </p>
           </div>
@@ -44,7 +44,7 @@ export default async function MarketPage({
             <Link
               href="/ads/manage"
               prefetch
-              className="inline-flex h-10 shrink-0 items-center justify-center rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] px-3.5 text-xs font-extrabold text-[#092044] transition active:bg-[#f8efe0]"
+              className="inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-[#c89516]/45 bg-[#fdf8ed] px-2.5 text-[11px] font-extrabold text-[#092044] transition active:bg-[#f8efe0]"
             >
               배너 관리
             </Link>

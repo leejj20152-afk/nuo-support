@@ -76,13 +76,14 @@ export default async function JobsPage({
   return (
     <div className="min-h-full bg-[#f8fafc] pb-6">
       {jobsAds.slides.length > 0 || canManageAds ? (
-        <div className="px-4 pt-3">
+        <div className="mb-6 px-4 pt-3">
           <AdHeroCarousel
             slides={jobsAds.slides}
             canManageAds={canManageAds}
             label="내 의뢰 광고 배너"
             emptyTitle="내 의뢰 상단 광고가 없습니다."
             manageHref="/ads/manage?placement=jobs"
+            snug
           />
         </div>
       ) : null}
