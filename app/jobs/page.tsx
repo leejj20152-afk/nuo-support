@@ -96,7 +96,7 @@ export default async function JobsPage({
       </header>
 
       {showJobsBanner ? (
-        <div className="mb-4">
+        <div className="my-4">
           <AdHeroCarousel
             slides={jobsAds.slides}
             canManageAds={canManageAds}
