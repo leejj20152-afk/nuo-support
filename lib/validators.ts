@@ -66,6 +66,9 @@ export function parseSignup(input: {
   activityDays?: unknown;
   activityStartHour?: unknown;
   activityEndHour?: unknown;
+  jobTitle?: string;
+  signupMode?: string;
+  crewOwnerId?: string;
 }) {
   let memberType: "company" | "freelancer";
   if (input.memberType === "freelancer") memberType = "freelancer";
@@ -87,6 +90,16 @@ export function parseSignup(input: {
   }
   const idPhotoKind: IdPhotoKind =
     memberType === "company" && rawPhotoKind === "company_logo" ? "company_logo" : "id_photo";
+
+  const jobTitle = (input.jobTitle ?? "").trim();
+  if (jobTitle.length < 1 || jobTitle.length > 30) {
+    return { ok: false as const, message: "직급을 1자 이상 30자 이내로 입력해 주세요." };
+  }
+  const crewMode = memberType === "company" && input.signupMode === "crew";
+  const crewOwnerId = (input.crewOwnerId ?? "").trim();
+  if (crewMode && !/^[0-9a-f-]{36}$/i.test(crewOwnerId)) {
+    return { ok: false as const, message: "연대등록할 등록 사업자를 검색해서 선택해 주세요." };
+  }
 
   const companyName = memberType === "freelancer" ? "프리랜서" : input.companyName.trim();
   const businessNumber =
@@ -167,7 +180,6 @@ export function parseSignup(input: {
       activityPurpose,
       idPhotoKind,
       companyName,
-      businessNumber,
       contactName,
       phone,
       companyPhone: companyPhoneDigits,
@@ -179,6 +191,10 @@ export function parseSignup(input: {
       password: input.password,
       regions,
       activitySchedule,
+      jobTitle,
+      businessNumber: crewMode ? null : businessNumber,
+      crewBusinessNumber: crewMode ? businessNumber : null,
+      crewOwnerId: crewMode ? crewOwnerId : null,
     },
   };
 }

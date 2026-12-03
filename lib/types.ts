@@ -35,6 +35,7 @@ export type Profile = {
   business_number?: string | null;
   business_verify_status?: "verified" | "unverified" | "check_failed" | null;
   contact_name: string;
+  job_title?: string | null;
   phone: string;
   company_phone?: string | null;
   postcode?: string | null;

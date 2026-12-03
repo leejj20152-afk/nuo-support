@@ -22,7 +22,7 @@ export type SessionContext = {
 };
 
 const PROFILE_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at";
+  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, contact_name, job_title, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at";
 
 const MID_PROFILE_COLUMNS =
   "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
@@ -39,6 +39,7 @@ function isMissingColumnError(message: string, code?: string) {
     message.includes("id_photo_path") ||
     message.includes("id_photo_kind") ||
     message.includes("business_number") ||
+    message.includes("job_title") ||
     message.includes("company_phone") ||
     message.includes("postcode") ||
     message.includes("company_address")

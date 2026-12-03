@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { signUpWithForm } from "@/app/actions/auth";
+import { searchBusinessesForCrew } from "@/app/actions/crew";
 import { checkBusinessNumber } from "@/app/actions/business";
 import { ActivitySchedulePicker } from "@/components/activity-schedule-picker";
 import { AddressSearchModal } from "@/components/address-search-modal";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/activity-schedule";
 import { formatKilobytes, optimizeIdPhoto } from "@/lib/image-optimizer";
 import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
+import type { RegisteredBusinessHit } from "@/lib/crew";
 import type { Region } from "@/lib/regions";
 import type { ActivityPurpose, IdPhotoKind, MemberType } from "@/lib/types";
 
@@ -56,6 +58,10 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const [businessNumber, setBusinessNumber] = useState("");
   const [businessCheck, setBusinessCheck] = useState<Awaited<ReturnType<typeof checkBusinessNumber>> | null>(null);
   const [businessCheckPending, startBusinessCheck] = useTransition();
+  const [crewQuery, setCrewQuery] = useState("");
+  const [crewHits, setCrewHits] = useState<RegisteredBusinessHit[]>([]);
+  const [crewPick, setCrewPick] = useState<RegisteredBusinessHit | null>(null);
+  const [crewPending, startCrewSearch] = useTransition();
   const [companyPhone, setCompanyPhone] = useState("");
   const [postcode, setPostcode] = useState("");
   const [companyAddress, setCompanyAddress] = useState("");
@@ -201,8 +207,11 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           const submitData = new FormData();
           submitData.set("memberType", memberType);
           submitData.set("activityPurpose", activityPurpose);
-          submitData.set("companyName", String(form.get("companyName") ?? ""));
-          submitData.set("businessNumber", isFreelancer ? "" : businessNumber);
+          submitData.set("companyName", crewPick?.companyName ?? String(form.get("companyName") ?? ""));
+          submitData.set("businessNumber", isFreelancer ? "" : crewPick?.businessNumber ?? businessNumber);
+          submitData.set("signupMode", crewPick ? "crew" : "primary");
+          submitData.set("crewOwnerId", crewPick?.ownerId ?? "");
+          submitData.set("jobTitle", String(form.get("jobTitle") ?? ""));
           submitData.set("contactName", String(form.get("contactName") ?? ""));
           submitData.set("phone", String(form.get("phone") ?? ""));
           submitData.set("companyPhone", companyPhone);
@@ -406,7 +415,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                   defaultValue={isFreelancer ? "프리랜서" : undefined}
                   key={memberType}
                   readOnly={isFreelancer}
-                  required={!isFreelancer}
+                  required={!isFreelancer && !crewPick}
                   placeholder="예: 한빛포스"
                   className={`${inputClass} ${isFreelancer ? "bg-[#f8fafc] text-[#5c6d7e]" : ""}`}
                 />
@@ -414,6 +423,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
 
               {/* 업체명 아래 사업자번호 입력란 (프리랜서 선택 시 숨김·불필요 처리) */}
               {!isFreelancer ? (
+                <>
                 <Field
                   label="사업자번호"
                   hint="숫자 10자리를 입력하면 하이픈(-)이 자동 표시되며, 가입 시 국세청 사업자 상태(계속·휴업·폐업)를 확인합니다."
@@ -459,7 +469,79 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                     </p>
                   ) : null}
                 </Field>
+
+                <Field
+                  label="등록 사업자 검색 · 연대등록"
+                  hint="이미 등록된 사업자번호는 일반 가입이 되지 않습니다. 사업자명 또는 사업자번호로 찾아 연대 직원으로 신청하세요."
+                >
+                  <div className="flex min-w-0 gap-2">
+                    <input
+                      value={crewQuery}
+                      onChange={(event) => setCrewQuery(event.target.value)}
+                      placeholder="사업자명 또는 사업자번호"
+                      className={`${inputClass} min-w-0 flex-1`}
+                    />
+                    <button
+                      type="button"
+                      disabled={crewPending || crewQuery.trim().length < 2}
+                      onClick={() => {
+                        startCrewSearch(async () => {
+                          setCrewHits(await searchBusinessesForCrew(crewQuery));
+                        });
+                      }}
+                      className="inline-flex h-12 shrink-0 items-center justify-center rounded-xl border border-[#092044] bg-white px-3 text-xs font-extrabold text-[#092044] disabled:opacity-40"
+                    >
+                      {crewPending ? "검색 중" : "검색"}
+                    </button>
+                  </div>
+                  {crewPick ? (
+                    <div className="mt-2 rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] px-3 py-2 text-xs leading-5 text-[#092044]">
+                      <p className="font-extrabold">연대등록: {crewPick.companyName}</p>
+                      <p className="tabular-nums">{formatBusinessNumber(crewPick.businessNumber)}</p>
+                      <button
+                        type="button"
+                        onClick={() => setCrewPick(null)}
+                        className="mt-1 font-bold text-[#5c6d7e] underline"
+                      >
+                        선택 해제
+                      </button>
+                    </div>
+                  ) : null}
+                  {crewHits.length > 0 ? (
+                    <ul className="mt-2 space-y-1.5">
+                      {crewHits.map((hit) => (
+                        <li key={hit.ownerId}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCrewPick(hit);
+                              setBusinessNumber(formatBusinessNumber(hit.businessNumber));
+                              setBusinessCheck(null);
+                            }}
+                            className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#e3eaf0] bg-white px-3 py-2 text-left text-xs"
+                          >
+                            <span className="font-extrabold text-[#092044]">{hit.companyName}</span>
+                            <span className="shrink-0 tabular-nums text-[#5c6d7e]">
+                              {formatBusinessNumber(hit.businessNumber)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </Field>
+                </>
               ) : null}
+
+              <Field label="직급" hint="대표, 직원, 동업자 등 사업장에서의 직급을 입력해 주세요.">
+                <input
+                  name="jobTitle"
+                  required
+                  maxLength={30}
+                  placeholder="예: 대표, 기사, 동업자"
+                  className={inputClass}
+                />
+              </Field>
 
               <Field label="담당자 이름">
                 <input

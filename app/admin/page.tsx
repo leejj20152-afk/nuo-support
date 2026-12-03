@@ -5,6 +5,7 @@ import { Notice, PageHeader } from "@/components/ui";
 import { listAllAdPermissionsForAdmin, listManageableAdSlides } from "@/lib/ads";
 import { getBanners, listMembers } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
+import { listCrewByOwnerIds } from "@/lib/crew-data";
 
 export const metadata = { title: "관리자" };
 
@@ -23,12 +24,21 @@ export default async function AdminPage() {
     );
   }
 
-  const [{ members, error }, banners, adPerms, adSlides] = await Promise.all([
+  const [{ members, error }, banners, adPerms, adSlides, crewRows] = await Promise.all([
     listMembers(),
     getBanners(),
     listAllAdPermissionsForAdmin(),
     listManageableAdSlides({ userId: session.user.id, isAdmin: true }),
+    listMembers().then(async (listed) =>
+      listCrewByOwnerIds(
+        listed.members.filter((member) => member.business_number).map((member) => member.id),
+      ),
+    ),
   ]);
+  const crewByOwner: Record<string, typeof crewRows> = {};
+  for (const row of crewRows) {
+    crewByOwner[row.ownerProfileId] = [...(crewByOwner[row.ownerProfileId] ?? []), row];
+  }
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
@@ -53,6 +63,7 @@ export default async function AdminPage() {
           activeSlideCount={adSlides.activeHomeCount}
           adsSchemaMissing={adPerms.schemaMissing || adSlides.schemaMissing}
           nowMs={adSlides.fetchedAtMs}
+          crewByOwner={crewByOwner}
         />
       )}
     </div>

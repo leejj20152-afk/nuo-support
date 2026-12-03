@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { signOut } from "@/app/actions/auth";
+import { CrewManager } from "@/app/me/crew-manager";
 import { ActivityScheduleCard } from "@/app/me/activity-schedule-card";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
@@ -31,6 +32,7 @@ import {
 import { ALIMTALK_POINT_COST, activityPurposeLabel } from "@/lib/points-constants";
 import { getSingleWorkerRatingStats } from "@/lib/ratings";
 import { getSessionContext } from "@/lib/session";
+import { listCrewForMember, listCrewForOwner } from "@/lib/crew-data";
 
 export const metadata = { title: "내 정보" };
 
@@ -74,13 +76,16 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule, pointTransfers] = await Promise.all([
+  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule, pointTransfers, ownedCrew, myCrew] =
+    await Promise.all([
     profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
     listMyRequestedJobs(session.user.id, 100),
     listMyWorkedJobs(session.user.id, 100),
     getSingleWorkerRatingStats(session.user.id),
     getProfileActivitySchedule(session.user.id),
     listMyPointTransfers(session.user.id),
+    profile?.business_number ? listCrewForOwner(session.user.id) : Promise.resolve([]),
+    listCrewForMember(session.user.id),
   ]);
 
   return (
@@ -109,6 +114,7 @@ export default async function MePage() {
                 <Info label="사업자번호" value={formatBusinessNumber(profile.business_number)} />
               ) : null}
               <Info label="담당자" value={profile.contact_name} />
+              {profile.job_title ? <Info label="직급" value={profile.job_title} /> : null}
               <Info label="휴대전화" value={formatPhone(profile.phone)} />
               {profile.company_phone ? (
                 <Info label="업체 전화번호" value={formatLandlineOrPhone(profile.company_phone)} />
@@ -131,6 +137,8 @@ export default async function MePage() {
               <Info label="활동 목적" value={activityPurposeLabel(profile.activity_purpose)} />
             </dl>
           </section>
+
+          <CrewManager owned={ownedCrew} mine={myCrew} />
 
           {/* 본인 업체·연락처·주소지·활동 지역 수정 */}
           <ProfileEditCard

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { verifyBusinessRegistration } from "@/lib/business-verify";
+import { findActiveBusinessOwner, insertCrewMembership } from "@/lib/crew-data";
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
 import { notifyAdminsOfPendingSignup } from "@/lib/notifications";
@@ -30,6 +31,9 @@ function authMessage(message: string) {
   if (lower.includes("permanently_withdrawn_business_number")) {
     return "영구탈퇴 이력으로 인해 이 사업자번호로는 다시 가입할 수 없습니다.";
   }
+  if (lower.includes("profiles_active_business_number")) {
+    return "이미 등록된 사업자번호입니다. 등록 사업자를 검색해 연대등록으로 가입해 주세요.";
+  }
   if (lower.includes("database error")) {
     return "가입을 저장하지 못했습니다. 전화번호가 이미 등록됐거나 DB 설정 여부를 확인해 주세요.";
   }
@@ -49,8 +53,13 @@ type ParsedSignupValue = {
   companyAddress: string;
   companyAddressDetail: string | null;
   baseLocation: string;
+  email: string;
+  password: string;
   regions: Region[];
   activitySchedule: ActivitySchedule;
+  jobTitle: string;
+  crewBusinessNumber: string | null;
+  crewOwnerId: string | null;
 };
 
 function activityScheduleColumns(schedule: ActivitySchedule) {
@@ -129,6 +138,54 @@ async function rejectPermanentlyBlockedBusiness(businessNumber: string | null) {
   return { ok: true as const };
 }
 
+async function resolveSignupBusiness(value: ParsedSignupValue) {
+  const lookupNumber = value.crewBusinessNumber ?? value.businessNumber;
+  const blocked = await rejectPermanentlyBlockedBusiness(lookupNumber);
+  if (!blocked.ok) return blocked;
+
+  if (value.crewOwnerId && value.crewBusinessNumber) {
+    const owner = await findActiveBusinessOwner(value.crewBusinessNumber);
+    if (!owner || owner.ownerId !== value.crewOwnerId) {
+      return { ok: false as const, message: "선택한 등록 사업자를 다시 검색해 주세요." };
+    }
+    const next = { ...value, companyName: owner.companyName, businessNumber: null };
+    return { ok: true as const, value: next, verifyStatus: null as BusinessVerifyStatus | null };
+  }
+
+  if (value.memberType === "company" && value.businessNumber) {
+    const owner = await findActiveBusinessOwner(value.businessNumber);
+    if (owner) {
+      return {
+        ok: false as const,
+        message: "이미 등록된 사업자번호입니다. 등록 사업자를 검색해 연대등록으로 가입해 주세요.",
+      };
+    }
+  }
+
+  const business = await verifySignupBusiness(value);
+  if (!business.ok) return business;
+  return { ok: true as const, value, verifyStatus: business.status };
+}
+
+function signupMetadata(value: ParsedSignupValue) {
+  return {
+    member_type: value.memberType,
+    activity_purpose: value.activityPurpose,
+    company_name: value.companyName,
+    business_number: value.businessNumber ?? "",
+    contact_name: value.contactName,
+    phone: value.phone,
+    company_phone: value.companyPhone,
+    postcode: value.postcode,
+    company_address: value.companyAddress,
+    company_address_detail: value.companyAddressDetail,
+    base_location: value.baseLocation,
+    id_photo_kind: value.idPhotoKind,
+    regions: value.regions,
+    job_title: value.jobTitle,
+  };
+}
+
 export async function signUp(input: {
   memberType: string;
   activityPurpose?: string;
@@ -148,6 +205,9 @@ export async function signUp(input: {
   activityStartHour?: number;
   activityEndHour?: number;
   agreedToTerms?: boolean;
+  jobTitle?: string;
+  signupMode?: string;
+  crewOwnerId?: string;
 }) {
   if (!isSupabaseConfigured()) {
     return { ok: false as const, message: "Supabase 환경변수를 먼저 설정해 주세요." };
@@ -159,49 +219,41 @@ export async function signUp(input: {
 
   const parsed = parseSignup(input);
   if (!parsed.ok) return parsed;
-  const blocked = await rejectPermanentlyBlockedBusiness(parsed.value.businessNumber);
-  if (!blocked.ok) return blocked;
-  const business = await verifySignupBusiness(parsed.value);
-  if (!business.ok) return business;
+  const prepared = await resolveSignupBusiness(parsed.value);
+  if (!prepared.ok) return prepared;
+  const signupValue = prepared.value;
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
-    email: parsed.value.email,
-    password: parsed.value.password,
-    options: {
-      data: {
-        member_type: parsed.value.memberType,
-        activity_purpose: parsed.value.activityPurpose,
-        company_name: parsed.value.companyName,
-        business_number: parsed.value.businessNumber,
-        contact_name: parsed.value.contactName,
-        phone: parsed.value.phone,
-        company_phone: parsed.value.companyPhone,
-        postcode: parsed.value.postcode,
-        company_address: parsed.value.companyAddress,
-        company_address_detail: parsed.value.companyAddressDetail,
-        base_location: parsed.value.baseLocation,
-        id_photo_kind: parsed.value.idPhotoKind,
-        regions: parsed.value.regions,
-      },
-    },
+    email: signupValue.email,
+    password: signupValue.password,
+    options: { data: signupMetadata(signupValue) },
   });
 
   if (error) return { ok: false as const, message: authMessage(error.message) };
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
-  await ensureProfile(data.user.id, parsed.value, null);
-  await recordBusinessVerification(data.user.id, business.status);
+  await ensureProfile(data.user.id, signupValue, null);
+  if (signupValue.crewOwnerId && signupValue.crewBusinessNumber) {
+    const crew = await insertCrewMembership({
+      ownerId: signupValue.crewOwnerId,
+      memberId: data.user.id,
+      businessNumber: signupValue.crewBusinessNumber,
+      jobTitle: signupValue.jobTitle,
+    });
+    if (!crew.ok) return crew;
+  }
+  await recordBusinessVerification(data.user.id, prepared.verifyStatus);
   await notifyAdminsOfPendingSignup({
     userId: data.user.id,
-    memberType: parsed.value.memberType,
-    activityPurpose: parsed.value.activityPurpose,
-    companyName: parsed.value.companyName,
-    contactName: parsed.value.contactName,
-    businessNumber: parsed.value.businessNumber,
-    phone: parsed.value.phone,
-    baseLocation: parsed.value.baseLocation,
-    businessVerifyStatus: business.status,
+    memberType: signupValue.memberType,
+    activityPurpose: signupValue.activityPurpose,
+    companyName: signupValue.companyName,
+    contactName: signupValue.contactName,
+    businessNumber: signupValue.businessNumber,
+    phone: signupValue.phone,
+    baseLocation: signupValue.baseLocation,
+    businessVerifyStatus: prepared.verifyStatus,
   });
   revalidatePath("/", "layout");
   return { ok: true as const, needsEmailConfirm: !data.session };
@@ -257,12 +309,14 @@ export async function signUpWithForm(formData: FormData) {
     activityDays,
     activityStartHour: String(formData.get("activityStartHour") ?? ""),
     activityEndHour: String(formData.get("activityEndHour") ?? ""),
+    jobTitle: String(formData.get("jobTitle") ?? ""),
+    signupMode: String(formData.get("signupMode") ?? ""),
+    crewOwnerId: String(formData.get("crewOwnerId") ?? ""),
   });
   if (!parsed.ok) return parsed;
-  const blocked = await rejectPermanentlyBlockedBusiness(parsed.value.businessNumber);
-  if (!blocked.ok) return blocked;
-  const business = await verifySignupBusiness(parsed.value);
-  if (!business.ok) return business;
+  const prepared = await resolveSignupBusiness(parsed.value);
+  if (!prepared.ok) return prepared;
+  const signupValue = prepared.value;
 
   const photoEntry = formData.get("idPhoto");
   if (!(photoEntry instanceof File) || photoEntry.size <= 0) {
@@ -276,8 +330,8 @@ export async function signUpWithForm(formData: FormData) {
   }
 
   const photoCheck = await validateIdPhotoFile(photoEntry, {
-    memberType: parsed.value.memberType,
-    photoKind: parsed.value.idPhotoKind,
+    memberType: signupValue.memberType,
+    photoKind: signupValue.idPhotoKind,
   });
   if (!photoCheck.ok) {
     return { ok: false as const, message: photoCheck.message };
@@ -285,48 +339,41 @@ export async function signUpWithForm(formData: FormData) {
 
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
-    email: parsed.value.email,
-    password: parsed.value.password,
-    options: {
-      data: {
-        member_type: parsed.value.memberType,
-        activity_purpose: parsed.value.activityPurpose,
-        company_name: parsed.value.companyName,
-        business_number: parsed.value.businessNumber,
-        contact_name: parsed.value.contactName,
-        phone: parsed.value.phone,
-        company_phone: parsed.value.companyPhone,
-        postcode: parsed.value.postcode,
-        company_address: parsed.value.companyAddress,
-        company_address_detail: parsed.value.companyAddressDetail,
-        base_location: parsed.value.baseLocation,
-        id_photo_kind: parsed.value.idPhotoKind,
-        regions: parsed.value.regions,
-      },
-    },
+    email: signupValue.email,
+    password: signupValue.password,
+    options: { data: signupMetadata(signupValue) },
   });
 
   if (error) return { ok: false as const, message: authMessage(error.message) };
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
   const uploaded = await uploadIdPhotoForUser(data.user.id, photoEntry, {
-    memberType: parsed.value.memberType,
-    photoKind: parsed.value.idPhotoKind,
+    memberType: signupValue.memberType,
+    photoKind: signupValue.idPhotoKind,
   });
   const uploadedPath = uploaded.ok ? uploaded.path : null;
 
-  await ensureProfile(data.user.id, parsed.value, uploadedPath);
-  await recordBusinessVerification(data.user.id, business.status);
+  await ensureProfile(data.user.id, signupValue, uploadedPath);
+  if (signupValue.crewOwnerId && signupValue.crewBusinessNumber) {
+    const crew = await insertCrewMembership({
+      ownerId: signupValue.crewOwnerId,
+      memberId: data.user.id,
+      businessNumber: signupValue.crewBusinessNumber,
+      jobTitle: signupValue.jobTitle,
+    });
+    if (!crew.ok) return crew;
+  }
+  await recordBusinessVerification(data.user.id, prepared.verifyStatus);
   await notifyAdminsOfPendingSignup({
     userId: data.user.id,
-    memberType: parsed.value.memberType,
-    activityPurpose: parsed.value.activityPurpose,
-    companyName: parsed.value.companyName,
-    contactName: parsed.value.contactName,
-    businessNumber: parsed.value.businessNumber,
-    phone: parsed.value.phone,
-    baseLocation: parsed.value.baseLocation,
-    businessVerifyStatus: business.status,
+    memberType: signupValue.memberType,
+    activityPurpose: signupValue.activityPurpose,
+    companyName: signupValue.companyName,
+    contactName: signupValue.contactName,
+    businessNumber: signupValue.crewBusinessNumber ?? signupValue.businessNumber,
+    phone: signupValue.phone,
+    baseLocation: signupValue.baseLocation,
+    businessVerifyStatus: prepared.verifyStatus,
   });
   revalidatePath("/", "layout");
   return {
@@ -341,6 +388,7 @@ function isMissingExtendedProfileCol(message: string, code?: string) {
     code === "42703" ||
     code === "PGRST204" ||
     message.includes("business_number") ||
+    message.includes("job_title") ||
     message.includes("company_phone") ||
     message.includes("postcode") ||
     message.includes("company_address") ||
@@ -366,6 +414,7 @@ async function ensureProfile(
     points: INITIAL_SIGNUP_POINTS,
     id_photo_path: idPhotoPath,
     id_photo_kind: value.idPhotoKind,
+    job_title: value.jobTitle,
     company_name: value.companyName,
     business_number: value.businessNumber,
     contact_name: value.contactName,
@@ -433,6 +482,7 @@ async function ensureProfile(
     company_address: value.companyAddress,
     company_address_detail: value.companyAddressDetail,
     id_photo_kind: value.idPhotoKind,
+    job_title: value.jobTitle,
   };
   if (idPhotoPath) {
     patchExtended.id_photo_path = idPhotoPath;

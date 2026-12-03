@@ -21,6 +21,7 @@ import {
   normalizeBusinessNumber,
   shortSido,
 } from "@/lib/format";
+import { crewStatusLabel, type CrewMemberRecord } from "@/lib/crew";
 import { activityPurposeLabel } from "@/lib/points-constants";
 import type {
   AdDurationMonths,
@@ -108,6 +109,7 @@ export function AdminPanel({
   activeSlideCount,
   adsSchemaMissing,
   nowMs,
+  crewByOwner,
 }: {
   members: ProfileWithRegions[];
   banners: Banner[];
@@ -115,6 +117,7 @@ export function AdminPanel({
   activeSlideCount: number;
   adsSchemaMissing: boolean;
   nowMs: number;
+  crewByOwner: Record<string, CrewMemberRecord[]>;
 }) {
   const [filter, setFilter] = useState<MemberStatus | "withdrawn" | "all">("pending");
   const [query, setQuery] = useState("");
@@ -242,6 +245,7 @@ export function AdminPanel({
           key={member.id}
           member={member}
           adPermission={adPermissions[member.id] ?? null}
+          crew={crewByOwner[member.id] ?? []}
           nowMs={nowMs}
         />
       ))}
@@ -261,10 +265,12 @@ export function AdminPanel({
 function MemberCard({
   member,
   adPermission,
+  crew,
   nowMs,
 }: {
   member: ProfileWithRegions;
   adPermission: AdPermission | null;
+  crew: CrewMemberRecord[];
   nowMs: number;
 }) {
   const router = useRouter();
@@ -272,6 +278,7 @@ function MemberCard({
   const [permMessage, setPermMessage] = useState("");
   const [months, setMonths] = useState<AdDurationMonths>(adPermission?.duration_months ?? 1);
   const [photoOpen, setPhotoOpen] = useState(false);
+  const [crewOpen, setCrewOpen] = useState(false);
   const [withdrawMode, setWithdrawMode] = useState<"normal" | "permanent" | null>(null);
   const [pending, startTransition] = useTransition();
   const regions = member.profile_regions ?? [];
@@ -358,11 +365,24 @@ function MemberCard({
             </div>
           )}
           <div>
-            <p className="text-xs font-semibold text-[#5c6d7e]">
-              {member.member_type === "freelancer" ? "개인 프리랜서" : "업체 관계자"}
-            </p>
-            <h3 className="mt-1 text-lg font-extrabold text-[#092044]">{member.company_name}</h3>
-            <p className="text-sm text-[#5c6d7e]">{member.contact_name}</p>
+            {member.member_type === "company" && member.business_number ? (
+              <button type="button" onClick={() => setCrewOpen((open) => !open)} className="text-left">
+                <p className="text-xs font-semibold text-[#5c6d7e]">업체 관계자</p>
+                <h3 className="mt-1 text-lg font-extrabold text-[#092044]">{member.company_name}</h3>
+                <p className="text-sm text-[#5c6d7e]">{member.contact_name}</p>
+                <p className="mt-1 text-[11px] font-extrabold text-[#c89516]">
+                  연대 직원 {crew.length}명 {crewOpen ? "접기" : "보기"}
+                </p>
+              </button>
+            ) : (
+              <>
+                <p className="text-xs font-semibold text-[#5c6d7e]">
+                  {member.member_type === "freelancer" ? "개인 프리랜서" : "업체 관계자"}
+                </p>
+                <h3 className="mt-1 text-lg font-extrabold text-[#092044]">{member.company_name}</h3>
+                <p className="text-sm text-[#5c6d7e]">{member.contact_name}</p>
+              </>
+            )}
           </div>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -370,6 +390,24 @@ function MemberCard({
           <BusinessVerifyPill member={member} />
         </div>
       </div>
+
+      {crewOpen && member.member_type === "company" && member.business_number ? (
+        <div className="mt-3 rounded-xl border border-[#e8eef3] bg-[#f8fafc] p-3">
+          <p className="text-xs font-extrabold text-[#092044]">연대 직원</p>
+          {crew.length === 0 ? (
+            <p className="mt-1 text-xs text-[#5c6d7e]">등록된 연대 직원이 없습니다.</p>
+          ) : (
+            <ul className="mt-2 space-y-1.5">
+              {crew.map((person) => (
+                <li key={person.id} className="text-xs leading-5 text-[#122033]">
+                  <span className="font-extrabold">{person.memberName}</span> · {person.jobTitle} ·{" "}
+                  {crewStatusLabel(person.status)} · {person.liabilityAgreed ? "연대책임 동의" : "동의 전"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
 
       {photoOpen && hasIdPhoto ? (
         <div
