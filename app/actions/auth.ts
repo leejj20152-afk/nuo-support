@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { verifyBusinessRegistration } from "@/lib/business-verify";
-import { findActiveBusinessOwner, insertCrewMembership } from "@/lib/crew-data";
+import { findActiveBusinessOwner, insertCrewMembership, listOwnerRegions } from "@/lib/crew-data";
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
 import { notifyAdminsOfPendingSignup, notifyOwnerOfCrewApplication } from "@/lib/notifications";
@@ -15,7 +15,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { ActivitySchedule } from "@/lib/activity-schedule";
 import type { ActivityPurpose, IdPhotoKind } from "@/lib/types";
 import { parseActivitySchedule, parseProfileUpdate, parseSignup } from "@/lib/validators";
-import type { Region } from "@/lib/regions";
+import { uniqueRegions, type Region } from "@/lib/regions";
 
 function authMessage(message: string) {
   const lower = message.toLowerCase();
@@ -35,7 +35,7 @@ function authMessage(message: string) {
     return "이미 등록된 사업자번호입니다. 등록 사업자를 검색해 연대등록으로 가입해 주세요.";
   }
   if (lower.includes("database error")) {
-    return "가입을 저장하지 못했습니다. 전화번호가 이미 등록됐거나 DB 설정 여부를 확인해 주세요.";
+    return "서버에서 가입 정보를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속되면 관리자에게 문의해 주세요.";
   }
   return "요청을 처리하지 못했습니다. 입력값을 다시 확인해 주세요.";
 }
@@ -138,10 +138,48 @@ async function rejectPermanentlyBlockedBusiness(businessNumber: string | null) {
   return { ok: true as const };
 }
 
+/** 이미 쓰는 휴대전화번호는 가입 시도 전에 걸러 중복 안내를 정확히 보여줍니다. (profiles.phone 은 UNIQUE) */
+async function rejectDuplicatePhone(phone: string) {
+  const admin = createAdminClient();
+  if (!admin) return { ok: true as const };
+  const { data, error } = await admin.from("profiles").select("id").eq("phone", phone).limit(1);
+  if (error) {
+    console.error(`[signup] 휴대전화 중복 조회 실패 code=${error.code} message=${error.message}`);
+    return { ok: true as const };
+  }
+  if (data && data.length > 0) {
+    return { ok: false as const, message: "이미 등록된 휴대전화번호입니다. 로그인하거나 다른 번호로 가입해 주세요." };
+  }
+  return { ok: true as const };
+}
+
+/** Supabase 가입 오류를 원인별로 로그에 남기고(키·비밀번호 제외) 사용자에게는 구분된 안내만 돌려줍니다. */
+function signUpFailure(
+  error: { message: string; code?: string; status?: number; name?: string },
+  value: ParsedSignupValue,
+) {
+  console.error(
+    `[signup] auth.signUp 실패 code=${error.code ?? "-"} status=${error.status ?? "-"} name=${error.name ?? "-"} message=${error.message} mode=${value.crewOwnerId ? "crew" : "primary"} regions=${value.regions.length}`,
+  );
+  const lower = error.message.toLowerCase();
+  if (lower.includes("duplicate key") && lower.includes("phone")) {
+    return { ok: false as const, message: "이미 등록된 휴대전화번호입니다. 로그인하거나 다른 번호로 가입해 주세요." };
+  }
+  if (error.code === "unexpected_failure" || lower.includes("database error")) {
+    return {
+      ok: false as const,
+      message: "서버에서 가입 정보를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속되면 관리자에게 문의해 주세요.",
+    };
+  }
+  return { ok: false as const, message: authMessage(error.message) };
+}
+
 async function resolveSignupBusiness(value: ParsedSignupValue) {
   const lookupNumber = value.crewBusinessNumber ?? value.businessNumber;
   const blocked = await rejectPermanentlyBlockedBusiness(lookupNumber);
   if (!blocked.ok) return blocked;
+  const phoneCheck = await rejectDuplicatePhone(value.phone);
+  if (!phoneCheck.ok) return phoneCheck;
 
   if (value.crewOwnerId && value.crewBusinessNumber) {
     const owner = await findActiveBusinessOwner(value.crewBusinessNumber);
@@ -155,8 +193,18 @@ async function resolveSignupBusiness(value: ParsedSignupValue) {
     const companyAddress = (owner.companyAddress || owner.baseLocation || value.companyAddress || "소속 사업장").slice(0, 160);
     const companyAddressDetail = (owner.companyAddressDetail || value.companyAddressDetail || "").slice(0, 120);
     const baseLocation = [companyAddress, companyAddressDetail].filter(Boolean).join(" ").trim().slice(0, 120);
+    // 가입 트리거가 활동 지역 1곳 이상을 요구하므로, 연대 가입자는 소속 사업자의 활동 지역을 물려받습니다.
+    const ownerRegions = uniqueRegions(await listOwnerRegions(owner.ownerId));
+    if (ownerRegions.length < 1) {
+      console.error(`[signup:crew] 소속 사업자 활동 지역이 없어 연대 가입을 진행하지 못했습니다. owner=${owner.ownerId}`);
+      return {
+        ok: false as const,
+        message: "소속 사업자의 활동 지역 정보를 불러오지 못했습니다. 잠시 후 다시 시도하거나 최초가입자에게 문의해 주세요.",
+      };
+    }
     const next = {
       ...value,
+      regions: ownerRegions,
       companyName: owner.companyName,
       businessNumber: null,
       companyPhone: ownerPhone,
@@ -266,7 +314,7 @@ export async function signUp(input: {
     options: { data: signupMetadata(signupValue) },
   });
 
-  if (error) return { ok: false as const, message: authMessage(error.message) };
+  if (error) return signUpFailure(error, signupValue);
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
   await ensureProfile(data.user.id, signupValue, null);
@@ -377,7 +425,7 @@ export async function signUpWithForm(formData: FormData) {
     options: { data: signupMetadata(signupValue) },
   });
 
-  if (error) return { ok: false as const, message: authMessage(error.message) };
+  if (error) return signUpFailure(error, signupValue);
   if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
 
   const uploaded = photoFile

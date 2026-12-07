@@ -2,6 +2,7 @@ import "server-only";
 
 import { CREW_LIABILITY_STATEMENT, type CrewMemberRecord, type CrewStatus, type RegisteredBusinessHit } from "@/lib/crew";
 import { normalizeBusinessNumber } from "@/lib/format";
+import type { Region } from "@/lib/regions";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type OwnerRow = {
@@ -54,6 +55,27 @@ export async function findActiveBusinessOwner(businessNumber: string): Promise<B
   };
 }
 
+/**
+ * 연대 가입자는 활동 지역을 따로 고르지 않으므로 소속 사업자(최초 가입자)의 활동 지역을 그대로 물려받습니다.
+ * (가입 트리거가 활동 지역 1곳 이상을 요구합니다. 가입 후 내 정보에서 바꿀 수 있습니다.)
+ */
+export async function listOwnerRegions(ownerId: string): Promise<Region[]> {
+  const admin = adminOrNull();
+  if (!admin) return [];
+  const { data, error } = await admin
+    .from("profile_regions")
+    .select("sido, sigungu")
+    .eq("profile_id", ownerId)
+    .limit(300);
+  if (error) {
+    console.error(
+      `[crew] 소속 사업자 활동 지역 조회 실패 code=${error.code} message=${error.message} details=${error.details ?? ""} hint=${error.hint ?? ""} owner=${ownerId}`,
+    );
+    return [];
+  }
+  return (data ?? []) as Region[];
+}
+
 export async function searchRegisteredBusinesses(query: string): Promise<RegisteredBusinessHit[]> {
   const admin = adminOrNull();
   if (!admin) return [];
@@ -102,7 +124,9 @@ export async function insertCrewMembership(input: {
     if (error.code === "23505") {
       return { ok: false as const, message: "이미 연대 가입 신청이 있습니다." };
     }
-    console.error(`[crew] 신청 저장 실패 (${error.message})`);
+    console.error(
+      `[crew] 신청 저장 실패 code=${error.code} message=${error.message} details=${error.details ?? ""} hint=${error.hint ?? ""} owner=${input.ownerId} member=${input.memberId}`,
+    );
     return { ok: false as const, message: "연대 가입 신청을 저장하지 못했습니다." };
   }
   return { ok: true as const };
