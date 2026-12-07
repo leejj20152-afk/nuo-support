@@ -53,7 +53,7 @@ export function RegionPicker({
         </span>
       </div>
 
-      <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-2.5">
+      <div className="mb-3 grid grid-cols-6 gap-1.5">
         {SIDO_ORDER.map((item) => {
           const active = item === sido;
           return (
@@ -64,7 +64,8 @@ export function RegionPicker({
                 setSido(item);
                 setQuery("");
               }}
-              className={`h-9 shrink-0 rounded-lg border px-3 text-xs font-bold transition-colors ${
+              aria-pressed={active}
+              className={`flex h-9 min-w-0 items-center justify-center whitespace-nowrap rounded-lg border px-0.5 text-xs font-bold transition-colors ${
                 active
                   ? "border-[#092044] bg-[#092044] text-white"
                   : "border-[#dfe6ee] bg-[#f8fafc] text-[#475569] hover:border-[#cbd5e1]"
