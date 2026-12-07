@@ -777,11 +777,124 @@ export async function signIn(input: { email: string; password: string }) {
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password: input.password });
-  if (error) return { ok: false as const, message: authMessage(error.message) };
+  let { data, error } = await supabase.auth.signInWithPassword({ email, password: input.password });
+
+  // 비밀번호는 맞지만 이메일 인증 메일을 못 받은 경우: 관리자 승인이 끝난 계정은 인증을 자동 완료하고 다시 로그인합니다.
+  if (error && (error.code === "email_not_confirmed" || error.message.toLowerCase().includes("email not confirmed"))) {
+    const healed = await healUnconfirmedLogin(email);
+    if (healed.kind === "message") return { ok: false as const, message: healed.message };
+    if (healed.kind === "healed") {
+      ({ data, error } = await supabase.auth.signInWithPassword({ email, password: input.password }));
+    }
+  }
+
+  if (error) {
+    console.warn(
+      `[login] 인증 실패 code=${error.code ?? "-"} status=${error.status ?? "-"} message=${error.message}`,
+    );
+    return { ok: false as const, message: loginFailureMessage(error) };
+  }
+
+  // 인증은 성공했지만 앱 프로필이 없거나 탈퇴 처리된 계정이면 세션을 만들지 않습니다.
+  const userId = data?.user?.id;
+  const blocked = userId ? await checkProfileAfterLogin(userId) : null;
+  if (blocked) {
+    await supabase.auth.signOut();
+    return { ok: false as const, message: blocked };
+  }
 
   revalidatePath("/", "layout");
   return { ok: true as const };
+}
+
+function loginFailureMessage(error: { message: string; code?: string; status?: number }) {
+  const lower = error.message.toLowerCase();
+  if (lower.includes("invalid login") || lower.includes("invalid credentials") || error.code === "invalid_credentials") {
+    return "이메일 또는 비밀번호가 올바르지 않습니다. 가입 시 사용한 이메일과 비밀번호를 다시 확인해 주세요.";
+  }
+  if (lower.includes("email not confirmed")) {
+    return "이메일 인증이 아직 완료되지 않았습니다. 가입 메일의 인증 링크를 눌러 주세요.";
+  }
+  if (lower.includes("banned") || error.code === "user_banned") {
+    return "이용이 중지된 계정입니다. 탈퇴 처리된 계정이면 새로 가입한 계정으로 로그인해 주세요.";
+  }
+  if ((error.status ?? 0) >= 500) {
+    return "서버에서 로그인을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속되면 관리자에게 문의해 주세요.";
+  }
+  return authMessage(error.message);
+}
+
+type HealResult =
+  | { kind: "healed" }
+  | { kind: "message"; message: string }
+  | { kind: "unchanged" };
+
+async function healUnconfirmedLogin(email: string): Promise<HealResult> {
+  const admin = createAdminClient();
+  if (!admin) return { kind: "unchanged" };
+  const { data: rows, error: lookupErr } = await admin.rpc("auth_user_by_email", { p_email: email });
+  if (lookupErr) {
+    console.error(`[login] 계정 상태 조회 실패 code=${lookupErr.code} message=${lookupErr.message}`);
+    return { kind: "unchanged" };
+  }
+  const authUser = (rows as { id: string; email_confirmed: boolean; banned: boolean }[] | null)?.[0];
+  if (!authUser) return { kind: "unchanged" };
+
+  const { data: profile, error: profileErr } = await admin
+    .from("profiles")
+    .select("status, withdrawn_at")
+    .eq("id", authUser.id)
+    .maybeSingle();
+  if (profileErr) {
+    console.error(`[login] 프로필 조회 실패 code=${profileErr.code} message=${profileErr.message} user=${authUser.id}`);
+    return { kind: "unchanged" };
+  }
+  if (!profile) {
+    console.error(`[login] 인증 사용자는 있으나 프로필이 없습니다. user=${authUser.id}`);
+    return { kind: "message", message: "회원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요." };
+  }
+  if (profile.withdrawn_at) {
+    return { kind: "message", message: "탈퇴 처리된 계정입니다. 새로 가입한 계정으로 로그인해 주세요." };
+  }
+  if (profile.status === "rejected") {
+    return { kind: "message", message: "가입이 승인되지 않은 계정입니다. 관리자에게 문의해 주세요." };
+  }
+  if (profile.status !== "approved") {
+    return {
+      kind: "message",
+      message: "이메일 인증 또는 관리자 승인이 아직 완료되지 않았습니다. 가입 메일의 인증 링크를 누르고 승인을 기다려 주세요.",
+    };
+  }
+  const { error: confirmErr } = await admin.auth.admin.updateUserById(authUser.id, { email_confirm: true });
+  if (confirmErr) {
+    console.error(`[login] 이메일 인증 자동 완료 실패 message=${confirmErr.message} user=${authUser.id}`);
+    return { kind: "unchanged" };
+  }
+  console.info(`[login] 승인된 계정의 이메일 인증을 자동 완료했습니다. user=${authUser.id}`);
+  return { kind: "healed" };
+}
+
+async function checkProfileAfterLogin(userId: string): Promise<string | null> {
+  const admin = createAdminClient();
+  if (!admin) return null;
+  const { data, error } = await admin
+    .from("profiles")
+    .select("status, withdrawn_at, base_location")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error) {
+    console.error(`[login] 로그인 후 프로필 조회 실패 code=${error.code} message=${error.message} user=${userId}`);
+    return null;
+  }
+  if (!data) {
+    console.error(`[login] 인증은 성공했으나 프로필이 없습니다. user=${userId}`);
+    return "회원 정보를 찾지 못했습니다. 관리자에게 문의해 주세요.";
+  }
+  if (data.withdrawn_at || data.base_location === "탈퇴회원") {
+    console.warn(`[login] 탈퇴 처리된 계정 로그인 시도 user=${userId}`);
+    return "탈퇴 처리된 계정입니다. 새로 가입한 계정으로 로그인해 주세요.";
+  }
+  return null;
 }
 
 export async function signOut() {
