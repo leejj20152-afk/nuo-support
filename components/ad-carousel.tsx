@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { MAX_HOME_AD_SLIDES } from "@/lib/ads-constants";
 import type { AdSlide } from "@/lib/types";
 
-const AUTO_SLIDE_INTERVAL_MS = 2000;
+const AUTO_SLIDE_INTERVAL_MS = 4000;
 const SWIPE_THRESHOLD_PX = 36;
 
 export function AdHeroCarousel({

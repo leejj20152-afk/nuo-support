@@ -162,7 +162,7 @@ export function AdminPanel({
             홈 상단 슬라이드 광고 · 랜딩페이지
           </h2>
           <p className="mt-1 text-xs leading-5 text-[#5c6d7e]">
-            현재 활성 슬라이드 {activeSlideCount} / 최대 {MAX_HOME_AD_SLIDES}페이지 · 약 2초 자동 전환
+            현재 활성 슬라이드 {activeSlideCount} / 최대 {MAX_HOME_AD_SLIDES}페이지 · 약 4초 자동 전환
           </p>
         </div>
         {adsSchemaMissing ? (

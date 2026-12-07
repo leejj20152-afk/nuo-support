@@ -42,7 +42,7 @@ export default async function HomePage() {
   const isAdmin = Boolean(session.profile?.is_admin);
   const approved = session.profile?.status === "approved";
 
-  // 로그인 후 홈 화면: 상단 헤더 + 2초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터 + 상태 필터 + 20개 페이징)
+  // 로그인 후 홈 화면: 상단 헤더 + 4초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터 + 상태 필터 + 20개 페이징)
   const [adResult, myPerm, jobsResult, posNews] = await Promise.all([
     getHomeAdSlides(),
     isAdmin
