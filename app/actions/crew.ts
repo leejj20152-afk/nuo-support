@@ -20,6 +20,9 @@ export async function approveCrewMember(crewId: string, agreed: boolean, stateme
   if (!session.user || !session.profile?.business_number) {
     return { ok: false as const, message: "최초 가입자만 연대 직원을 승인할 수 있습니다." };
   }
+  if (session.profile.status !== "approved") {
+    return { ok: false as const, message: "최초 가입자의 가입 승인이 완료된 뒤 연대 직원을 승인할 수 있습니다." };
+  }
   if (!agreed || statement.trim() !== CREW_LIABILITY_STATEMENT) {
     return { ok: false as const, message: "연대책임에 동의해야 가입 승인을 진행할 수 있습니다." };
   }

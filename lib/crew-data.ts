@@ -224,19 +224,92 @@ export async function approveCrewMembership(input: {
     .eq("id", input.crewId)
     .eq("owner_profile_id", input.ownerId)
     .eq("status", "pending")
-    .select("id")
+    .select("id, member_profile_id")
     .maybeSingle();
   if (error) {
-    console.error(`[crew] 승인 실패 (${error.message})`);
+    console.error(`[crew] 승인 실패 code=${error.code} message=${error.message} details=${error.details ?? ""} crew=${input.crewId}`);
     return { ok: false as const, message: "연대 승인을 저장하지 못했습니다." };
   }
   if (!data) return { ok: false as const, message: "승인할 연대 신청을 찾지 못했습니다." };
-  return { ok: true as const };
+
+  // 귀속 가입자는 최초 가입자의 승인만으로 가입이 진행됩니다. 회원 프로필도 함께 승인 처리합니다.
+  const memberId = data.member_profile_id as string;
+  const { data: approvedProfile, error: profileErr } = await admin
+    .from("profiles")
+    .update({ status: "approved" })
+    .eq("id", memberId)
+    .eq("status", "pending")
+    .is("withdrawn_at", null)
+    .select("id")
+    .maybeSingle();
+  if (profileErr || !approvedProfile) {
+    if (profileErr) {
+      console.error(`[crew] 가입자 프로필 승인 실패 code=${profileErr.code} message=${profileErr.message} member=${memberId}`);
+    }
+    // 연대 승인만 남고 프로필이 대기로 남는 불일치를 막기 위해 되돌립니다.
+    await admin
+      .from("business_crew_members")
+      .update({
+        status: "pending",
+        liability_agreed: false,
+        liability_statement: null,
+        liability_agreed_at: null,
+        liability_agreed_by: null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", input.crewId);
+    return {
+      ok: false as const,
+      message: profileErr
+        ? "연대 승인을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
+        : "이미 처리됐거나 탈퇴·거절된 가입자라 승인할 수 없습니다.",
+    };
+  }
+
+  // 인증 메일을 받지 못해도 로그인할 수 있도록 이메일 인증도 완료합니다.
+  const { error: confirmErr } = await admin.auth.admin.updateUserById(memberId, { email_confirm: true });
+  if (confirmErr) {
+    console.error(`[crew] 이메일 인증 자동 완료 실패 message=${confirmErr.message} member=${memberId}`);
+  }
+  return { ok: true as const, memberId };
+}
+
+/** 관리자 화면용: 연대 가입자(승인 대기·승인)의 소속 사업자 정보를 회원 ID 기준으로 조회합니다. */
+export async function listCrewByMemberIds(memberIds: string[]) {
+  const admin = adminOrNull();
+  if (!admin || memberIds.length === 0) return [] as CrewMemberRecord[];
+  const { data, error } = await admin
+    .from("business_crew_members")
+    .select("id, owner_profile_id, member_profile_id, business_number, job_title, status, liability_agreed, liability_agreed_at")
+    .in("member_profile_id", memberIds)
+    .in("status", ["pending", "approved"]);
+  if (error || !data) return [];
+  return hydrateCrew(data as CrewRow[]);
+}
+
+/** 관리자가 연대 가입자를 거절하면 연대 신청도 함께 해제해 상태 불일치를 막습니다. */
+export async function removeCrewForMember(memberId: string) {
+  const admin = adminOrNull();
+  if (!admin) return;
+  const { error } = await admin
+    .from("business_crew_members")
+    .update({ status: "removed", updated_at: new Date().toISOString() })
+    .eq("member_profile_id", memberId)
+    .in("status", ["pending", "approved"]);
+  if (error) {
+    console.error(`[crew] 거절에 따른 연대 해제 실패 code=${error.code} message=${error.message} member=${memberId}`);
+  }
 }
 
 export async function removeCrewMembership(input: { crewId: string; ownerId: string }) {
   const admin = adminOrNull();
   if (!admin) return { ok: false as const, message: "연대 해제를 저장하지 못했습니다." };
+  const { data: before } = await admin
+    .from("business_crew_members")
+    .select("status, member_profile_id")
+    .eq("id", input.crewId)
+    .eq("owner_profile_id", input.ownerId)
+    .maybeSingle();
   const { data, error } = await admin
     .from("business_crew_members")
     .update({ status: "removed", updated_at: new Date().toISOString() })
@@ -246,9 +319,22 @@ export async function removeCrewMembership(input: { crewId: string; ownerId: str
     .select("id")
     .maybeSingle();
   if (error) {
-    console.error(`[crew] 해제 실패 (${error.message})`);
+    console.error(`[crew] 해제 실패 code=${error.code} message=${error.message} crew=${input.crewId}`);
     return { ok: false as const, message: "연대 해제를 저장하지 못했습니다." };
   }
   if (!data) return { ok: false as const, message: "해제할 연대 직원을 찾지 못했습니다." };
+
+  // 최초 가입자가 승인 전에 신청을 해제하면 가입도 거절 처리해, 승인 대기 상태로 남지 않게 합니다.
+  if (before?.status === "pending" && before.member_profile_id) {
+    const { error: rejectErr } = await admin
+      .from("profiles")
+      .update({ status: "rejected" })
+      .eq("id", before.member_profile_id as string)
+      .eq("status", "pending")
+      .is("withdrawn_at", null);
+    if (rejectErr) {
+      console.error(`[crew] 해제에 따른 가입 거절 처리 실패 code=${rejectErr.code} message=${rejectErr.message}`);
+    }
+  }
   return { ok: true as const };
 }

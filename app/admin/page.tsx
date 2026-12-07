@@ -6,7 +6,7 @@ import { Notice, PageHeader } from "@/components/ui";
 import { listAllAdPermissionsForAdmin, listManageableAdSlides } from "@/lib/ads";
 import { getBanners, listMembers } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
-import { listCrewByOwnerIds } from "@/lib/crew-data";
+import { listCrewByMemberIds, listCrewByOwnerIds } from "@/lib/crew-data";
 
 export const metadata = { title: "관리자" };
 
@@ -41,6 +41,15 @@ export default async function AdminPage() {
     crewByOwner[row.ownerProfileId] = [...(crewByOwner[row.ownerProfileId] ?? []), row];
   }
 
+  // 연대 가입자(승인 대기·승인)의 소속 사업자 정보: 승인 대기 카드에서 최초가입자 승인 안내에 사용합니다.
+  const memberCrewRows = error
+    ? []
+    : await listCrewByMemberIds(members.filter((member) => member.member_type === "company").map((member) => member.id));
+  const crewAsMember: Record<string, (typeof memberCrewRows)[number]> = {};
+  for (const row of memberCrewRows) {
+    crewAsMember[row.memberProfileId] = row;
+  }
+
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
       <PageHeader
@@ -68,6 +77,7 @@ export default async function AdminPage() {
           adsSchemaMissing={adPerms.schemaMissing || adSlides.schemaMissing}
           nowMs={adSlides.fetchedAtMs}
           crewByOwner={crewByOwner}
+          crewAsMember={crewAsMember}
         />
       )}
     </div>

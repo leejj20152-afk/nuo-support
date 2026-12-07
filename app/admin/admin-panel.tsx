@@ -110,6 +110,7 @@ export function AdminPanel({
   adsSchemaMissing,
   nowMs,
   crewByOwner,
+  crewAsMember,
 }: {
   members: ProfileWithRegions[];
   banners: Banner[];
@@ -118,6 +119,7 @@ export function AdminPanel({
   adsSchemaMissing: boolean;
   nowMs: number;
   crewByOwner: Record<string, CrewMemberRecord[]>;
+  crewAsMember: Record<string, CrewMemberRecord>;
 }) {
   const [filter, setFilter] = useState<MemberStatus | "withdrawn" | "all">("pending");
   const [query, setQuery] = useState("");
@@ -246,6 +248,7 @@ export function AdminPanel({
           member={member}
           adPermission={adPermissions[member.id] ?? null}
           crew={crewByOwner[member.id] ?? []}
+          crewAffiliation={crewAsMember[member.id] ?? null}
           nowMs={nowMs}
         />
       ))}
@@ -266,11 +269,13 @@ function MemberCard({
   member,
   adPermission,
   crew,
+  crewAffiliation,
   nowMs,
 }: {
   member: ProfileWithRegions;
   adPermission: AdPermission | null;
   crew: CrewMemberRecord[];
+  crewAffiliation: CrewMemberRecord | null;
   nowMs: number;
 }) {
   const router = useRouter();
@@ -285,6 +290,8 @@ function MemberCard({
   const hasIdPhoto = Boolean(member.id_photo_path);
   const withdrawn = isWithdrawnMember(member);
   const canReview = !member.is_admin && !withdrawn && member.status === "pending";
+  // 연대 가입자는 최초가입자 승인만으로 진행되므로, 대기 중에는 관리자가 승인할 수 없고 거절만 가능합니다.
+  const crewAwaitingOwner = crewAffiliation?.status === "pending" && member.status === "pending";
   const canWithdraw = !member.is_admin && !withdrawn;
   const businessDigits = normalizeBusinessNumber(member.business_number ?? "");
   const canPermanent = canWithdraw && businessDigits.length === 10;
@@ -530,25 +537,51 @@ function MemberCard({
       {error ? <p className="mt-2 text-sm text-[#b42318]">{error}</p> : null}
       {permMessage ? <p className="mt-2 text-xs font-semibold text-[#0f6b63]">{permMessage}</p> : null}
 
-      {canReview ? (
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => review("approved")}
-            className="h-11 rounded-xl bg-[#092044] text-sm font-bold text-white disabled:opacity-50"
-          >
-            승인
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => review("rejected")}
-            className="h-11 rounded-xl border border-[#f1c4c0] bg-white text-sm font-bold text-[#b42318] disabled:opacity-50"
-          >
-            거절
-          </button>
+      {crewAffiliation && !withdrawn ? (
+        <div className="mt-3 rounded-xl border border-[#ecd9a6] bg-[#fffaf0] px-3 py-2.5 text-xs leading-5 text-[#122033]">
+          <p className="font-extrabold text-[#092044]">
+            연대 가입자 · {crewAffiliation.companyName} 소속 · {crewAffiliation.jobTitle}
+          </p>
+          <p className="mt-0.5">
+            {crewAffiliation.status === "pending"
+              ? "귀속 가입자 승인은 최초가입자의 승인과 연대책임 동의로만 진행됩니다. 관리자 승인은 사용할 수 없고, 부적합한 신청만 거절할 수 있습니다."
+              : "최초가입자가 연대책임에 동의하고 승인했습니다."}
+          </p>
         </div>
+      ) : null}
+
+      {canReview ? (
+        crewAwaitingOwner ? (
+          <div className="mt-4">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => review("rejected")}
+              className="h-11 w-full rounded-xl border border-[#f1c4c0] bg-white text-sm font-bold text-[#b42318] disabled:opacity-50"
+            >
+              연대 신청 거절
+            </button>
+          </div>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => review("approved")}
+              className="h-11 rounded-xl bg-[#092044] text-sm font-bold text-white disabled:opacity-50"
+            >
+              승인
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => review("rejected")}
+              className="h-11 rounded-xl border border-[#f1c4c0] bg-white text-sm font-bold text-[#b42318] disabled:opacity-50"
+            >
+              거절
+            </button>
+          </div>
+        )
       ) : null}
 
       {canWithdraw ? (

@@ -2,6 +2,7 @@
 
 import { revalidatePath, revalidateTag } from "next/cache";
 import { ADMIN_JOB_DELETE_CONFIRM_TEXT, ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM, ADMIN_MEMBER_PERMANENT_WITHDRAW_CONFIRM } from "@/lib/admin-constants";
+import { listCrewByMemberIds, removeCrewForMember } from "@/lib/crew-data";
 import { ID_PHOTO_BUCKET } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
 import { getSessionContext } from "@/lib/session";
@@ -16,6 +17,15 @@ export async function reviewMember(profileId: string, status: "approved" | "reje
   }
   if (status !== "approved" && status !== "rejected") {
     return { ok: false as const, message: "처리 상태가 올바르지 않습니다." };
+  }
+
+  // 연대(귀속) 가입자는 최초 가입자의 승인·연대책임 동의로만 가입이 진행됩니다. 관리자 일반 승인은 막습니다.
+  const [crewRecord] = await listCrewByMemberIds([profileId]);
+  if (crewRecord && crewRecord.status === "pending" && status === "approved") {
+    return {
+      ok: false as const,
+      message: `연대 가입자는 최초가입자(${crewRecord.companyName})의 승인과 연대책임 동의로만 가입이 진행됩니다. 최초가입자에게 승인 요청을 안내해 주세요. 부적합한 신청이면 거절할 수 있습니다.`,
+    };
   }
 
   const supabase = await createClient();
@@ -35,6 +45,11 @@ export async function reviewMember(profileId: string, status: "approved" | "reje
       return { ok: false as const, message: "이미 탈퇴한 회원은 승인하거나 거절할 수 없습니다." };
     }
     return { ok: false as const, message: "대상을 찾지 못했거나 권한이 없습니다." };
+  }
+
+  // 거절된 연대 가입자는 연대 신청도 함께 해제합니다.
+  if (status === "rejected" && crewRecord) {
+    await removeCrewForMember(profileId);
   }
 
   // 승인 시 이메일 인증도 함께 완료해 인증 메일 미수신으로 로그인이 막히지 않게 합니다.
