@@ -379,10 +379,6 @@ function pendingSignupPushBody(input: PendingSignupPushInput) {
 }
 
 /**
- * 승인 대기 가입이 접수되면 관리자(is_admin) 계정에만 웹 푸시를 보냅니다.
- * 구독이 없거나 발송이 실패해도 예외를 던지지 않습니다.
- */
-/**
  * 연대 가입 신청이 접수되면 해당 사업자의 최초 가입자에게만 웹 푸시를 보냅니다.
  * 구독이 없거나 발송이 실패해도 예외를 던지지 않습니다.
  */
@@ -414,6 +410,11 @@ export async function notifyOwnerOfCrewApplication(input: {
   }
 }
 
+/**
+ * 신규 가입이 접수되면 관리자(profiles.is_admin = true) 계정에만 웹 푸시를 보내고, 누르면 가입 승인 영역으로 이동합니다.
+ * 연대(크루) 귀속 신청의 최초 가입자 알림(notifyOwnerOfCrewApplication)과는 별도 경로입니다.
+ * 구독이 없거나 발송이 실패해도 예외를 던지지 않고 서버 로그로 원인을 남깁니다.
+ */
 export async function notifyAdminsOfPendingSignup(input: PendingSignupPushInput) {
   try {
     const admin = createAdminClient();
@@ -434,7 +435,7 @@ export async function notifyAdminsOfPendingSignup(input: PendingSignupPushInput)
 
     const adminIds = [...new Set((admins ?? []).map((row) => row.id).filter((id): id is string => Boolean(id)))];
     if (adminIds.length === 0) {
-      console.info(`[push:signupPending] 관리자 계정이 없습니다. user=${input.userId}`);
+      console.error(`[push:signupPending] is_admin 관리자 계정이 없어 푸시를 보내지 못했습니다. user=${input.userId}`);
       return;
     }
 
@@ -449,9 +450,11 @@ export async function notifyAdminsOfPendingSignup(input: PendingSignupPushInput)
       adminIds.map(async (adminId) => {
         try {
           const push = await sendPushToProfile(adminId, payload);
-          console.info(
-            `[push:signupPending] user=${input.userId} admin=${adminId} mode=${push.mode} sent=${push.sentCount}`,
-          );
+          const line = `[push:signupPending] user=${input.userId} admin=${adminId} mode=${push.mode} sent=${push.sentCount}`;
+          if (push.mode === "sent") console.info(line);
+          else if (push.mode === "no_subscription") {
+            console.warn(`${line} — 관리자 기기에 푸시 구독이 없습니다. 관리자 화면 또는 내 정보에서 '이 기기에서 알림 받기'를 켜 주세요.`);
+          } else console.error(line);
         } catch (err) {
           console.error(`[push:signupPending] 발송 실패 user=${input.userId} admin=${adminId}:`, err);
         }

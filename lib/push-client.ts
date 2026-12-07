@@ -33,24 +33,46 @@ export async function getExistingSubscription() {
   return (await registration?.pushManager.getSubscription()) ?? null;
 }
 
+function sameKey(a: ArrayBuffer | null, b: Uint8Array) {
+  if (!a) return false;
+  const x = new Uint8Array(a);
+  return x.length === b.length && x.every((value, index) => value === b[index]);
+}
+
+/** 현재 서버 VAPID 공개키로 만든 구독을 돌려줍니다. 다른 키로 만든 옛 구독이면 해지하고 다시 구독합니다. */
+async function subscribeWithCurrentKey(registration: ServiceWorkerRegistration, publicKey: string) {
+  const key = urlBase64ToUint8Array(publicKey);
+  const existing = await registration.pushManager.getSubscription();
+  if (existing && sameKey(existing.options.applicationServerKey, key)) return existing;
+  if (existing) await existing.unsubscribe().catch(() => undefined);
+  return registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: key as BufferSource,
+  });
+}
+
+async function fetchPublicKey() {
+  try {
+    const res = await fetch("/api/push/subscribe", { cache: "no-store" });
+    const { publicKey } = (await res.json()) as { publicKey?: string };
+    return publicKey ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export async function enablePush(): Promise<{ ok: boolean; message: string }> {
   const permission = await Notification.requestPermission();
   if (permission !== "granted") {
     return { ok: false, message: "브라우저 알림 권한이 허용되지 않았습니다. 브라우저 설정에서 알림을 허용해 주세요." };
   }
 
-  const keyRes = await fetch("/api/push/subscribe", { cache: "no-store" });
-  const { publicKey } = (await keyRes.json()) as { publicKey?: string };
+  const publicKey = await fetchPublicKey();
   if (!publicKey) return { ok: false, message: "푸시 알림 서버 설정이 준비되지 않았습니다." };
 
   await navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" });
   const registration = await navigator.serviceWorker.ready;
-  const subscription =
-    (await registration.pushManager.getSubscription()) ??
-    (await registration.pushManager.subscribe({
-      userVisibleOnly: true,
-      applicationServerKey: urlBase64ToUint8Array(publicKey),
-    }));
+  const subscription = await subscribeWithCurrentKey(registration, publicKey);
 
   if (!(await saveSubscription(subscription))) {
     return { ok: false, message: "푸시 알림 등록에 실패했습니다. 잠시 후 다시 시도해 주세요." };
@@ -82,6 +104,12 @@ export async function disablePush() {
 /** 이미 알림을 허용한 기기의 구독을 현재 로그인 계정에 다시 연결합니다. */
 export async function syncExistingSubscription() {
   if (detectPushSupport() !== "supported" || Notification.permission !== "granted") return;
-  const subscription = await getExistingSubscription();
-  if (subscription) await saveSubscription(subscription);
+  const registration = await navigator.serviceWorker.getRegistration("/");
+  if (!registration) return;
+  const existing = await registration.pushManager.getSubscription();
+  if (!existing) return;
+  // 서버 키가 바뀌어 옛 구독이 무효가 된 기기는 권한이 이미 허용돼 있으므로 조용히 새 키로 다시 구독합니다.
+  const publicKey = await fetchPublicKey();
+  const subscription = publicKey ? await subscribeWithCurrentKey(registration, publicKey) : existing;
+  await saveSubscription(subscription);
 }

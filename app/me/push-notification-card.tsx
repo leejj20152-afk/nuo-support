@@ -23,7 +23,7 @@ async function resolveInitialState(): Promise<PushState> {
   }
 }
 
-export function PushNotificationCard() {
+export function PushNotificationCard({ description }: { description?: string } = {}) {
   const [state, setState] = useState<PushState>("checking");
   const [feedback, setFeedback] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
@@ -67,7 +67,8 @@ export function PushNotificationCard() {
       </div>
 
       <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
-        내 의뢰에 작업희망자가 접수되거나 작업자가 작업을 완료하면 알림음과 함께 이 기기로 즉시 알려 드립니다. 기기(휴대폰·PC)마다 따로 켜 주세요.
+        {description ??
+          "내 의뢰에 작업희망자가 접수되거나 작업자가 작업을 완료하면 알림음과 함께 이 기기로 즉시 알려 드립니다. 기기(휴대폰·PC)마다 따로 켜 주세요."}
       </p>
 
       {state === "ios_needs_install" ? (

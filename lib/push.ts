@@ -22,6 +22,8 @@ export type PushSendResult = {
   sentCount: number;
 };
 
+const PRODUCTION_URL = "https://nuo.positkorea.co.kr";
+
 let vapidReady: boolean | null = null;
 
 export function getVapidPublicKey() {
@@ -36,9 +38,22 @@ function ensureVapid() {
     vapidReady = false;
     return vapidReady;
   }
-  const subject = process.env.VAPID_SUBJECT?.trim() || appBaseUrl();
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  vapidReady = true;
+  // subject 는 https: 또는 mailto: 이어야 합니다. 잘못된 값이면 다음 후보로 넘어가 푸시 전체가 막히지 않게 합니다.
+  const candidates = [process.env.VAPID_SUBJECT?.trim(), appBaseUrl(), PRODUCTION_URL].filter(
+    (value): value is string => Boolean(value),
+  );
+  for (const subject of candidates) {
+    if (/^https?:\/\/localhost(?::|\/|$)/i.test(subject)) continue;
+    try {
+      webpush.setVapidDetails(subject, publicKey, privateKey);
+      vapidReady = true;
+      return vapidReady;
+    } catch {
+      // 값은 로그에 남기지 않고 다음 후보를 시도합니다.
+    }
+  }
+  console.error("[push] VAPID 설정 오류: VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY 또는 VAPID_SUBJECT 형식을 확인해 주세요.");
+  vapidReady = false;
   return vapidReady;
 }
 
@@ -47,11 +62,14 @@ function ensureVapid() {
  */
 export async function sendPushToProfile(profileId: string, payload: PushPayload): Promise<PushSendResult> {
   if (!ensureVapid()) {
-    console.info(`[push:dry-run] VAPID 키 없음 profile=${profileId} title=${payload.title}`);
+    console.error(`[push] VAPID 키가 없거나 올바르지 않아 푸시를 보내지 못했습니다. profile=${profileId} title=${payload.title}`);
     return { mode: "not_configured", sentCount: 0 };
   }
   const admin = createAdminClient();
-  if (!admin) return { mode: "not_configured", sentCount: 0 };
+  if (!admin) {
+    console.error(`[push] SUPABASE_SERVICE_ROLE_KEY 가 없어 푸시 구독을 조회하지 못했습니다. profile=${profileId}`);
+    return { mode: "not_configured", sentCount: 0 };
+  }
 
   const { data: subs, error } = await admin
     .from("push_subscriptions")
@@ -78,15 +96,26 @@ export async function sendPushToProfile(profileId: string, payload: PushPayload)
         await webpush.sendNotification(
           { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
           body,
-          { TTL: 60 * 60 * 24, urgency: "high" },
+          { TTL: 60 * 60 * 24, urgency: "high", timeout: 10_000 },
         );
         deliveredIds.push(sub.id);
       } catch (err) {
         const statusCode = (err as { statusCode?: number }).statusCode;
-        if (statusCode === 404 || statusCode === 410) {
+        const host = (() => {
+          try {
+            return new URL(sub.endpoint).hostname;
+          } catch {
+            return "?";
+          }
+        })();
+        // 404/410: 만료·해지된 구독. 401/403: 다른 VAPID 키로 만든 구독이라 더는 쓸 수 없습니다. 둘 다 정리하면
+        // 해당 기기는 다음 접속 때 현재 키로 다시 구독됩니다.
+        if (statusCode === 404 || statusCode === 410 || statusCode === 401 || statusCode === 403) {
           expiredIds.push(sub.id);
+          console.warn(`[push] 구독 정리 status=${statusCode} host=${host} profile=${profileId}`);
         } else {
-          console.error(`[push] 발송 실패 status=${statusCode ?? "?"} profile=${profileId}`);
+          const message = err instanceof Error ? err.message.slice(0, 120) : "unknown";
+          console.error(`[push] 발송 실패 status=${statusCode ?? "?"} host=${host} profile=${profileId} ${message}`);
         }
       }
     }),

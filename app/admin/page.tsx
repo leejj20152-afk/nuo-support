@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AdminPanel } from "@/app/admin/admin-panel";
+import { PushNotificationCard } from "@/app/me/push-notification-card";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice, PageHeader } from "@/components/ui";
 import { listAllAdPermissionsForAdmin, listManageableAdSlides } from "@/lib/ads";
@@ -50,6 +51,9 @@ export default async function AdminPage() {
         <Link href="/admin/settings" prefetch className="text-xs font-bold text-[#5c6d7e] underline underline-offset-2">
           ← 관리자 설정으로 돌아가기
         </Link>
+      </div>
+      <div className="px-4 pt-4">
+        <PushNotificationCard description="신규 가입·불량회원 신고가 접수되면 알림음과 함께 이 기기로 알려 드립니다. 관리자 기기(휴대폰·PC)마다 한 번씩 켜 주세요. 알림을 누르면 가입 승인 목록으로 이동합니다." />
       </div>
       {error ? (
         <div className="px-4 pt-4">
