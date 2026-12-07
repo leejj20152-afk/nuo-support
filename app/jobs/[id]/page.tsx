@@ -28,6 +28,8 @@ const notices: Record<NotifyMode, (count: number, charged: number) => string> = 
   empty: () => "의뢰를 등록했습니다. 이 지역에 알림톡 수신 대상 승인 회원이 없습니다. (0P 차감)",
   skipped: () => "의뢰를 등록했습니다. 서비스 롤 키가 없어 알림 대상을 조회하지 못했습니다. (0P 차감)",
   failed: () => "의뢰는 등록됐지만 알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 서버 로그를 확인해 주세요.",
+  not_configured: () =>
+    "의뢰는 등록됐지만 누오서포트 알림톡 채널·템플릿 설정이 완료되지 않아 알림톡을 보내지 못했고 포인트는 차감되지 않았습니다. 관리자에게 문의해 주세요.",
 };
 
 export default async function JobPage({

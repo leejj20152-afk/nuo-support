@@ -8,6 +8,7 @@ import {
   templateVariableNames,
   type AlimtalkTemplateKind,
 } from "@/lib/alimtalk-templates";
+import { resolveAlimtalkTarget } from "@/lib/solapi-config";
 
 export type AlimtalkMessage = {
   to: string;
@@ -20,6 +21,8 @@ export type SendResult = {
   dryRun: boolean;
   reason: string;
   channel?: "alimtalk" | "lms";
+  /** 누오서포트 전용 채널/템플릿 설정 누락·오류로 발송을 막은 경우(LMS 포함 어떤 대체 발송도 하지 않음). */
+  blocked?: boolean;
 };
 
 const SOLAPI_BASE = "https://api.solapi.com";
@@ -37,21 +40,22 @@ function normalize(text: string) {
   return text.replace(/\r\n/g, "\n").trim();
 }
 
-type TemplateCheck = { usable: true } | { usable: false; reason: string };
+type TemplateCheck = { usable: true } | { usable: false; reason: string; blocked?: boolean };
 
 const templateCache = new Map<string, { at: number; check: TemplateCheck }>();
 
 /**
- * 환경변수의 템플릿 ID가 카카오 승인 상태이고 본문이 lib/alimtalk-templates.ts 원문과 같은지 확인합니다.
- * 구버전 템플릿 ID가 남아 있어도 다른 양식이 발송되지 않도록 막습니다.
+ * 환경변수의 템플릿 ID가 지정한 새 채널 소속이고 카카오 승인 상태이며 본문이 lib/alimtalk-templates.ts 원문과 같은지 확인합니다.
+ * 다른 채널(예: 포스IT코리아)의 템플릿이거나 구버전 템플릿이면 알림톡으로 보내지 않습니다.
  */
 async function checkTemplate(
   apiKey: string,
   apiSecret: string,
+  pfId: string,
   templateId: string,
   kind: AlimtalkTemplateKind,
 ): Promise<TemplateCheck> {
-  const cacheKey = `${kind}:${templateId}`;
+  const cacheKey = `${kind}:${pfId}:${templateId}`;
   const cached = templateCache.get(cacheKey);
   if (cached && Date.now() - cached.at < TEMPLATE_CACHE_MS) return cached.check;
 
@@ -65,8 +69,16 @@ async function checkTemplate(
     if (!response.ok) {
       check = { usable: false, reason: `템플릿 조회 실패 HTTP ${response.status}` };
     } else {
-      const body = (await response.json()) as { status?: string; content?: string };
-      if (body.status !== "APPROVED") {
+      const body = (await response.json()) as {
+        status?: string;
+        content?: string;
+        channelId?: string;
+        pfId?: string;
+      };
+      const ownerPfId = body.channelId ?? body.pfId;
+      if (ownerPfId && ownerPfId !== pfId) {
+        check = { usable: false, blocked: true, reason: "템플릿이 지정한 누오서포트 채널 소속이 아님" };
+      } else if (body.status !== "APPROVED") {
         check = { usable: false, reason: `템플릿 미승인(${body.status ?? "unknown"})` };
       } else if (normalize(body.content ?? "") !== normalize(ALIMTALK_TEMPLATES[kind].content)) {
         check = { usable: false, reason: "등록 템플릿 본문이 최신 양식과 다름" };
@@ -99,20 +111,28 @@ function lmsFallbackEnabled() {
   return (process.env.SOLAPI_LMS_FALLBACK?.trim().toLowerCase() ?? "") !== "off";
 }
 
+let lastConfigErrorAt = 0;
+function logConfigBlocked(templateName: string, reason: string) {
+  // 수신자 수만큼 같은 오류가 반복 출력되지 않도록 30초에 한 번만 남깁니다.
+  if (Date.now() - lastConfigErrorAt < 30_000) return;
+  lastConfigErrorAt = Date.now();
+  console.error(`[solapi] ${templateName} 알림톡 발송 차단: ${reason} (포스IT코리아 채널/구 템플릿으로 대체 발송하지 않습니다)`);
+}
+
 /**
  * 솔라피 카카오 알림톡 발송.
- * - 본문·버튼은 lib/alimtalk-templates.ts 원문에 변수를 채워 만들며, 승인된 동일 원문 템플릿일 때만 알림톡으로 보냅니다.
- * - 템플릿이 미승인·구버전이거나 알림톡 발송이 거절되면 같은 본문(의뢰 상세 링크 포함)을 LMS로 대체 발송합니다.
+ * - 누오서포트 전용 채널(SOLAPI_NUO_PF_ID)·템플릿(SOLAPI_NUO_TPL_JOB_*)으로만 발송합니다.
+ *   값이 없거나 기존 포스IT코리아 채널/구 템플릿과 같으면 알림톡·LMS 모두 발송하지 않고 blocked 로 실패 처리합니다.
+ * - 본문·버튼은 lib/alimtalk-templates.ts 원문에 변수를 채워 만들며, 새 채널에서 승인된 동일 원문 템플릿일 때만 알림톡으로 보냅니다.
+ * - 새 템플릿이 아직 미승인·구버전이거나 알림톡 발송이 거절되면 같은 본문(의뢰 상세 링크 포함)을 LMS로 대체 발송합니다.
  *   SOLAPI_LMS_FALLBACK=off 이면 대체 발송 없이 실패로 처리합니다.
- * - 키/발신번호/채널이 없으면 예외 없이 dry-run 로그만 남깁니다.
+ * - API 키/발신번호가 없으면 예외 없이 dry-run 로그만 남깁니다.
  */
 export async function sendAlimtalk(message: AlimtalkMessage): Promise<SendResult> {
   const template = ALIMTALK_TEMPLATES[message.kind];
   const apiKey = process.env.SOLAPI_API_KEY?.trim() ?? "";
   const apiSecret = process.env.SOLAPI_API_SECRET?.trim() ?? "";
   const from = (process.env.SOLAPI_FROM?.trim() ?? "").replace(/\D/g, "");
-  const pfId = process.env.SOLAPI_PF_ID?.trim() ?? "";
-  const templateId = process.env[template.envKey]?.trim() ?? "";
   const to = message.to.replace(/\D/g, "");
 
   const missing = templateVariableNames(template.content).filter((key) => !(key in message.variables));
@@ -134,11 +154,22 @@ export async function sendAlimtalk(message: AlimtalkMessage): Promise<SendResult
     return { ok: true, dryRun: true, reason };
   }
 
+  const target = resolveAlimtalkTarget(message.kind);
+  if (!target.ready) {
+    logConfigBlocked(template.name, target.reason);
+    return { ok: false, dryRun: false, reason: target.reason, blocked: true };
+  }
+  const { pfId, templateId } = target;
+
   try {
-    let alimtalkSkipReason = !pfId ? "SOLAPI_PF_ID 없음" : !templateId ? `${template.envKey} 없음` : "";
-    if (!alimtalkSkipReason) {
-      const check = await checkTemplate(apiKey, apiSecret, templateId, message.kind);
-      if (!check.usable) alimtalkSkipReason = check.reason;
+    let alimtalkSkipReason = "";
+    const check = await checkTemplate(apiKey, apiSecret, pfId, templateId, message.kind);
+    if (!check.usable) {
+      if (check.blocked) {
+        logConfigBlocked(template.name, check.reason);
+        return { ok: false, dryRun: false, reason: check.reason, blocked: true };
+      }
+      alimtalkSkipReason = check.reason;
     }
 
     if (!alimtalkSkipReason) {

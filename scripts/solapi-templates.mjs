@@ -24,7 +24,7 @@ loadEnv();
 
 const apiKey = process.env.SOLAPI_API_KEY?.trim();
 const apiSecret = process.env.SOLAPI_API_SECRET?.trim();
-const pfId = process.env.SOLAPI_PF_ID?.trim();
+const pfId = process.env.SOLAPI_NUO_PF_ID?.trim();
 if (!apiKey || !apiSecret) {
   console.error("SOLAPI_API_KEY / SOLAPI_API_SECRET 가 설정되지 않았습니다.");
   process.exit(1);
@@ -55,14 +55,13 @@ async function api(method, url, body) {
   return { status: res.status, json };
 }
 
-const ENV_TEMPLATE_KEYS = [
-  "SOLAPI_TPL_JOB_OPEN",
-  "SOLAPI_TPL_JOB_MATCHED",
-  "SOLAPI_TPL_JOB_COMPLETED",
-  "SOLAPI_TPL_JOB_CANCELLED",
-];
-
 const TEMPLATES = ALIMTALK_TEMPLATES;
+const ENV_TEMPLATE_KEYS = Object.values(TEMPLATES).map((tpl) => tpl.envKey);
+
+// 기존(포스IT코리아) 채널 값이 새 키로 들어오지 않도록 확인합니다. (값은 출력하지 않음)
+const legacyPfIds = [process.env.SOLAPI_PF_ID, ...(process.env.SOLAPI_BLOCKED_PF_IDS ?? "").split(",")]
+  .map((v) => v?.trim())
+  .filter(Boolean);
 
 async function list() {
   const all = [];
@@ -80,7 +79,7 @@ async function list() {
     startKey = json.nextKey;
   }
 
-  console.log(`등록 템플릿 ${all.length}건 (채널 일치 여부는 SOLAPI_PF_ID 기준)\n`);
+  console.log(`등록 템플릿 ${all.length}건 (채널 일치 여부는 SOLAPI_NUO_PF_ID 기준)\n`);
   for (const t of all) {
     const usedBy = ENV_TEMPLATE_KEYS.filter((key) => process.env[key]?.trim() === t.templateId);
     console.log("────────────────────────────────────────");
@@ -108,7 +107,11 @@ async function create(kind) {
     process.exit(1);
   }
   if (!pfId) {
-    console.error("SOLAPI_PF_ID 가 설정되지 않았습니다.");
+    console.error("SOLAPI_NUO_PF_ID(누오서포트 전용 발신프로필)가 설정되지 않았습니다.");
+    process.exit(1);
+  }
+  if (legacyPfIds.includes(pfId)) {
+    console.error("SOLAPI_NUO_PF_ID 가 기존(포스IT코리아) 채널과 같습니다. 누오서포트 전용 발신프로필 ID로 바꿔 주세요.");
     process.exit(1);
   }
   const { status, json } = await api("POST", "/kakao/v2/templates", {
@@ -124,13 +127,13 @@ async function create(kind) {
     process.exit(1);
   }
   console.log(`템플릿 등록됨: ${json.name} ID=${mask(json.templateId)} 상태=${json.status}`);
-  const out = `.env.solapi-${kind}`;
+  const out = `.env.solapi-nuo-${kind}`;
   fs.writeFileSync(path.join(process.cwd(), out), `${json.templateId}\n`);
   console.log(`템플릿 ID 원문은 ${out} (git 제외 파일)에만 저장했습니다.`);
 }
 
 async function inspect(kind) {
-  const file = path.join(process.cwd(), `.env.solapi-${kind}`);
+  const file = path.join(process.cwd(), `.env.solapi-nuo-${kind}`);
   if (!fs.existsSync(file)) {
     console.error(`${file} 이 없습니다. 먼저 create ${kind} 를 실행하세요.`);
     process.exit(1);

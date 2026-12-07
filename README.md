@@ -63,15 +63,32 @@ npm run dev
 
 | 용도 | 환경변수 | 변수 |
 | --- | --- | --- |
-| 신규 의뢰 접수 | `SOLAPI_TPL_JOB_OPEN` | `#{의뢰업체}` `#{연락처}` `#{의뢰지역}` `#{작업희망일}` `#{의뢰유형}` `#{의뢰내용}` `#{의뢰금액}` `#{의뢰번호}` |
-| 작업자 매칭 완료 | `SOLAPI_TPL_JOB_MATCHED` | `#{의뢰업체명}` `#{의뢰자전화번호}` `#{의뢰자명}` `#{작업희망자명}` `#{의뢰번호}` |
+| 신규 의뢰 접수 | `SOLAPI_NUO_TPL_JOB_OPEN` | `#{의뢰업체}` `#{연락처}` `#{의뢰지역}` `#{작업희망일}` `#{의뢰유형}` `#{의뢰내용}` `#{의뢰금액}` `#{의뢰번호}` |
+| 작업자 매칭 완료 | `SOLAPI_NUO_TPL_JOB_MATCHED` | `#{의뢰업체명}` `#{의뢰자전화번호}` `#{의뢰자명}` `#{작업희망자명}` `#{의뢰번호}` |
 
 두 템플릿 모두 본문 하단과 `의뢰 상세 보기` 웹링크 버튼에 `https://nuo.positkorea.co.kr/jobs/#{의뢰번호}` 가 들어갑니다.
 
-발송 직전 솔라피에서 템플릿을 조회해 `APPROVED` 이고 본문이 `lib/alimtalk-templates.ts` 와 같을 때만 알림톡으로 보냅니다. 미승인·구버전 템플릿이면 같은 본문을 LMS로 대체 발송합니다(`SOLAPI_LMS_FALLBACK=off` 로 끌 수 있음). 완료·취소 알림은 승인 템플릿이 없어 서버 로그로만 남습니다.
+발송 직전 솔라피에서 템플릿을 조회해 `SOLAPI_NUO_PF_ID` 채널 소속이고 `APPROVED` 이며 본문이 `lib/alimtalk-templates.ts` 와 같을 때만 알림톡으로 보냅니다. 새 템플릿이 미승인·구버전이면 같은 본문을 LMS로 대체 발송합니다(`SOLAPI_LMS_FALLBACK=off` 로 끌 수 있음). 완료·취소 알림은 승인 템플릿이 없어 서버 로그로만 남습니다.
 
 ```bash
 node scripts/solapi-templates.mjs list            # 등록 템플릿·승인 상태·변수 조회 (ID 마스킹)
-node scripts/solapi-templates.mjs create open     # 원문으로 템플릿 등록, ID는 .env.solapi-open 에 저장
+node scripts/solapi-templates.mjs create open     # 원문으로 템플릿 등록, ID는 .env.solapi-nuo-open 에 저장
 node scripts/solapi-templates.mjs inspect open    # 카카오 검수 요청
+```
+
+#### 채널·템플릿 분리 (포스IT코리아 채널 사용 금지)
+
+| 키 | 역할 |
+| --- | --- |
+| `SOLAPI_API_KEY`, `SOLAPI_API_SECRET` | 솔라피 API 인증. 없으면 dry-run |
+| `SOLAPI_FROM` | 발신번호(숫자만). 없으면 dry-run |
+| `SOLAPI_NUO_PF_ID` | **누오서포트 전용** 카카오 발신프로필 ID |
+| `SOLAPI_NUO_TPL_JOB_OPEN` | 위 채널에서 승인된 신규 의뢰 접수 템플릿 ID (의뢰 등록·요청중 금액 조정 재발송·매칭 취소 재공개에 사용) |
+| `SOLAPI_NUO_TPL_JOB_MATCHED` | 위 채널에서 승인된 작업자 매칭 완료 템플릿 ID |
+| `SOLAPI_BLOCKED_PF_IDS`, `SOLAPI_BLOCKED_TEMPLATE_IDS` | (선택) 사용 금지 채널/템플릿 ID 목록(쉼표). 새 설정과 같으면 발송 차단 |
+| `SOLAPI_LMS_FALLBACK` | `off` 면 새 템플릿 미승인·거절 시 LMS 대체 발송 안 함 |
+
+- 기존 `SOLAPI_PF_ID`, `SOLAPI_TPL_JOB_*` 는 더 이상 발송에 쓰이지 않습니다. 남아 있어도 새 키 값과 같으면 차단하는 비교용으로만 읽습니다.
+- `SOLAPI_NUO_PF_ID` / `SOLAPI_NUO_TPL_JOB_*` 가 비었거나 구 채널·구 템플릿과 같거나 템플릿이 다른 채널 소속이면 알림톡·LMS 모두 보내지 않고 `[solapi] ... 알림톡 발송 차단` 오류 로그를 남깁니다. 이때 의뢰 등록은 유지되며 선차감된 건당 30P는 즉시 환불됩니다.
+- 요청중 의뢰 금액 조정 후 재발송도 같은 `open` 템플릿·변수로 동작하고, 실제 발송 성공 건만 건당 30P가 차감됩니다.
 ```

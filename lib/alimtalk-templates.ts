@@ -1,6 +1,7 @@
 // 솔라피(카카오)에 등록·검수된 알림톡 템플릿 원문.
-// 이 파일을 수정하면 scripts/solapi-templates.mjs 로 새 템플릿을 등록·검수 요청하고
-// 승인된 템플릿 ID를 SOLAPI_TPL_* 환경변수에 넣어야 실제 발송 양식이 바뀝니다.
+// 이 파일을 수정하면 scripts/solapi-templates.mjs 로 새 누오서포트 채널(SOLAPI_NUO_PF_ID)에
+// 템플릿을 등록·검수 요청하고, 승인된 템플릿 ID를 SOLAPI_NUO_TPL_* 환경변수에 넣어야 발송됩니다.
+// 기존 SOLAPI_PF_ID / SOLAPI_TPL_* (포스IT코리아) 값은 발송에 사용하지 않습니다.
 
 export const JOB_DETAIL_BASE_URL = "https://nuo.positkorea.co.kr/jobs/";
 const JOB_URL = `${JOB_DETAIL_BASE_URL}#{의뢰번호}`;
@@ -29,7 +30,7 @@ const detailButton: AlimtalkTemplateButton = {
 
 export const ALIMTALK_TEMPLATES = {
   open: {
-    envKey: "SOLAPI_TPL_JOB_OPEN",
+    envKey: "SOLAPI_NUO_TPL_JOB_OPEN",
     name: "누오서포트_신규의뢰접수_v2",
     categoryCode: "004002",
     buttons: [detailButton],
@@ -49,7 +50,7 @@ export const ALIMTALK_TEMPLATES = {
     ].join("\n"),
   },
   matched: {
-    envKey: "SOLAPI_TPL_JOB_MATCHED",
+    envKey: "SOLAPI_NUO_TPL_JOB_MATCHED",
     name: "누오서포트_작업자매칭완료_v2",
     categoryCode: "004003",
     buttons: [detailButton],

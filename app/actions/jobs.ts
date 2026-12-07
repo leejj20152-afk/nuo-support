@@ -576,7 +576,11 @@ export async function cancelJob(jobId: string, reason: string) {
           ? "알림톡 미발송 의뢰라 앱 목록에만 다시 공개했습니다."
           : resend.mode === "insufficient_points"
             ? "의뢰자 포인트가 부족해 알림톡 재발송 없이 앱 목록에만 다시 공개했습니다."
-            : "이 지역에 의뢰 요청시간에 활동하는 다른 승인 회원이 없어 알림톡은 다시 보내지 않았습니다.";
+            : resend.mode === "not_configured"
+              ? "알림톡 채널·템플릿 설정이 완료되지 않아 알림톡은 다시 보내지 않았습니다. (포인트 차감 없음)"
+              : resend.mode === "failed"
+                ? "알림톡 재발송에 실패해 앱 목록에만 다시 공개했습니다. (포인트 차감 없음)"
+                : "이 지역에 의뢰 요청시간에 활동하는 다른 승인 회원이 없어 알림톡은 다시 보내지 않았습니다.";
   return { ok: true as const, message: `수락을 취소하고 의뢰를 다시 열었습니다. ${sentText}` };
 }
 
@@ -859,7 +863,10 @@ export async function resendJobAlimtalk(jobId: string, countDigits: string) {
     return {
       ok: false as const,
       code: "send_failed" as const,
-      message: "알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 잠시 후 다시 시도해 주세요.",
+      message:
+        notifyResult.mode === "not_configured"
+          ? "알림톡 채널·템플릿 설정이 완료되지 않아 발송하지 못했고 포인트는 차감되지 않았습니다. 관리자에게 문의해 주세요."
+          : "알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 잠시 후 다시 시도해 주세요.",
     };
   }
   return {

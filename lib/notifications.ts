@@ -8,13 +8,15 @@ import { sendAlimtalk } from "@/lib/solapi";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActivityPurpose, Job, MatchingMember, MemberType, Profile } from "@/lib/types";
 
-export type NotifyMode = "sent" | "dry_run" | "empty" | "skipped" | "failed" | "app_only";
+export type NotifyMode = "sent" | "dry_run" | "empty" | "skipped" | "failed" | "app_only" | "not_configured";
 
 export type NotifyOpenedResult = {
   mode: NotifyMode;
   sentCount: number;
   dryRunCount: number;
   failedCount: number;
+  /** 누오서포트 전용 알림톡 채널/템플릿 설정 누락·오류로 발송이 차단된 건수 */
+  blockedCount?: number;
 };
 
 async function loadRequester(profileId: string) {
@@ -69,13 +71,14 @@ export async function notifyJobOpened(
   let dryRunCount = 0;
   let sentCount = 0;
   let failedCount = 0;
+  let blockedCount = 0;
 
   const sendPromises = members.map(async (member) => {
     try {
       return await sendAlimtalk({ to: member.phone, kind: "open", variables });
     } catch (sendErr) {
       console.error(`[notifications:sendAlimtalk] ${member.phone} 전송 실패:`, sendErr);
-      return { ok: false, dryRun: false, reason: sendErr instanceof Error ? sendErr.message : "전송 오류" };
+      return { ok: false, dryRun: false, reason: sendErr instanceof Error ? sendErr.message : "전송 오류", blocked: false };
     }
   });
 
@@ -83,13 +86,22 @@ export async function notifyJobOpened(
   for (const res of results) {
     if (res.dryRun) dryRunCount += 1;
     else if (res.ok) sentCount += 1;
+    else if (res.blocked) blockedCount += 1;
     else failedCount += 1;
   }
 
   const mode: NotifyMode =
-    sentCount > 0 ? "sent" : dryRunCount > 0 ? "dry_run" : failedCount > 0 ? "failed" : "empty";
+    sentCount > 0
+      ? "sent"
+      : dryRunCount > 0
+        ? "dry_run"
+        : blockedCount > 0 && failedCount === 0
+          ? "not_configured"
+          : failedCount > 0 || blockedCount > 0
+            ? "failed"
+            : "empty";
 
-  return { mode, sentCount, dryRunCount, failedCount };
+  return { mode, sentCount, dryRunCount, failedCount, blockedCount };
 }
 
 export async function notifyJobMatched(jobId: string) {
