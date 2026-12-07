@@ -198,7 +198,7 @@ export function AdHeroCarousel({
                     }
                   }}
                   className={`group relative block w-full overflow-hidden focus:outline-none ${
-                    snug ? "h-[84px]" : compact ? "h-[93px]" : "aspect-[10/3] min-h-[140px]"
+                    snug ? "h-[112px]" : compact ? "h-[93px]" : "aspect-[10/3] min-h-[140px]"
                   }`}
                 >
                   {slide.banner_image_url ? (
@@ -207,7 +207,9 @@ export function AdHeroCarousel({
                       <img
                         src={slide.banner_image_url}
                         alt={slide.title}
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.01]"
+                        className={`h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.01] ${
+                          snug ? "object-[50%_20%]" : ""
+                        }`}
                       />
                       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#092044]/75 via-[#092044]/15 to-transparent" />
                       <div
