@@ -266,11 +266,6 @@ export async function approveCrewMembership(input: {
     };
   }
 
-  // 인증 메일을 받지 못해도 로그인할 수 있도록 이메일 인증도 완료합니다.
-  const { error: confirmErr } = await admin.auth.admin.updateUserById(memberId, { email_confirm: true });
-  if (confirmErr) {
-    console.error(`[crew] 이메일 인증 자동 완료 실패 message=${confirmErr.message} member=${memberId}`);
-  }
   return { ok: true as const, memberId };
 }
 

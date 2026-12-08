@@ -79,8 +79,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
   const [optimizingPhoto, setOptimizingPhoto] = useState(false);
 
   const [error, setError] = useState("");
-  const [confirming, setConfirming] = useState(false);
-  const [crewDone, setCrewDone] = useState<null | { needsEmailConfirm: boolean }>(null);
+  const [crewDone, setCrewDone] = useState<null | { signedIn: boolean }>(null);
   const [pending, startTransition] = useTransition();
 
   const isFreelancer = memberType === "freelancer";
@@ -157,14 +156,6 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
     checkboxRef.current?.focus({ preventScroll: true });
   }
 
-  if (confirming) {
-    return (
-      <div className="px-4 py-4">
-        <Notice tone="ok">가입 메일을 보냈습니다. 메일의 인증 링크를 누른 뒤 로그인해 주세요.</Notice>
-      </div>
-    );
-  }
-
   return (
     <>
       <form
@@ -238,11 +229,12 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               return;
             }
             if (result.crewApplied) {
-              setCrewDone({ needsEmailConfirm: result.needsEmailConfirm });
+              setCrewDone({ signedIn: result.signedIn });
               return;
             }
-            if (result.needsEmailConfirm) {
-              setConfirming(true);
+            if (!result.signedIn) {
+              router.push("/login");
+              router.refresh();
               return;
             }
             router.push("/me");
@@ -915,11 +907,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
           onClose={() => {
             const next = crewDone;
             setCrewDone(null);
-            if (next.needsEmailConfirm) {
-              setConfirming(true);
-              return;
-            }
-            router.push("/me");
+            router.push(next.signedIn ? "/me" : "/login");
             router.refresh();
           }}
         />

@@ -52,17 +52,6 @@ export async function reviewMember(profileId: string, status: "approved" | "reje
     await removeCrewForMember(profileId);
   }
 
-  // 승인 시 이메일 인증도 함께 완료해 인증 메일 미수신으로 로그인이 막히지 않게 합니다.
-  if (status === "approved") {
-    const admin = createAdminClient();
-    if (admin) {
-      const { error: confirmErr } = await admin.auth.admin.updateUserById(profileId, { email_confirm: true });
-      if (confirmErr) {
-        console.error(`[admin:reviewMember] 이메일 인증 자동 완료 실패 message=${confirmErr.message} user=${profileId}`);
-      }
-    }
-  }
-
   revalidatePath("/admin");
   revalidatePath("/me");
   return { ok: true as const };

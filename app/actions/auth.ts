@@ -25,9 +25,6 @@ function authMessage(message: string) {
   if (lower.includes("already registered") || lower.includes("already been registered")) {
     return "이미 가입된 이메일입니다.";
   }
-  if (lower.includes("email not confirmed")) {
-    return "이메일 인증을 마친 뒤 로그인해 주세요.";
-  }
   if (lower.includes("permanently_withdrawn_business_number")) {
     return "영구탈퇴 이력으로 인해 이 사업자번호로는 다시 가입할 수 없습니다.";
   }
@@ -162,6 +159,9 @@ function signUpFailure(
     `[signup] auth.signUp 실패 code=${error.code ?? "-"} status=${error.status ?? "-"} name=${error.name ?? "-"} message=${error.message} mode=${value.crewOwnerId ? "crew" : "primary"} regions=${value.regions.length}`,
   );
   const lower = error.message.toLowerCase();
+  if (error.code === "email_exists" || error.code === "user_already_exists") {
+    return { ok: false as const, message: "이미 가입된 이메일입니다. 로그인하거나 다른 이메일로 가입해 주세요." };
+  }
   if (lower.includes("duplicate key") && lower.includes("phone")) {
     return { ok: false as const, message: "이미 등록된 휴대전화번호입니다. 로그인하거나 다른 번호로 가입해 주세요." };
   }
@@ -307,22 +307,16 @@ export async function signUp(input: {
   if (!prepared.ok) return prepared;
   const signupValue = prepared.value;
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: signupValue.email,
-    password: signupValue.password,
-    options: { data: signupMetadata(signupValue) },
-  });
+  const account = await createSignupAccount(signupValue);
+  if (!account.ok) return account;
+  const userId = account.userId;
 
-  if (error) return signUpFailure(error, signupValue);
-  if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
-
-  await ensureProfile(data.user.id, signupValue, null);
-  const crew = await attachCrewMembership(data.user.id, signupValue);
+  await ensureProfile(userId, signupValue, null);
+  const crew = await attachCrewMembership(userId, signupValue);
   if (!crew.ok) return crew;
-  await recordBusinessVerification(data.user.id, prepared.verifyStatus);
+  await recordBusinessVerification(userId, prepared.verifyStatus);
   await notifyAdminsOfPendingSignup({
-    userId: data.user.id,
+    userId,
     memberType: signupValue.memberType,
     activityPurpose: signupValue.activityPurpose,
     companyName: signupValue.companyName,
@@ -333,7 +327,47 @@ export async function signUp(input: {
     businessVerifyStatus: prepared.verifyStatus,
   });
   revalidatePath("/", "layout");
-  return { ok: true as const, needsEmailConfirm: !data.session };
+  return { ok: true as const, signedIn: account.signedIn };
+}
+
+/**
+ * 이메일 인증 메일 없이 계정을 만듭니다.
+ * 서비스 키로 인증 완료 상태의 계정을 만든 뒤 바로 로그인 세션을 열어, Supabase 대시보드의
+ * Confirm email 설정과 관계없이 가입 즉시 이어서 이용(승인 대기 화면)할 수 있게 합니다.
+ * 서비스 키가 없으면 기존 방식(signUp)으로 되돌립니다.
+ */
+async function createSignupAccount(value: ParsedSignupValue) {
+  const supabase = await createClient();
+  const admin = createAdminClient();
+
+  if (!admin) {
+    const { data, error } = await supabase.auth.signUp({
+      email: value.email,
+      password: value.password,
+      options: { data: signupMetadata(value) },
+    });
+    if (error) return signUpFailure(error, value);
+    if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
+    return { ok: true as const, userId: data.user.id, signedIn: Boolean(data.session) };
+  }
+
+  const { data: created, error: createErr } = await admin.auth.admin.createUser({
+    email: value.email,
+    password: value.password,
+    email_confirm: true,
+    user_metadata: signupMetadata(value),
+  });
+  if (createErr) return signUpFailure(createErr, value);
+  if (!created.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
+
+  const { error: signInErr } = await supabase.auth.signInWithPassword({
+    email: value.email,
+    password: value.password,
+  });
+  if (signInErr) {
+    console.warn(`[signup] 가입 직후 자동 로그인 실패 code=${signInErr.code ?? "-"} message=${signInErr.message}`);
+  }
+  return { ok: true as const, userId: created.user.id, signedIn: !signInErr };
 }
 
 export async function signUpWithForm(formData: FormData) {
@@ -418,30 +452,24 @@ export async function signUpWithForm(formData: FormData) {
     }
   }
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.auth.signUp({
-    email: signupValue.email,
-    password: signupValue.password,
-    options: { data: signupMetadata(signupValue) },
-  });
-
-  if (error) return signUpFailure(error, signupValue);
-  if (!data.user) return { ok: false as const, message: "가입 결과를 확인하지 못했습니다." };
+  const account = await createSignupAccount(signupValue);
+  if (!account.ok) return account;
+  const newUserId = account.userId;
 
   const uploaded = photoFile
-    ? await uploadIdPhotoForUser(data.user.id, photoFile, {
+    ? await uploadIdPhotoForUser(newUserId, photoFile, {
         memberType: signupValue.memberType,
         photoKind: signupValue.idPhotoKind,
       })
     : { ok: false as const, path: null };
   const uploadedPath = uploaded.ok ? uploaded.path : null;
 
-  await ensureProfile(data.user.id, signupValue, uploadedPath);
-  const crew = await attachCrewMembership(data.user.id, signupValue);
+  await ensureProfile(newUserId, signupValue, uploadedPath);
+  const crew = await attachCrewMembership(newUserId, signupValue);
   if (!crew.ok) return crew;
-  await recordBusinessVerification(data.user.id, prepared.verifyStatus);
+  await recordBusinessVerification(newUserId, prepared.verifyStatus);
   await notifyAdminsOfPendingSignup({
-    userId: data.user.id,
+    userId: newUserId,
     memberType: signupValue.memberType,
     activityPurpose: signupValue.activityPurpose,
     companyName: signupValue.companyName,
@@ -454,7 +482,7 @@ export async function signUpWithForm(formData: FormData) {
   revalidatePath("/", "layout");
   return {
     ok: true as const,
-    needsEmailConfirm: !data.session,
+    signedIn: account.signedIn,
     photoSaved: uploaded.ok,
     crewApplied: crew.attached,
   };
@@ -779,7 +807,7 @@ export async function signIn(input: { email: string; password: string }) {
   const supabase = await createClient();
   let { data, error } = await supabase.auth.signInWithPassword({ email, password: input.password });
 
-  // 비밀번호는 맞지만 이메일 인증 메일을 못 받은 경우: 관리자 승인이 끝난 계정은 인증을 자동 완료하고 다시 로그인합니다.
+  // 이메일 인증 없이 가입된 이전 계정(미인증 상태)도 비밀번호가 맞으면 정리한 뒤 다시 로그인합니다.
   if (error && (error.code === "email_not_confirmed" || error.message.toLowerCase().includes("email not confirmed"))) {
     const healed = await healUnconfirmedLogin(email);
     if (healed.kind === "message") return { ok: false as const, message: healed.message };
@@ -813,7 +841,7 @@ function loginFailureMessage(error: { message: string; code?: string; status?: n
     return "이메일 또는 비밀번호가 올바르지 않습니다. 가입 시 사용한 이메일과 비밀번호를 다시 확인해 주세요.";
   }
   if (lower.includes("email not confirmed")) {
-    return "이메일 인증이 아직 완료되지 않았습니다. 가입 메일의 인증 링크를 눌러 주세요.";
+    return "로그인 계정을 준비하지 못했습니다. 잠시 후 다시 시도하거나 관리자에게 문의해 주세요.";
   }
   if (lower.includes("banned") || error.code === "user_banned") {
     return "이용이 중지된 계정입니다. 탈퇴 처리된 계정이면 새로 가입한 계정으로 로그인해 주세요.";
@@ -859,18 +887,13 @@ async function healUnconfirmedLogin(email: string): Promise<HealResult> {
   if (profile.status === "rejected") {
     return { kind: "message", message: "가입이 승인되지 않은 계정입니다. 관리자에게 문의해 주세요." };
   }
-  if (profile.status !== "approved") {
-    return {
-      kind: "message",
-      message: "이메일 인증 또는 관리자 승인이 아직 완료되지 않았습니다. 가입 메일의 인증 링크를 누르고 승인을 기다려 주세요.",
-    };
-  }
+  // 앱은 이메일 인증을 요구하지 않습니다. 인증 없이 만들어진 이전 가입 계정도 승인 대기·승인 상태 그대로 로그인되도록 처리합니다.
   const { error: confirmErr } = await admin.auth.admin.updateUserById(authUser.id, { email_confirm: true });
   if (confirmErr) {
-    console.error(`[login] 이메일 인증 자동 완료 실패 message=${confirmErr.message} user=${authUser.id}`);
+    console.error(`[login] 이전 가입 계정 인증 상태 정리 실패 message=${confirmErr.message} user=${authUser.id}`);
     return { kind: "unchanged" };
   }
-  console.info(`[login] 승인된 계정의 이메일 인증을 자동 완료했습니다. user=${authUser.id}`);
+  console.info(`[login] 이메일 인증 없이 가입된 이전 계정을 로그인 가능 상태로 정리했습니다. user=${authUser.id}`);
   return { kind: "healed" };
 }
 
