@@ -95,10 +95,24 @@ export default function IntroPage() {
             <p className="mt-2 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
               누오서포트는 비영리 목적의 무료 서비스입니다.
             </p>
-            <p className="mt-1 break-keep text-[13px] font-medium leading-5 text-[#7a5608]">
-              의뢰 시 <strong className="font-extrabold text-[#092044]">알림톡 발송에 따른 소정의 문자 이용료</strong>만 발생하며, 그 외 모든
-              서비스는 무료로 이용하실 수 있습니다.
-            </p>
+            <ul className="mt-2 space-y-1.5 text-[13px] font-medium leading-5 text-[#7a5608]">
+              <li className="flex gap-2">
+                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
+                <span className="min-w-0 break-keep">
+                  의뢰 <strong className="font-extrabold text-[#092044]">단순 게재는 이용료가 일체 들지 않습니다.</strong>
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
+                <span className="min-w-0 break-keep">
+                  <strong className="font-extrabold text-[#092044]">알림톡을 발송할 때에만</strong> 소정의 문자 이용료가 발생합니다.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
+                <span className="min-w-0 break-keep">그 외 모든 서비스는 비영리 목적으로 무료로 이용하실 수 있습니다.</span>
+              </li>
+            </ul>
           </div>
 
           <ul className="space-y-2">

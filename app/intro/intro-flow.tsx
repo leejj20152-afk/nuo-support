@@ -209,10 +209,15 @@ export function DemoSend({ onNext }: { onNext: () => void }) {
 
         <div className="rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] px-3 py-2.5">
           <p className="text-[11.5px] font-extrabold text-[#092044]">비영리 무료 운영 · 이용료 안내</p>
-          <p className="mt-1 break-keep text-[11.5px] font-medium leading-[1.1rem] text-[#7a5608]">
-            누오서포트는 비영리 목적의 무료 서비스입니다. 의뢰 발송 시 <strong className="font-extrabold text-[#092044]">알림톡 발송에 따른 소정의 문자 이용료</strong>만
-            발생하며, 그 외 서비스는 모두 무료입니다.
-          </p>
+          <ul className="mt-1 space-y-1 text-[11.5px] font-medium leading-[1.1rem] text-[#7a5608]">
+            <li className="break-keep">
+              · 의뢰 <strong className="font-extrabold text-[#092044]">단순 게재는 이용료가 일체 없습니다.</strong>
+            </li>
+            <li className="break-keep">
+              · <strong className="font-extrabold text-[#092044]">알림톡을 발송할 때에만</strong> 소정의 문자 이용료가 발생합니다.
+            </li>
+            <li className="break-keep">· 그 외 모든 서비스는 비영리 목적으로 무료입니다.</li>
+          </ul>
         </div>
 
         {sent ? (
