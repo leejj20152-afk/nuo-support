@@ -88,6 +88,19 @@ export default function IntroPage() {
             </p>
           </div>
 
+          <div className="rounded-2xl border-2 border-[#c89516] bg-[#fdf8ed] p-4 shadow-[0_2px_10px_rgba(200,149,22,0.12)]">
+            <p className="inline-flex items-center rounded-full bg-[#092044] px-2.5 py-1 text-[11px] font-extrabold text-[#f5d47a]">
+              비영리 목적 무료 운영
+            </p>
+            <p className="mt-2 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
+              누오서포트는 비영리 목적의 무료 서비스입니다.
+            </p>
+            <p className="mt-1 break-keep text-[13px] font-medium leading-5 text-[#7a5608]">
+              의뢰 시 <strong className="font-extrabold text-[#092044]">알림톡 발송에 따른 소정의 문자 이용료</strong>만 발생하며, 그 외 모든
+              서비스는 무료로 이용하실 수 있습니다.
+            </p>
+          </div>
+
           <ul className="space-y-2">
             {PURPOSES.map((item, index) => (
               <li
@@ -144,7 +157,7 @@ export default function IntroPage() {
               ))}
             </ol>
             <p className="px-1 text-[11.5px] leading-5 text-[#5c6d7e]">
-              가입 후 관리자 승인이 완료되면 활동 지역 의뢰를 확인할 수 있습니다. 비용은 당사자 간 협의 후 직접 거래합니다.
+              가입 후 관리자 승인이 완료되면 활동 지역 의뢰를 확인할 수 있습니다. 외주 작업 비용은 당사자 간 협의 후 직접 거래합니다.
             </p>
           </div>
         </section>
@@ -182,6 +195,10 @@ export default function IntroPage() {
           <p className="break-keep text-[13px] leading-5 text-[#475569]">
             홈·내 의뢰 목록과 함께, ‘의뢰 발송 → 지역 담당 알림 → 의뢰자 선택·승인’ 과정을 단계별로 눌러 볼 수 있습니다. POS 점검,
             키오스크 설치, 테이블오더 연동, 네트워크 작업 의뢰를 예시로 담았고, 매칭 전에는 가맹점 정보가 가려지는 모습도 확인할 수 있습니다.
+          </p>
+          <p className="break-keep rounded-xl border border-[#e3eaf0] bg-white px-3.5 py-2.5 text-[12px] font-medium leading-5 text-[#5c6d7e]">
+            아래 화면은 실제 앱 구동 화면이 아니라 <strong className="font-bold text-[#092044]">흐름 설명을 위해 구성한 예시 화면</strong>입니다.
+            실제 앱의 폼 필드·알림·매칭 후 화면 구성과 일부 다를 수 있습니다.
           </p>
           <IntroDemo />
         </section>

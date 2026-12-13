@@ -313,8 +313,9 @@ export function IntroDemo() {
 
       <p className="mt-3 text-center text-[12px] font-bold leading-5 text-[#092044]">{VIEW_CAPTIONS[view]}</p>
       <p className="mt-1 text-center text-[11.5px] leading-5 text-[#5c6d7e]">
-        ※ 위 화면은 서비스 이해를 돕기 위한 <strong className="font-bold text-[#092044]">예시 화면</strong>입니다. 표시된 업체명·연락처·주소·금액·의뢰
-        내용은 모두 가상 데이터이며 실시간 정보가 아닙니다. 탭과 버튼을 눌러 체험해 볼 수 있습니다.
+        ※ 위 화면은 실제 앱 구동 화면이 아니라 흐름 설명을 위해 구성한 <strong className="font-bold text-[#092044]">예시 화면</strong>입니다.
+        실제 앱의 폼 필드·알림·매칭 후 화면 구성과 일부 다를 수 있으며, 표시된 업체명·연락처·주소·금액·의뢰 내용은 모두 가상 데이터로 실시간
+        정보가 아닙니다. 탭과 버튼을 눌러 체험해 볼 수 있습니다.
       </p>
     </div>
   );

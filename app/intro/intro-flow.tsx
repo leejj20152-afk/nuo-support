@@ -207,6 +207,14 @@ export function DemoSend({ onNext }: { onNext: () => void }) {
           </div>
         </FieldBlock>
 
+        <div className="rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] px-3 py-2.5">
+          <p className="text-[11.5px] font-extrabold text-[#092044]">비영리 무료 운영 · 이용료 안내</p>
+          <p className="mt-1 break-keep text-[11.5px] font-medium leading-[1.1rem] text-[#7a5608]">
+            누오서포트는 비영리 목적의 무료 서비스입니다. 의뢰 발송 시 <strong className="font-extrabold text-[#092044]">알림톡 발송에 따른 소정의 문자 이용료</strong>만
+            발생하며, 그 외 서비스는 모두 무료입니다.
+          </p>
+        </div>
+
         {sent ? (
           <div className="space-y-2.5">
             <div className="rounded-2xl border border-[#bfe3dc] bg-[#f2fbf9] px-3.5 py-3 text-[#0f6b63]">
