@@ -44,8 +44,27 @@ const FLOW_STEPS = [
   "의뢰자가 현장 의뢰를 등록합니다.",
   "활동 지역 회원에게 알림이 전송됩니다.",
   "작업 희망자가 작업희망을 신청합니다.",
-  "의뢰자가 희망자를 선택하면 매칭됩니다.",
+  "의뢰자가 희망자 중 1곳을 선택·승인하면 매칭됩니다.",
+  "매칭된 업체와 단독 소통하며 가맹점 정보와 현장 내용을 주고받습니다.",
   "작업 완료 후 평가를 남깁니다.",
+] as const;
+
+const CONFIDENTIAL_STAGES = [
+  {
+    label: "매칭 전",
+    tone: "border-[#dfe6ee] bg-white",
+    body: "알림과 의뢰 목록에는 지역·작업 항목·희망 일정·비용 요약만 보입니다. 매장명·상세 주소·연락처 등 가맹점 정보는 불특정 다수에게 공개하지 않습니다.",
+  },
+  {
+    label: "매칭 승인",
+    tone: "border-[#c89516]/50 bg-[#fdf8ed]",
+    body: "의뢰자가 후보를 비교해 1곳을 최종 선택·승인하면 의뢰가 ‘진행중’으로 바뀝니다. 선택되지 않은 후보에게는 계속 비공개입니다.",
+  },
+  {
+    label: "매칭 후",
+    tone: "border-[#092044]/30 bg-[#f2f6fb]",
+    body: "최종 매칭된 업체와 단독으로 소통하며 가맹점 정보와 현장 세부 내용을 주고받습니다. 작업 목적 외에는 사용하거나 제3자에게 전달하지 않는 것을 원칙으로 합니다.",
+  },
 ] as const;
 
 export default function IntroPage() {
@@ -130,12 +149,39 @@ export default function IntroPage() {
           </div>
         </section>
 
+        {/* 1-1. 가맹점 정보 기밀 보안 · 단독 소통 원칙 */}
+        <section aria-labelledby="intro-confidential" className="space-y-3">
+          <SectionTitle id="intro-confidential">가맹점 정보 보호 원칙</SectionTitle>
+          <div className="rounded-2xl border-2 border-[#092044] bg-white p-4 shadow-[0_4px_14px_rgba(9,32,68,0.08)]">
+            <p className="break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
+              가맹점 정보는 <span className="rounded bg-[#fdf8ed] px-1 text-[#946c0a]">최종 매칭된 업체와만</span> 단독 소통으로 주고받습니다.
+            </p>
+            <p className="mt-2 break-keep text-[13px] leading-5 text-[#475569]">
+              가맹점 정보는 기밀이 중요한 정보입니다. 누오서포트는 매칭 전에 불필요한 정보가 퍼지지 않도록, 필요한 순간에 필요한 업체에게만 안내하는 방식으로
+              운영합니다.
+            </p>
+          </div>
+          <ol className="space-y-2">
+            {CONFIDENTIAL_STAGES.map((stage, index) => (
+              <li key={stage.label} className={`rounded-xl border px-3.5 py-3 ${stage.tone}`}>
+                <p className="flex items-center gap-2 text-[13px] font-extrabold text-[#092044]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#092044] text-[11px] text-white">
+                    {index + 1}
+                  </span>
+                  {stage.label}
+                </p>
+                <p className="mt-1 break-keep text-[13px] leading-5 text-[#334155]">{stage.body}</p>
+              </li>
+            ))}
+          </ol>
+        </section>
+
         {/* 2. 가상 화면 미리보기 */}
         <section aria-labelledby="intro-demo" className="space-y-3">
           <SectionTitle id="intro-demo">앱 화면 미리보기</SectionTitle>
           <p className="break-keep text-[13px] leading-5 text-[#475569]">
-            홈의 전체 의뢰와 상태 필터, 내 의뢰의 지역별·상태별 목록이 실제 앱에서는 이런 모습으로 보입니다. POS 설치·장애 점검,
-            키오스크, 테이블오더, 네트워크 작업 의뢰를 예시로 담았습니다.
+            홈·내 의뢰 목록과 함께, ‘의뢰 발송 → 지역 담당 알림 → 의뢰자 선택·승인’ 과정을 단계별로 눌러 볼 수 있습니다. POS 점검,
+            키오스크 설치, 테이블오더 연동, 네트워크 작업 의뢰를 예시로 담았고, 매칭 전에는 가맹점 정보가 가려지는 모습도 확인할 수 있습니다.
           </p>
           <IntroDemo />
         </section>

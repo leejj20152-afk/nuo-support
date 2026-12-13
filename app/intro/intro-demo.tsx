@@ -5,6 +5,7 @@ import { NavIcon, type IconName } from "@/components/app-shell";
 import { StatusPill } from "@/components/ui";
 import { formatWon, shortSido } from "@/lib/format";
 import { SIDO_ORDER } from "@/lib/regions";
+import { DemoAlert, DemoSelect, DemoSend, type DemoConfirm } from "@/app/intro/intro-flow";
 
 /* ──────────────────────────────────────────────────────────────
  * 홍보용 예시 데이터입니다. 실제 업체·의뢰와 무관한 가상 정보이며 실시간 데이터가 아닙니다.
@@ -133,71 +134,164 @@ const DEMO_JOBS: DemoJob[] = [
   },
 ];
 
-type DemoView = "home" | "jobs" | "region";
+type DemoView = "home" | "jobs" | "region" | "send" | "alert" | "select";
 
-const VIEW_TABS: { value: DemoView; label: string }[] = [
+const BROWSE_TABS: { value: DemoView; label: string }[] = [
   { value: "home", label: "홈 화면" },
   { value: "jobs", label: "내 의뢰" },
   { value: "region", label: "활동 지역" },
 ];
 
-const NAV_ITEMS: { icon: IconName; label: string; view: DemoView | null }[] = [
-  { icon: "home", label: "홈", view: "home" },
-  { icon: "list", label: "내 의뢰", view: "jobs" },
-  { icon: "market", label: "마켓", view: null },
-  { icon: "user", label: "내 정보", view: "region" },
+const FLOW_TABS: { value: DemoView; step: number; label: string }[] = [
+  { value: "send", step: 1, label: "의뢰 발송" },
+  { value: "alert", step: 2, label: "담당 알림" },
+  { value: "select", step: 3, label: "선택·승인" },
 ];
+
+const NAV_ITEMS: { icon: IconName; label: string; views: DemoView[]; go: DemoView | null }[] = [
+  { icon: "home", label: "홈", views: ["home", "alert"], go: "home" },
+  { icon: "list", label: "내 의뢰", views: ["jobs", "send", "select"], go: "jobs" },
+  { icon: "market", label: "마켓", views: [], go: null },
+  { icon: "user", label: "내 정보", views: ["region"], go: "region" },
+];
+
+const VIEW_CAPTIONS: Record<DemoView, string> = {
+  home: "홈의 전체 의뢰 목록과 시·도·상태 필터 예시입니다.",
+  jobs: "내 의뢰 화면: 헤더 → 풀폭 광고 배너 → 의뢰 목록 선택 순서 예시입니다.",
+  region: "가입 시 등록하는 활동 가능 지역(시·도 6열 선택) 예시입니다.",
+  send: "1단계 예시: 의뢰자가 지역·작업 항목·방문 조건을 입력해 의뢰를 발송합니다.",
+  alert: "2단계 예시: 해당 지역·종목 회원에게 새 의뢰 알림이 오고, 출동 가능 여부를 응답합니다. 매칭 전에는 가맹점 정보가 보이지 않습니다.",
+  select: "3단계 예시: 의뢰자가 후보를 비교해 1곳을 승인하면 진행중으로 바뀌고, 그 업체와만 단독 소통합니다.",
+};
 
 export function IntroDemo() {
   const [view, setView] = useState<DemoView>("home");
+  const [confirm, setConfirm] = useState<DemoConfirm | null>(null);
+
+  function go(next: DemoView) {
+    setConfirm(null);
+    setView(next);
+  }
 
   return (
     <div>
-      <div
-        role="tablist"
-        aria-label="예시 화면 선택"
-        className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
-      >
-        {VIEW_TABS.map((tab) => {
-          const active = view === tab.value;
-          return (
-            <button
-              key={tab.value}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setView(tab.value)}
-              className={`flex h-10 items-center justify-center rounded-lg px-1 text-xs font-bold tracking-tight transition-colors ${
-                active ? "bg-[#092044] text-white" : "text-[#5c6d7e] hover:text-[#092044]"
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      <div className="space-y-2">
+        <div>
+          <p className="mb-1 px-1 text-[11px] font-extrabold text-[#5c6d7e]">화면 둘러보기</p>
+          <div
+            role="tablist"
+            aria-label="예시 화면 선택"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
+          >
+            {BROWSE_TABS.map((tab) => {
+              const active = view === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => go(tab.value)}
+                  className={`flex h-10 items-center justify-center rounded-lg px-1 text-xs font-bold tracking-tight transition-colors ${
+                    active ? "bg-[#092044] text-white" : "text-[#5c6d7e] hover:text-[#092044]"
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div>
+          <p className="mb-1 px-1 text-[11px] font-extrabold text-[#5c6d7e]">진행 흐름 따라가기 (의뢰 → 알림 → 승인)</p>
+          <div
+            role="tablist"
+            aria-label="진행 흐름 예시 단계"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
+          >
+            {FLOW_TABS.map((tab) => {
+              const active = view === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => go(tab.value)}
+                  className={`flex h-10 items-center justify-center gap-1 rounded-lg px-1 text-xs font-bold tracking-tight transition-colors ${
+                    active ? "bg-[#092044] text-white" : "text-[#7a5608] hover:text-[#092044]"
+                  }`}
+                >
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-extrabold ${
+                      active ? "bg-[#c89516] text-white" : "bg-white text-[#946c0a] ring-1 ring-[#c89516]/50"
+                    }`}
+                  >
+                    {tab.step}
+                  </span>
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* 스마트폰 프레임 */}
       <div className="mx-auto mt-4 w-full max-w-[21rem] rounded-[2.2rem] border-[7px] border-[#092044] bg-[#092044] shadow-[0_12px_32px_rgba(9,32,68,0.22)]">
         <div className="relative overflow-hidden rounded-[1.7rem] bg-[#f8fafc]">
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-6 bg-[#f8fafc]" aria-hidden="true" />
           <div className="pointer-events-none absolute left-1/2 top-1.5 z-10 h-1.5 w-16 -translate-x-1/2 rounded-full bg-[#092044]/80" aria-hidden="true" />
           <span className="absolute right-3 top-1 z-10 rounded-full bg-[#c89516] px-2 py-0.5 text-[9.5px] font-extrabold leading-none text-white shadow">
             예시 화면
           </span>
-          <div className="h-[33rem] overflow-y-auto overscroll-contain pt-6 [scrollbar-width:thin]">
-            {view === "home" ? <DemoHome /> : null}
-            {view === "jobs" ? <DemoJobs /> : null}
-            {view === "region" ? <DemoRegion /> : null}
+          <div className="relative">
+            <div key={view} className="h-[33rem] overflow-y-auto overscroll-contain pt-6 [scrollbar-width:thin]">
+              {view === "home" ? <DemoHome /> : null}
+              {view === "jobs" ? <DemoJobs /> : null}
+              {view === "region" ? <DemoRegion /> : null}
+              {view === "send" ? <DemoSend onNext={() => go("alert")} /> : null}
+              {view === "alert" ? <DemoAlert onNext={() => go("select")} /> : null}
+              {view === "select" ? <DemoSelect openConfirm={setConfirm} onDone={() => go("jobs")} /> : null}
+            </div>
+            {confirm ? (
+              <div className="absolute inset-0 z-20 flex items-end bg-[#092044]/45 px-3 pb-3 backdrop-blur-[1px]">
+                <div role="dialog" aria-modal="true" className="w-full rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-xl">
+                  <p className="border-l-2 border-[#c89516] pl-2 text-[11px] font-extrabold text-[#092044]">확인 · 예시 화면</p>
+                  <h2 className="mt-1.5 text-base font-extrabold text-[#092044]">{confirm.title}</h2>
+                  <p className="mt-2 whitespace-pre-line break-keep text-[12.5px] leading-5 text-[#122033]">{confirm.body}</p>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setConfirm(null)}
+                      className="flex h-11 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-[13px] font-bold text-[#122033] active:bg-[#f8fafc]"
+                    >
+                      취소
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        confirm.onConfirm();
+                        setConfirm(null);
+                      }}
+                      className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-[13px] font-extrabold text-white active:bg-[#123163]"
+                    >
+                      {confirm.confirmLabel}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : null}
           </div>
           <nav className="border-t border-[#e3eaf0] bg-white" aria-label="예시 하단 메뉴">
             <ul className="grid grid-cols-4">
               {NAV_ITEMS.map((item) => {
-                const active = item.view === view;
+                const active = item.views.includes(view);
                 return (
                   <li key={item.label}>
                     <button
                       type="button"
-                      onClick={() => item.view && setView(item.view)}
+                      onClick={() => item.go && go(item.go)}
                       aria-current={active ? "page" : undefined}
                       className={`relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${
                         active ? "text-[#092044]" : "text-[#64748b]"
@@ -217,9 +311,10 @@ export function IntroDemo() {
         </div>
       </div>
 
-      <p className="mt-3 text-center text-[11.5px] leading-5 text-[#5c6d7e]">
-        ※ 위 화면은 서비스 이해를 돕기 위한 <strong className="font-bold text-[#092044]">예시 화면</strong>입니다. 표시된 업체명·금액·의뢰
-        내용은 가상 데이터이며 실시간 정보가 아닙니다. 탭과 필터는 눌러서 체험해 볼 수 있습니다.
+      <p className="mt-3 text-center text-[12px] font-bold leading-5 text-[#092044]">{VIEW_CAPTIONS[view]}</p>
+      <p className="mt-1 text-center text-[11.5px] leading-5 text-[#5c6d7e]">
+        ※ 위 화면은 서비스 이해를 돕기 위한 <strong className="font-bold text-[#092044]">예시 화면</strong>입니다. 표시된 업체명·연락처·주소·금액·의뢰
+        내용은 모두 가상 데이터이며 실시간 정보가 아닙니다. 탭과 버튼을 눌러 체험해 볼 수 있습니다.
       </p>
     </div>
   );
