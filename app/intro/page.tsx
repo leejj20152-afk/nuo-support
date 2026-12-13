@@ -42,7 +42,7 @@ const COLLAB_TYPES = [
 
 const FLOW_STEPS = [
   "의뢰자가 현장 의뢰를 등록합니다.",
-  "활동 지역 회원에게 알림이 전송됩니다.",
+  "알림톡 발송을 선택하면 활동 지역 회원에게 알림이 전송됩니다.",
   "작업 희망자가 작업희망을 신청합니다.",
   "의뢰자가 희망자 중 1곳을 선택·승인하면 매칭됩니다.",
   "매칭된 업체와 단독 소통하며 가맹점 정보와 현장 내용을 주고받습니다.",
@@ -106,6 +106,13 @@ export default function IntroPage() {
                 <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
                 <span className="min-w-0 break-keep">
                   <strong className="font-extrabold text-[#092044]">알림톡을 발송할 때에만</strong> 소정의 문자 이용료가 발생합니다.
+                </span>
+              </li>
+              <li className="flex gap-2">
+                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
+                <span className="min-w-0 break-keep">
+                  <strong className="font-extrabold text-[#092044]">알림톡 발송 인원 수는 직접 조정</strong>할 수 있고, 알림톡 없이{" "}
+                  <strong className="font-extrabold text-[#092044]">단순 게재만으로도 의뢰</strong>할 수 있습니다.
                 </span>
               </li>
               <li className="flex gap-2">

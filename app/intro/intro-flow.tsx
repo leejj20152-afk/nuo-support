@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { StatusPill } from "@/components/ui";
 import { formatWon, shortSido } from "@/lib/format";
+import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
 import { SIDO_ORDER } from "@/lib/regions";
 
 /* ──────────────────────────────────────────────────────────────
@@ -103,6 +104,8 @@ const NextButton = ({ onClick, children }: { onClick: () => void; children: Reac
 const WORK_ITEMS = ["POS 점검", "키오스크 설치", "테이블오더 연동", "네트워크 작업"] as const;
 const WORK_TYPES = ["A/S", "설치", "수거", "기타작업"] as const;
 const VISIT_OPTIONS = ["당일 긴급", "내일 오전", "내일 오후", "일정 협의"] as const;
+/** 예시 화면용 가상 알림톡 수신 대상 인원 */
+const DEMO_RECIPIENT_TOTAL = 12;
 
 export function DemoSend({ onNext }: { onNext: () => void }) {
   const [sido, setSido] = useState<string>("부산광역시");
@@ -113,13 +116,20 @@ export function DemoSend({ onNext }: { onNext: () => void }) {
   const [detail, setDetail] = useState("테이블오더 태블릿 6대 설치 및 POS 연동 테스트");
   const [fee, setFee] = useState("280,000");
   const [sent, setSent] = useState(false);
+  const [sendAlimtalk, setSendAlimtalk] = useState(true);
+  const [countDigits, setCountDigits] = useState("5");
+
+  const sendCount = Number(countDigits || "0");
+  const countValid = sendCount >= 1 && sendCount <= DEMO_RECIPIENT_TOTAL;
+  const estimatedCost = sendAlimtalk ? sendCount * ALIMTALK_POINT_COST : 0;
+  const canSend = !sendAlimtalk || countValid;
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-5">
       <FlowHeader
         step={1}
         title="의뢰 등록"
-        description="현장 지역과 작업 내용을 입력하고 '의뢰 발송'을 누르면 해당 지역 회원에게 알림이 전달됩니다."
+        description="현장 지역과 작업 내용을 입력하고 알림톡 발송 여부·인원 수를 정해 의뢰합니다. 알림톡 없이 단순 게재도 가능합니다."
       />
       <div className="space-y-3.5 px-3.5 pt-3.5">
         <FieldBlock label="현장 지역 (시/도 · 시/군/구)">
@@ -220,12 +230,110 @@ export function DemoSend({ onNext }: { onNext: () => void }) {
           </ul>
         </div>
 
+        {/* 알림톡 발송 여부·인원 수 설정 (실제 의뢰 등록 폼의 설정 항목을 간략히 재현) */}
+        <section className="space-y-2.5 rounded-xl border border-[#e3eaf0] bg-white p-3">
+          <h2 className="border-l-2 border-[#c89516] pl-2 text-[12px] font-extrabold text-[#092044]">알림톡 발송 설정</h2>
+          <p className="break-keep text-[11.5px] font-semibold leading-[1.1rem] text-[#946c0a]">
+            알림톡 발송 여부와 발송 인원 수는 의뢰자가 직접 조정합니다. 알림톡 없이 앱 의뢰서만 등록하는 단순 게재로도 의뢰할 수 있습니다.
+          </p>
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
+            {[
+              { value: true, title: "알림톡 발송", sub: `건당 ${ALIMTALK_POINT_COST}P 차감` },
+              { value: false, title: "알림톡 미발송", sub: "단순 게재 · 0P" },
+            ].map((option) => {
+              const active = sendAlimtalk === option.value;
+              return (
+                <button
+                  key={option.title}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSendAlimtalk(option.value)}
+                  className={`flex min-h-11 flex-col items-center justify-center rounded-lg px-1.5 py-1 text-center transition-colors ${
+                    active ? "bg-[#092044] text-white" : "text-[#5c6d7e]"
+                  }`}
+                >
+                  <span className="text-[12px] font-extrabold">{option.title}</span>
+                  <span className={`text-[10px] font-semibold ${active ? "text-white/80" : "text-[#64748b]"}`}>{option.sub}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {sendAlimtalk ? (
+            <div className="space-y-2">
+              <p className="text-[11px] font-medium text-[#5c6d7e]">
+                {shortSido(sido)} {sigungu || "해당 지역"} 알림톡 수신 대상 (예시){" "}
+                <strong className="font-extrabold text-[#092044]">{DEMO_RECIPIENT_TOTAL}명</strong>
+              </p>
+              <div>
+                <label htmlFor="demo-notify-count" className="mb-1 block text-[12px] font-bold text-[#092044]">
+                  알림톡 발송 인원 수
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="relative flex-1">
+                    <input
+                      id="demo-notify-count"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={countDigits}
+                      onChange={(event) => setCountDigits(event.target.value.replace(/\D/g, "").slice(0, 3))}
+                      placeholder={`1 ~ ${DEMO_RECIPIENT_TOTAL}`}
+                      className={`${demoInputClass} pr-8 font-bold tabular-nums`}
+                    />
+                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-[#092044]">명</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCountDigits(String(DEMO_RECIPIENT_TOTAL))}
+                    className="h-10 shrink-0 whitespace-nowrap rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] px-3 text-[12px] font-extrabold text-[#092044] active:bg-[#f8efe0]"
+                  >
+                    모두에게
+                  </button>
+                </div>
+                {countValid ? (
+                  <p className="mt-1 text-[11px] text-[#5c6d7e]">최소 1명 ~ 최대 {DEMO_RECIPIENT_TOTAL}명까지 조정할 수 있습니다.</p>
+                ) : (
+                  <p role="alert" className="mt-1 text-[11px] font-semibold text-[#b42318]">
+                    1명 이상 {DEMO_RECIPIENT_TOTAL}명 이하로 입력해 주세요.
+                  </p>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 text-center">
+                <div className="rounded-lg border border-[#e5ebf1] bg-[#f8fafc] px-1.5 py-1.5">
+                  <p className="text-[10px] font-medium text-[#5c6d7e]">발송 인원</p>
+                  <p className="text-[12.5px] font-extrabold tabular-nums text-[#092044]">{countValid ? sendCount : 0}명</p>
+                </div>
+                <div className="rounded-lg border border-[#e5ebf1] bg-[#f8fafc] px-1.5 py-1.5">
+                  <p className="text-[10px] font-medium text-[#5c6d7e]">건당</p>
+                  <p className="text-[12.5px] font-extrabold tabular-nums text-[#092044]">{ALIMTALK_POINT_COST}P</p>
+                </div>
+                <div className="rounded-lg border border-[#c89516]/35 bg-[#fdf8ed] px-1.5 py-1.5">
+                  <p className="text-[10px] font-medium text-[#5c6d7e]">예상 차감</p>
+                  <p className="text-[12.5px] font-extrabold tabular-nums text-[#092044]">{countValid ? estimatedCost : 0}P</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-lg border border-[#e5ebf1] bg-[#f8fafc] px-3 py-2.5 text-[11.5px] leading-[1.1rem] text-[#5c6d7e]">
+              <p className="font-bold text-[#092044]">앱 의뢰서만 등록 (알림톡 미발송)</p>
+              <p className="mt-0.5 break-keep">
+                포인트 차감 <strong className="font-bold text-[#092044]">0P</strong>, 이용료 없이 앱 의뢰 목록에 게재됩니다.
+              </p>
+            </div>
+          )}
+        </section>
+
         {sent ? (
           <div className="space-y-2.5">
             <div className="rounded-2xl border border-[#bfe3dc] bg-[#f2fbf9] px-3.5 py-3 text-[#0f6b63]">
-              <p className="text-[13px] font-extrabold">의뢰가 발송되었습니다 (예시)</p>
+              <p className="text-[13px] font-extrabold">
+                {sendAlimtalk ? "의뢰가 등록되고 알림톡이 발송되었습니다 (예시)" : "의뢰가 게재되었습니다 (예시)"}
+              </p>
               <p className="mt-1 break-keep text-[12px] font-medium leading-5">
-                {shortSido(sido)} {sigungu || "해당 지역"} 활동 회원에게 새 의뢰 알림이 전달됩니다. 지금은 {item} · {visit} · {fee || "0"}원 요약만 공개됩니다.
+                {sendAlimtalk
+                  ? `${shortSido(sido)} ${sigungu || "해당 지역"} 활동 회원 ${sendCount}명에게 새 의뢰 알림톡이 전달됩니다. (예상 차감 ${estimatedCost}P) `
+                  : "알림톡 없이 앱 의뢰 목록에만 게재되었고 이용료는 없습니다. "}
+                지금은 {item} · {visit} · {fee || "0"}원 요약만 공개됩니다.
               </p>
             </div>
             <NextButton onClick={onNext}>다음 단계 · 지역 담당 알림 보기 →</NextButton>
@@ -233,10 +341,11 @@ export function DemoSend({ onNext }: { onNext: () => void }) {
         ) : (
           <button
             type="button"
+            disabled={!canSend}
             onClick={() => setSent(true)}
-            className="flex h-12 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white shadow-[0_4px_14px_rgba(9,32,68,0.14)] active:bg-[#123163]"
+            className="flex h-12 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white shadow-[0_4px_14px_rgba(9,32,68,0.14)] active:bg-[#123163] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            의뢰 발송
+            {sendAlimtalk ? `의뢰 발송 · 알림톡 ${countValid ? estimatedCost : 0}P` : "의뢰 게재 · 알림톡 미발송 0P"}
           </button>
         )}
       </div>
