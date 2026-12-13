@@ -34,6 +34,16 @@ export default async function HomePage() {
         <HomeHeroBanner />
         <div className="px-4 py-4">
           <GuestCard />
+          <p className="mt-3 text-center text-[13px] text-[#5c6d7e]">
+            누오서포트가 처음이신가요?{" "}
+            <Link
+              href="/intro"
+              prefetch
+              className="font-extrabold text-[#092044] underline decoration-[#c89516] decoration-2 underline-offset-4"
+            >
+              앱 소개 보기
+            </Link>
+          </p>
         </div>
       </div>
     );

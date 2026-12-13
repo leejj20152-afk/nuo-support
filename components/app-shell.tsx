@@ -11,7 +11,10 @@ const items = [
   { href: "/me", label: "내 정보", icon: "user" },
 ] as const;
 
-type IconName = (typeof items)[number]["icon"];
+export type IconName = (typeof items)[number]["icon"];
+
+/** 로그인 없이 보는 공개 소개 화면은 하단 가입 버튼이 가려지지 않도록 앱 하단 탭을 숨깁니다. */
+const NAV_HIDDEN_PATHS = ["/intro"];
 
 function isActive(href: string, pathname: string) {
   if (href === "/") return pathname === "/";
@@ -22,10 +25,16 @@ function isActive(href: string, pathname: string) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const hideNav = NAV_HIDDEN_PATHS.includes(pathname);
 
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col overflow-x-clip bg-[#f8fafc] text-[#122033] shadow-[0_0_32px_rgba(9,32,68,0.06)]">
-      <div className="min-w-0 w-full flex-1 pb-[calc(4.75rem+env(safe-area-inset-bottom))]">{children}</div>
+      <div
+        className={`min-w-0 w-full flex-1 ${hideNav ? "pb-[env(safe-area-inset-bottom)]" : "pb-[calc(4.75rem+env(safe-area-inset-bottom))]"}`}
+      >
+        {children}
+      </div>
+      {hideNav ? null : (
       <nav className="fixed bottom-0 left-1/2 z-30 w-full max-w-md -translate-x-1/2 border-t border-[#e3eaf0] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
         <ul className="grid grid-cols-4">
           {items.map((item) => {
@@ -45,6 +54,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </ul>
       </nav>
+      )}
     </div>
   );
 }
@@ -79,7 +89,7 @@ function NavTabContent({
   );
 }
 
-function NavIcon({ name, active }: { name: IconName; active: boolean }) {
+export function NavIcon({ name, active }: { name: IconName; active: boolean }) {
   const stroke = active ? "#092044" : "#64748b";
   const common = {
     width: 22,
