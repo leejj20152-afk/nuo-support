@@ -49,6 +49,21 @@ const FLOW_STEPS = [
   "작업 완료 후 평가를 남깁니다.",
 ] as const;
 
+const FOUNDING_PAINS = [
+  {
+    title: "소규모 대리점 운영",
+    body: "영업도, 사무도, 현장도 대표님 한 분이 도맡는 경우가 많습니다. 일손이 모자라도 사람을 쉽게 늘릴 수 없습니다.",
+  },
+  {
+    title: "멀리 있는 가맹점 대응",
+    body: "먼 지역의 가맹점 한 곳에 장애가 나면, 이동에만 하루가 가고 비용과 시간 부담이 고스란히 남습니다.",
+  },
+  {
+    title: "기사 채용과 관리",
+    body: "좋은 기사님을 구하기도, 한번 채용한 뒤 일정과 현장을 관리하기도 쉽지 않습니다.",
+  },
+] as const;
+
 const CONFIDENTIAL_STAGES = [
   {
     label: "매칭 전",
@@ -85,6 +100,33 @@ export default function IntroPage() {
               서비스입니다. 별도 설치 없이 쓰는 PWA 웹 앱으로, 원거리 출동과 인력·모집 부담을{" "}
               <strong className="font-extrabold text-[#092044]">권역별로 나누어</strong> POS·키오스크·테이블오더·네트워크 현장 업무를 서로
               돕습니다.
+            </p>
+          </div>
+
+          {/* 앱 제작 목적 · 공감대 기반 모집 취지 */}
+          <div className="rounded-2xl border border-[#092044]/20 bg-white p-4 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+            <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">이 앱을 만든 이유</h3>
+            <p className="mt-2.5 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
+              작은 대리점을 꾸리는 일은, 혼자 감당하기엔 늘 빠듯합니다.
+            </p>
+            <p className="mt-2 break-keep text-[13px] leading-6 text-[#334155]">
+              현장을 아는 대표님이라면 이런 날이 낯설지 않으실 겁니다.
+            </p>
+            <ul className="mt-2 space-y-2">
+              {FOUNDING_PAINS.map((pain) => (
+                <li key={pain.title} className="rounded-xl bg-[#f8fafc] px-3.5 py-2.5">
+                  <p className="text-[13px] font-extrabold text-[#092044]">{pain.title}</p>
+                  <p className="mt-0.5 break-keep text-[13px] leading-5 text-[#475569]">{pain.body}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 break-keep text-[13px] leading-6 text-[#334155]">
+              누오서포트는 이 고충을 각자 짊어지지 말고 <strong className="font-extrabold text-[#092044]">서로 나누자는 마음</strong>에서
+              시작했습니다. 같은 어려움을 겪어 본 대표님과 현장 파트너가 권역별로 모여, 필요할 때 서로 돕는 협력 구조를 만드는 것이 이 앱의
+              목적입니다.
+            </p>
+            <p className="mt-2 break-keep rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] px-3.5 py-2.5 text-[13px] font-semibold leading-6 text-[#7a5608]">
+              광고하고 영업하려는 서비스가 아닙니다. 이런 마음에 공감하시는 분들과 함께 만들어 가고 싶습니다.
             </p>
           </div>
 
