@@ -112,10 +112,10 @@ export default function IntroPage() {
               POS 현장출동, 이제 혼자 뛰지 마세요.
             </p>
             <p className="mt-2 break-keep text-sm leading-6 text-[#122033]">
-              누오서포트는 <strong className="font-extrabold text-[#092044]">포스IT코리아</strong>가 운영하는 외주대행·현장 출동 협업
-              서비스입니다. 별도 설치 없이 쓰는 PWA 웹 앱으로, 원거리 출동과 인력·모집 부담을{" "}
+              누오서포트는 <strong className="font-extrabold text-[#092044]">대리점 간</strong> 외주대행·현장 출동 협업 서비스입니다.
+              별도 설치 없이 쓰는 PWA 웹 앱으로, 원거리 출동과 인력·모집 부담을{" "}
               <strong className="font-extrabold text-[#092044]">권역별로 나누어</strong> POS·키오스크·테이블오더·네트워크 현장 업무를 서로
-              돕습니다.
+              돕자는 목적으로 개발되었습니다.
             </p>
           </div>
 
