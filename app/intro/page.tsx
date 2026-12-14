@@ -31,8 +31,8 @@ const COLLAB_TYPES = [
     body: "사업자 정보와 활동 지역을 등록해 의뢰를 올리고, 지역 의뢰에 작업을 희망할 수 있습니다.",
   },
   {
-    label: "연대(크루)",
-    body: "이미 가입한 업체의 직원이 연대 직원으로 신청합니다. 최초 가입자의 승인과 연대책임 동의로 진행됩니다.",
+    label: "직원 연대 가입 가능",
+    body: "먼저 가입한 업체 아래로 직원이 함께 가입해 현장 업무를 나눌 수 있습니다. 최초 가입자의 승인이 필요하며, 업체 소속 인원으로서의 안내와 연대책임 동의가 함께 진행됩니다.",
   },
   {
     label: "개인 프리랜서",
@@ -91,6 +91,22 @@ export default function IntroPage() {
         {/* 1. 서비스 취지 및 협업 구조 */}
         <section aria-labelledby="intro-purpose" className="space-y-3">
           <SectionTitle id="intro-purpose">서비스 소개</SectionTitle>
+          {/* 무료 서비스 · 알림톡 이용료 안내 (최상단) */}
+          <div className="rounded-2xl border-2 border-[#c89516] bg-[#fdf8ed] p-4 shadow-[0_2px_10px_rgba(200,149,22,0.12)]">
+            <p className="inline-flex items-center rounded-full bg-[#092044] px-2.5 py-1 text-[11px] font-extrabold text-[#f5d47a]">
+              비영리 목적 무료 운영
+            </p>
+            <p className="mt-2 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
+              누오서포트는 무료 서비스입니다.
+            </p>
+            <p className="mt-2 break-keep text-[13px] font-medium leading-6 text-[#7a5608]">
+              지역 담당자들에게 작업의뢰에 대한 알림톡 발송을 원할 시{" "}
+              <strong className="font-extrabold text-[#092044]">소정의(건 당 30원) 문자 이용료</strong>가 발생하며,{" "}
+              <strong className="font-extrabold text-[#092044]">알림톡 없이 단순 게재만으로도 의뢰</strong>할 수 있으며,{" "}
+              <strong className="font-extrabold text-[#092044]">알림톡 발송 인원 수는 직접 조정</strong>할 수 있습니다.
+            </p>
+          </div>
+
           <div className="rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <p className="text-[15px] font-extrabold leading-6 text-[#092044]">
               POS 현장출동, 이제 혼자 뛰지 마세요.
@@ -128,40 +144,6 @@ export default function IntroPage() {
             <p className="mt-2 break-keep rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] px-3.5 py-2.5 text-[13px] font-semibold leading-6 text-[#7a5608]">
               광고하고 영업하려는 서비스가 아닙니다. 이런 마음에 공감하시는 분들과 함께 만들어 가고 싶습니다.
             </p>
-          </div>
-
-          <div className="rounded-2xl border-2 border-[#c89516] bg-[#fdf8ed] p-4 shadow-[0_2px_10px_rgba(200,149,22,0.12)]">
-            <p className="inline-flex items-center rounded-full bg-[#092044] px-2.5 py-1 text-[11px] font-extrabold text-[#f5d47a]">
-              비영리 목적 무료 운영
-            </p>
-            <p className="mt-2 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
-              누오서포트는 비영리 목적의 무료 서비스입니다.
-            </p>
-            <ul className="mt-2 space-y-1.5 text-[13px] font-medium leading-5 text-[#7a5608]">
-              <li className="flex gap-2">
-                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
-                <span className="min-w-0 break-keep">
-                  의뢰 <strong className="font-extrabold text-[#092044]">단순 게재는 이용료가 일체 들지 않습니다.</strong>
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
-                <span className="min-w-0 break-keep">
-                  <strong className="font-extrabold text-[#092044]">알림톡을 발송할 때에만</strong> 소정의 문자 이용료가 발생합니다.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
-                <span className="min-w-0 break-keep">
-                  <strong className="font-extrabold text-[#092044]">알림톡 발송 인원 수는 직접 조정</strong>할 수 있고, 알림톡 없이{" "}
-                  <strong className="font-extrabold text-[#092044]">단순 게재만으로도 의뢰</strong>할 수 있습니다.
-                </span>
-              </li>
-              <li className="flex gap-2">
-                <span aria-hidden="true" className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#c89516]" />
-                <span className="min-w-0 break-keep">그 외 모든 서비스는 비영리 목적으로 무료로 이용하실 수 있습니다.</span>
-              </li>
-            </ul>
           </div>
 
           <ul className="space-y-2">
