@@ -94,7 +94,7 @@ export default function IntroPage() {
           {/* 무료 서비스 · 알림톡 이용료 안내 (최상단) */}
           <div className="rounded-2xl border-2 border-[#c89516] bg-[#fdf8ed] p-4 shadow-[0_2px_10px_rgba(200,149,22,0.12)]">
             <p className="inline-flex items-center rounded-full bg-[#092044] px-2.5 py-1 text-[11px] font-extrabold text-[#f5d47a]">
-              비영리 목적 무료 운영
+              대리점 협업 목적 무료 운영
             </p>
             <p className="mt-2 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
               누오서포트는 대리점 협업 목적의 무료 현장출동 앱입니다.
