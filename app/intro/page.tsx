@@ -97,7 +97,7 @@ export default function IntroPage() {
               비영리 목적 무료 운영
             </p>
             <p className="mt-2 break-keep text-[15px] font-extrabold leading-6 text-[#092044]">
-              누오서포트는 무료 서비스입니다.
+              누오서포트는 대리점 협업 목적의 무료 현장출동 앱입니다.
             </p>
             <p className="mt-2 break-keep text-[13px] font-medium leading-6 text-[#7a5608]">
               지역 담당자들에게 작업의뢰에 대한 알림톡 발송을 원할 시{" "}
