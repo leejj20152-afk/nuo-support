@@ -1631,6 +1631,58 @@ revoke all on function public.apply_for_job(uuid) from public;
 revoke all on function public.apply_for_job(uuid) from anon;
 grant execute on function public.apply_for_job(uuid) to authenticated;
 
+create or replace function public.cancel_job_application(p_job_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_me public.profiles%rowtype;
+  v_job public.jobs%rowtype;
+  v_app public.job_applications%rowtype;
+begin
+  if v_uid is null then
+    return jsonb_build_object('ok', false, 'code', 'unauthenticated');
+  end if;
+
+  select * into v_me from public.profiles where id = v_uid;
+  if not found or v_me.status <> 'approved' or v_me.withdrawn_at is not null then
+    return jsonb_build_object('ok', false, 'code', 'not_approved');
+  end if;
+
+  -- ì˜ë¢° í–‰ì„ ì ê°€ select_job_applicant(ë§¤ì¹­ í™•ì •)ì™€ ë™ì‹œì— ì‹¤í–‰ë˜ì–´ë„ í•œìª½ë§Œ ì„±ê³µí•˜ê²Œ í•©ë‹ˆë‹¤.
+  select * into v_job from public.jobs where id = p_job_id for update;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_found');
+  end if;
+
+  select * into v_app
+  from public.job_applications
+  where job_id = p_job_id and applicant_id = v_uid;
+  if not found then
+    return jsonb_build_object('ok', false, 'code', 'not_applied');
+  end if;
+
+  if v_job.status <> 'open' or v_job.completed_at is not null then
+    return jsonb_build_object('ok', false, 'code', 'not_open');
+  end if;
+
+  if v_app.status <> 'pending' then
+    return jsonb_build_object('ok', false, 'code', 'not_pending');
+  end if;
+
+  -- ì§€ì› ê¸°ë¡ì„ ì‚­ì œí•´ ì˜ë¢°ì ì„ íƒ ë¦¬ìŠ¤íŠ¸Â·ì§€ì› ì—¬ë¶€ í‘œì‹œì—ì„œ ì¦‰ì‹œ ë¹ ì§€ê³ , ê°™ì€ ì˜ë¢°ì— ë‹¤ì‹œ ì§€ì›í•  ìˆ˜ ìˆìŠµë‹ˆë‹¤.
+  delete from public.job_applications where id = v_app.id;
+
+  return jsonb_build_object('ok', true, 'code', 'cancelled');
+end;
+$$;
+
+revoke all on function public.cancel_job_application(uuid) from public;
+revoke all on function public.cancel_job_application(uuid) from anon;
+grant execute on function public.cancel_job_application(uuid) to authenticated;
 create or replace function public.select_job_applicant(p_job_id uuid, p_applicant_id uuid)
 returns jsonb
 language plpgsql
@@ -2374,18 +2426,18 @@ end $$;
 notify pgrst, 'reload schema';
 
 -- ---------------------------------------------------------------------------
--- °ü¸®ÀÚ È¸¿ø ÀÏ¹İÅ»Åğ¡¤¿µ±¸Å»Åğ (¿î¿µ DB ´Üµ¶ ¹İ¿µ ½Ã supabase/migrate-admin-member-withdrawal.sql ½ÇÇà)
+-- ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ È¸ï¿½ï¿½ ï¿½Ï¹ï¿½Å»ï¿½ğ¡¤¿ï¿½ï¿½ï¿½Å»ï¿½ï¿½ (ï¿½î¿µ DB ï¿½Üµï¿½ ï¿½İ¿ï¿½ ï¿½ï¿½ supabase/migrate-admin-member-withdrawal.sql ï¿½ï¿½ï¿½ï¿½)
 -- ---------------------------------------------------------------------------
 
--- ´©¿À¼­Æ÷Æ® °ü¸®ÀÚ È¸¿ø Å»Åğ ¡¤ »ç¾÷ÀÚ¹øÈ£ ¿µ±¸ °¡ÀÔ Â÷´Ü
--- Supabase SQL Editor ¶Ç´Â Management API·Î ÀÌ ÆÄÀÏ ÀüÃ¼¸¦ ½ÇÇàÇÕ´Ï´Ù. ´Ù½Ã ½ÇÇàÇØµµ ¾ÈÀü(idempotent)ÇÕ´Ï´Ù.
+-- ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Æ® ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ È¸ï¿½ï¿½ Å»ï¿½ï¿½ ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½Ú¹ï¿½È£ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½
+-- Supabase SQL Editor ï¿½Ç´ï¿½ Management APIï¿½ï¿½ ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½Ã¼ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½Õ´Ï´ï¿½. ï¿½Ù½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½Øµï¿½ ï¿½ï¿½ï¿½ï¿½(idempotent)ï¿½Õ´Ï´ï¿½.
 --
--- 1) blocked_business_numbers: ¿µ±¸Å»ÅğµÈ »ç¾÷ÀÚ¹øÈ£(¼ıÀÚ 10ÀÚ¸®). ÀÏ¹İÅ»Åğ¡¤º»ÀÎ Å»Åğ´Â ¿©±â¿¡ ³ÖÁö ¾Ê½À´Ï´Ù.
--- 2) admin_withdraw_member: °ü¸®ÀÚ°¡ ´Ù¸¥ È¸¿øÀ» ÀÏ¹İÅ»Åğ ¶Ç´Â ¿µ±¸Å»Åğ Ã³¸®ÇÕ´Ï´Ù.
---    ÀÏ¹İÅ»Åğ´Â ÀÌ¸ŞÀÏ¡¤ÈŞ´ëÀüÈ­¡¤»ç¾÷ÀÚ¹øÈ£¸¦ ÇØÁ¦ÇØ °°Àº °èÁ¤¡¤¹øÈ£·Î Àç°¡ÀÔÇÒ ¼ö ÀÖ½À´Ï´Ù.
---    ¿µ±¸Å»Åğ´Â °°Àº ºñ½Äº° Ã³¸® ÈÄ »ç¾÷ÀÚ¹øÈ£¸¦ Â÷´Ü Å×ÀÌºí¿¡ ³²±é´Ï´Ù.
--- 3) review_member: ½ÂÀÎ/°ÅÀıÀº ½ÂÀÎ ´ë±âÀÌ¸ç Å»ÅğÇÏÁö ¾ÊÀº È¸¿ø¸¸ º¯°æÇÕ´Ï´Ù.
--- 4) ÇÁ·ÎÇÊ¿¡ Â÷´ÜµÈ »ç¾÷ÀÚ¹øÈ£°¡ ´Ù½Ã ÀúÀåµÇ¸é °¡ÀÔÀ» °ÅÀıÇÕ´Ï´Ù.
+-- 1) blocked_business_numbers: ï¿½ï¿½ï¿½ï¿½Å»ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½Ú¹ï¿½È£(ï¿½ï¿½ï¿½ï¿½ 10ï¿½Ú¸ï¿½). ï¿½Ï¹ï¿½Å»ï¿½ğ¡¤ºï¿½ï¿½ï¿½ Å»ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½â¿¡ ï¿½ï¿½ï¿½ï¿½ ï¿½Ê½ï¿½ï¿½Ï´ï¿½.
+-- 2) admin_withdraw_member: ï¿½ï¿½ï¿½ï¿½ï¿½Ú°ï¿½ ï¿½Ù¸ï¿½ È¸ï¿½ï¿½ï¿½ï¿½ ï¿½Ï¹ï¿½Å»ï¿½ï¿½ ï¿½Ç´ï¿½ ï¿½ï¿½ï¿½ï¿½Å»ï¿½ï¿½ Ã³ï¿½ï¿½ï¿½Õ´Ï´ï¿½.
+--    ï¿½Ï¹ï¿½Å»ï¿½ï¿½ï¿½ ï¿½Ì¸ï¿½ï¿½Ï¡ï¿½ï¿½Ş´ï¿½ï¿½ï¿½È­ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½Ú¹ï¿½È£ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½È£ï¿½ï¿½ ï¿½ç°¡ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ ï¿½Ö½ï¿½ï¿½Ï´ï¿½.
+--    ï¿½ï¿½ï¿½ï¿½Å»ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½Äºï¿½ Ã³ï¿½ï¿½ ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½Ú¹ï¿½È£ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½Ìºï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½Ï´ï¿½.
+-- 3) review_member: ï¿½ï¿½ï¿½ï¿½/ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½Ì¸ï¿½ Å»ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ È¸ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½Õ´Ï´ï¿½.
+-- 4) ï¿½ï¿½ï¿½ï¿½ï¿½Ê¿ï¿½ ï¿½ï¿½ï¿½Üµï¿½ ï¿½ï¿½ï¿½ï¿½Ú¹ï¿½È£ï¿½ï¿½ ï¿½Ù½ï¿½ ï¿½ï¿½ï¿½ï¿½Ç¸ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½ï¿½Õ´Ï´ï¿½.
 
 create table if not exists public.blocked_business_numbers (
   business_number text primary key,
@@ -2475,7 +2527,7 @@ begin
   if v_target.is_admin then
     return jsonb_build_object('ok', false, 'code', 'admin_target');
   end if;
-  if v_target.withdrawn_at is not null or v_target.base_location = 'Å»ÅğÈ¸¿ø' then
+  if v_target.withdrawn_at is not null or v_target.base_location = 'Å»ï¿½ï¿½È¸ï¿½ï¿½' then
     return jsonb_build_object('ok', false, 'code', 'already_withdrawn');
   end if;
 
@@ -2537,10 +2589,10 @@ begin
   end loop;
 
   v_company_tombstone := case
-    when v_target.member_type = 'freelancer' then 'ÇÁ¸®·£¼­'
-    else left(regexp_replace(v_target.company_name, '\s*\(Å»ÅğÈ¸¿ø\)$', ''), 70) || ' (Å»ÅğÈ¸¿ø)'
+    when v_target.member_type = 'freelancer' then 'ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½'
+    else left(regexp_replace(v_target.company_name, '\s*\(Å»ï¿½ï¿½È¸ï¿½ï¿½\)$', ''), 70) || ' (Å»ï¿½ï¿½È¸ï¿½ï¿½)'
   end;
-  v_contact_tombstone := left(regexp_replace(v_target.contact_name, '\s*\(Å»ÅğÈ¸¿ø\)$', ''), 30) || ' (Å»ÅğÈ¸¿ø)';
+  v_contact_tombstone := left(regexp_replace(v_target.contact_name, '\s*\(Å»ï¿½ï¿½È¸ï¿½ï¿½\)$', ''), 30) || ' (Å»ï¿½ï¿½È¸ï¿½ï¿½)';
 
   update public.profiles
   set status = 'rejected',
@@ -2553,7 +2605,7 @@ begin
       postcode = null,
       company_address = null,
       company_address_detail = null,
-      base_location = 'Å»ÅğÈ¸¿ø',
+      base_location = 'Å»ï¿½ï¿½È¸ï¿½ï¿½',
       company_name = v_company_tombstone,
       contact_name = v_contact_tombstone,
       phone = v_placeholder_phone,
@@ -2600,7 +2652,7 @@ begin
   if not found or v_target.is_admin then
     return jsonb_build_object('ok', false, 'code', 'not_found');
   end if;
-  if v_target.withdrawn_at is not null or v_target.base_location = 'Å»ÅğÈ¸¿ø' then
+  if v_target.withdrawn_at is not null or v_target.base_location = 'Å»ï¿½ï¿½È¸ï¿½ï¿½' then
     return jsonb_build_object('ok', false, 'code', 'withdrawn');
   end if;
   if v_target.status <> 'pending' then

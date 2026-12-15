@@ -6,10 +6,12 @@ import { resolveJobRequestAtMs } from "@/lib/activity-schedule";
 import { getRatingEligibility, nowKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
 import {
+  notifyJobApplicationCancelled,
   notifyJobApplied,
   notifyJobCancelled,
   notifyJobCompleted,
   notifyJobMatched,
+  notifyJobNotSelected,
   notifyJobOpened,
   type JobOpenedReason,
 } from "@/lib/notifications";
@@ -247,7 +249,7 @@ export async function completeJob(jobId: string) {
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath(`/jobs/${jobId}`);
-  return { ok: true as const, message: "작업을 완료했습니다. 의뢰자에게 완료 알림을 보냈습니다." };
+  return { ok: true as const, message: "작업을 완료했습니다." };
 }
 
 export async function cancelJob(jobId: string, reason: string) {
@@ -567,7 +569,7 @@ export async function applyForJob(jobId: string) {
         code: already ? ("already_applied" as const) : ("applied" as const),
         message: already
           ? "이미 작업희망을 신청한 의뢰입니다."
-          : "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
+          : "작업희망이 접수되었습니다.",
       };
     }
 
@@ -642,10 +644,96 @@ export async function applyForJob(jobId: string) {
   return {
     ok: true as const,
     code: "applied" as const,
-    message: "작업희망이 접수되었습니다. 의뢰자에게 알림을 보냈습니다.",
+    message: "작업희망이 접수되었습니다.",
   };
 }
 
+const CANCEL_APPLICATION_REJECTIONS: Record<string, string> = {
+  unauthenticated: "로그인한 뒤 작업희망을 취소할 수 있습니다.",
+  not_approved: "승인된 회원만 작업희망을 취소할 수 있습니다.",
+  not_found: "삭제되었거나 존재하지 않는 의뢰입니다.",
+  not_applied: "작업희망을 신청한 내역이 없습니다.",
+  not_open: "이미 매칭되었거나 완료·마감된 의뢰는 작업희망을 취소할 수 없습니다. 선정된 경우 의뢰 상세의 '수락 취소'를 이용해 주세요.",
+  not_pending: "이미 처리된 작업희망은 취소할 수 없습니다.",
+};
+
+/**
+ * 작업희망자가 본인의 '대기(pending)' 지원을 취소합니다.
+ * - 로그인·승인 회원, 본인 지원, 의뢰 open(모집중) 상태를 모두 서버에서 검증합니다.
+ * - 매칭 확정(selected)·마감된 의뢰는 취소할 수 없으며, 선정 후 취소는 기존 '수락 취소' 흐름을 사용합니다.
+ * - 취소하면 지원 기록(job_applications)을 삭제하므로 의뢰자 선택 리스트에서 즉시 빠지고 다시 지원할 수 있습니다.
+ */
+export async function cancelJobApplication(jobId: string) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile) {
+    return { ok: false as const, code: "unauthenticated" as const, message: CANCEL_APPLICATION_REJECTIONS.unauthenticated };
+  }
+  if (session.profile.status !== "approved") {
+    return { ok: false as const, code: "not_approved" as const, message: CANCEL_APPLICATION_REJECTIONS.not_approved };
+  }
+
+  const supabase = await createClient();
+  const { data: rpcData, error: rpcError } = await supabase.rpc("cancel_job_application", { p_job_id: jobId });
+
+  let code: string;
+  if (!rpcError && rpcData) {
+    const body = rpcData as { ok?: boolean; code?: string };
+    code = body.ok ? "cancelled" : (body.code ?? "error");
+  } else {
+    // DB 함수가 아직 반영되지 않은 환경: 서비스 롤로 같은 조건을 확인한 뒤 '대기' 지원만 삭제합니다.
+    if (rpcError) console.warn(`[jobs:cancelJobApplication] cancel_job_application RPC failed (falling back):`, rpcError);
+    const admin = createAdminClient();
+    if (!admin) {
+      return { ok: false as const, code: "error" as const, message: "작업희망 취소 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요." };
+    }
+    const { data: job } = await admin.from("jobs").select("id, status, completed_at").eq("id", jobId).maybeSingle();
+    const { data: app } = await admin
+      .from("job_applications")
+      .select("id, status")
+      .eq("job_id", jobId)
+      .eq("applicant_id", session.user.id)
+      .maybeSingle();
+    if (!job) code = "not_found";
+    else if (!app) code = "not_applied";
+    else if (job.status !== "open" || job.completed_at) code = "not_open";
+    else if (app.status !== "pending") code = "not_pending";
+    else {
+      const { data: removed, error: delError } = await admin
+        .from("job_applications")
+        .delete()
+        .eq("id", app.id)
+        .eq("status", "pending")
+        .select("id");
+      if (delError) {
+        console.error(`[jobs:cancelJobApplication] 삭제 실패 job=${jobId}:`, delError);
+        code = "error";
+      } else {
+        code = removed && removed.length > 0 ? "cancelled" : "not_pending";
+      }
+    }
+  }
+
+  if (code !== "cancelled") {
+    return {
+      ok: false as const,
+      code: "rejected" as const,
+      message: CANCEL_APPLICATION_REJECTIONS[code] ?? "작업희망 취소 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
+    };
+  }
+
+  // 취소는 이미 저장되었습니다. 의뢰자 안내 푸시의 실패는 취소 결과에 영향을 주지 않습니다.
+  try {
+    await notifyJobApplicationCancelled(jobId, session.user.id);
+  } catch (error) {
+    console.error(`[jobs:cancelJobApplication] 의뢰자 알림 실패 job=${jobId}:`, error);
+  }
+
+  revalidatePath("/");
+  revalidatePath("/jobs");
+  revalidatePath("/me");
+  revalidatePath(`/jobs/${jobId}`);
+  return { ok: true as const, code: "cancelled" as const, message: "작업희망을 취소했습니다. 의뢰가 모집 중이면 다시 신청할 수 있습니다." };
+}
 /**
  * 의뢰자가 작업희망자 목록에서 작업자를 선정해 최종 매칭('진행중')으로 확정합니다.
  */
@@ -656,6 +744,21 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
   }
 
   const supabase = await createClient();
+
+  // 매칭 확정 처리에서 지원 상태가 바뀌기 전에, 이번에 선정되지 않을 대기(pending) 지원자를 미리 확보해 둡니다.
+  let notSelectedIds: string[] = [];
+  try {
+    const { data: pendingRows } = await (createAdminClient() ?? supabase)
+      .from("job_applications")
+      .select("applicant_id")
+      .eq("job_id", jobId)
+      .eq("status", "pending")
+      .neq("applicant_id", applicantId);
+    notSelectedIds = (pendingRows ?? []).map((row) => row.applicant_id as string).filter(Boolean);
+  } catch (error) {
+    console.error(`[jobs:selectJobApplicant] 미선정 지원자 조회 실패 job=${jobId}:`, error);
+  }
+
   const { data: rpcData, error: rpcError } = await supabase.rpc("select_job_applicant", {
     p_job_id: jobId,
     p_applicant_id: applicantId,
@@ -746,6 +849,10 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
   }
 
   await notifyJobMatched(jobId);
+  if (notSelectedIds.length > 0) {
+    // 미선정 안내 푸시는 응답을 막지 않도록 백그라운드로 보냅니다(실패는 내부에서 격리).
+    after(() => notifyJobNotSelected(jobId, notSelectedIds, applicantId));
+  }
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath("/me");

@@ -285,6 +285,65 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
     console.error(`[push:notifyJobApplied] 푸시 발송 실패 job=${jobId}:`, error);
   }
 }
+/**
+ * 의뢰자가 한 명을 선택해 매칭이 확정되면, 선정되지 않은 작업희망자들에게 매칭 마감 안내 푸시를 보냅니다.
+ * - 선정된 작업자 본인은 제외하고, 같은 의뢰에 대한 중복 호출은 같은 회원에게 다시 보내지 않습니다.
+ * - 누가 선정되었는지는 알리지 않으며, 어떤 실패도 던지지 않아 매칭 확정 결과에 영향을 주지 않습니다.
+ */
+export async function notifyJobNotSelected(jobId: string, applicantIds: string[], selectedId: string) {
+  try {
+    const ids = [...new Set(applicantIds)].filter((id) => id && id !== selectedId);
+    if (ids.length === 0) return;
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:jobNotSelected] 서비스 롤 키가 없어 미선정 푸시를 건너뜁니다. job=${jobId}`);
+      return;
+    }
+    const { data: job } = await admin.from("jobs").select("sido, sigungu, work_type").eq("id", jobId).maybeSingle();
+    if (!job) return;
+
+    const result = await sendPushToProfiles(
+      ids,
+      {
+        title: "매칭이 마감되었습니다",
+        body: `지원하신 ${shortSido(job.sido)} ${job.sigungu} · ${clip(job.work_type, 30)} 의뢰는 다른 업체로 매칭이 확정되었습니다.\n이번에는 선정되지 않았습니다. 다음 의뢰에도 지원해 주세요.`,
+        url: jobPath(jobId),
+        tag: `job-not-selected-${jobId}`,
+      },
+      { dedupeKey: `job-not-selected:${jobId}:${selectedId}`, logLabel: `jobNotSelected:${jobId}` },
+    );
+    console.info(
+      `[push:jobNotSelected] job=${jobId} target=${result.targetCount} sent=${result.sentCount} noSub=${result.noSubscriptionCount} failed=${result.failedCount}`,
+    );
+  } catch (error) {
+    console.error(`[push:jobNotSelected] 푸시 발송 실패 job=${jobId}:`, error);
+  }
+}
+
+/** 작업희망자가 지원을 취소하면 의뢰자에게 앱 푸시로 알립니다. 실패해도 취소 결과에 영향을 주지 않습니다. */
+export async function notifyJobApplicationCancelled(jobId: string, applicantId: string) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) return;
+    const [{ data: job }, { data: applicant }] = await Promise.all([
+      admin.from("jobs").select("requester_id, sido, sigungu, work_type").eq("id", jobId).maybeSingle(),
+      admin.from("profiles").select("member_type, company_name, contact_name").eq("id", applicantId).maybeSingle(),
+    ]);
+    if (!job?.requester_id || job.requester_id === applicantId) return;
+
+    const company = applicant?.member_type === "freelancer" ? "개인 프리랜서" : applicant?.company_name;
+    const who = [company, applicant?.contact_name ? `(${applicant.contact_name})` : ""].filter(Boolean).join("") || "작업희망자";
+    const push = await sendPushToProfile(job.requester_id, {
+      title: "작업희망이 취소되었습니다",
+      body: `${who}님이 ${shortSido(job.sido)} ${job.sigungu} ${job.work_type} 작업희망을 취소했습니다.\n남은 작업희망자를 확인해 주세요.`,
+      url: jobPath(jobId),
+      tag: `job-app-cancelled-${jobId}-${applicantId}`,
+    });
+    console.info(`[push:applicationCancelled] job=${jobId} requester=${job.requester_id} mode=${push.mode} sent=${push.sentCount}`);
+  } catch (error) {
+    console.error(`[push:applicationCancelled] 푸시 발송 실패 job=${jobId}:`, error);
+  }
+}
 export type PendingSignupPushInput = {
   userId: string;
   memberType: MemberType;
