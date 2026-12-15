@@ -1,7 +1,7 @@
 import { getKstParts } from "@/lib/kst";
 
 /**
- * 회원 활동 요일·시간대 (KST 기준, 1시간 단위).
+ * 회원 푸시 알림 수신 요일·시간대 (KST 기준, 1시간 단위). 미설정이면 매일 24시간 수신.
  *
  * - days: 근무가 "시작"되는 요일 (0=일 … 6=토)
  * - startHour: 0..23, endHour: 1..24 (24 = 자정)
@@ -31,10 +31,14 @@ const DAY_LABEL: Record<number, string> = { 0: "일", 1: "월", 2: "화", 3: "�
 export const ACTIVITY_START_HOURS = Array.from({ length: 24 }, (_, i) => i);
 export const ACTIVITY_END_HOURS = Array.from({ length: 24 }, (_, i) => i + 1);
 
+/**
+ * 푸시 알림 수신 요일·시간대의 기본값(= 미설정 회원에게 적용되는 값): 매일 24시간.
+ * 회원이 수신 요일·시간대를 따로 저장하지 않으면 담당 지역 의뢰 푸시를 항상 받습니다.
+ */
 export const DEFAULT_ACTIVITY_SCHEDULE: ActivitySchedule = {
-  days: [1, 2, 3, 4, 5],
-  startHour: 9,
-  endHour: 18,
+  days: [0, 1, 2, 3, 4, 5, 6],
+  startHour: 0,
+  endHour: 24,
 };
 
 function toInt(value: unknown): number | null {
@@ -71,9 +75,13 @@ export function isOvernightSchedule(schedule: Pick<ActivitySchedule, "startHour"
   return schedule.endHour <= schedule.startHour;
 }
 
-/** 의뢰 요청시각(epoch ms)이 활동 요일·시간대에 포함되는지 KST로 판정합니다. 종료 시각은 포함하지 않습니다. */
+/**
+ * 의뢰 요청시각(epoch ms)이 푸시 수신 요일·시간대에 포함되는지 KST로 판정합니다. 종료 시각은 포함하지 않습니다.
+ * 수신 요일·시간대가 미설정(null)이면 매일 24시간 수신으로 간주합니다.
+ */
 export function isWithinActivitySchedule(schedule: ActivitySchedule | null, requestAtMs: number): boolean {
-  if (!schedule || !Number.isFinite(requestAtMs)) return false;
+  if (!schedule) return true;
+  if (!Number.isFinite(requestAtMs)) return false;
   const parts = getKstParts(requestAtMs);
   if (!parts) return false;
 
@@ -108,7 +116,7 @@ export function formatActivityHours(schedule: Pick<ActivitySchedule, "startHour"
 }
 
 export function formatActivitySchedule(schedule: ActivitySchedule | null) {
-  if (!schedule) return "미설정";
+  if (!schedule) return "매일 24시간 (미설정)";
   return `${formatActivityDays(schedule.days)} ${formatActivityHours(schedule)}`;
 }
 

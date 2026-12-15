@@ -25,8 +25,8 @@ export type MatchingResult = {
 /**
  * 현장 시/도 + 시/군/구를 활동 가능 지역으로 둔 approved 회원이면서
  * 가입/활동 목적이 'perform'(수행 목적) 또는 'both'(모두 목적)이고
- * 탈퇴 처리되지 않았으며, 의뢰 요청시각(KST)이 본인 활동 요일·시간대에 포함되는 회원만 조회합니다.
- * 활동 요일·시간대가 없거나 유효하지 않은 회원은 담당지역이 맞아도 제외됩니다.
+ * 탈퇴 처리되지 않았으며, 의뢰 요청시각(KST)이 본인 푸시 수신 요일·시간대에 포함되는 회원만 조회합니다.
+ * 수신 요일·시간대를 설정하지 않았거나 유효하지 않은 회원은 매일 24시간 수신으로 간주해 포함합니다.
  *
  * 앱 푸시 알림 수신 대상 조회이므로 인원 수 제한 없이 조건에 맞는 모든 회원을 반환합니다(의뢰자 본인 제외).
  */
@@ -73,7 +73,7 @@ export async function findMatchingMembers(
     .in("id", ids);
 
   if (profileError && (profileError.code === "42703" || profileError.code === "PGRST204")) {
-    console.warn("[matching] 활동 요일·시간대 컬럼이 없어 모든 회원을 미설정으로 간주합니다.");
+    console.warn("[matching] 활동 요일·시간대 컬럼이 없어 모든 회원을 매일 24시간 수신(미설정)으로 간주합니다.");
     const retry = await admin
       .from("profiles")
       .select("id, status, activity_purpose, base_location")

@@ -46,7 +46,7 @@ export function ActivitySchedulePicker({
     <div className="space-y-3">
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-sm font-bold text-[#092044]">활동 요일</span>
+          <span className="text-sm font-bold text-[#092044]">푸시 수신 요일</span>
           <div className="flex gap-1.5">
             <button
               type="button"
@@ -91,7 +91,7 @@ export function ActivitySchedulePicker({
 
       <div>
         <div className="mb-1.5 flex items-center justify-between gap-2">
-          <span className="text-sm font-bold text-[#092044]">활동 시간대 (한국 시간)</span>
+          <span className="text-sm font-bold text-[#092044]">푸시 수신 시간대 (한국 시간)</span>
           <button
             type="button"
             disabled={disabled}
@@ -103,7 +103,7 @@ export function ActivitySchedulePicker({
         </div>
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           <select
-            aria-label="활동 시작 시각"
+            aria-label="푸시 수신 시작 시각"
             disabled={disabled}
             value={value.startHour}
             onChange={(event) => onChange({ ...value, startHour: Number(event.target.value) })}
@@ -117,7 +117,7 @@ export function ActivitySchedulePicker({
           </select>
           <span className="text-sm font-bold text-[#5c6d7e]">~</span>
           <select
-            aria-label="활동 종료 시각"
+            aria-label="푸시 수신 종료 시각"
             disabled={disabled}
             value={value.endHour}
             onChange={(event) => onChange({ ...value, endHour: Number(event.target.value) })}
@@ -144,9 +144,9 @@ export function ActivitySchedulePicker({
             {overnight ? " · 선택한 요일 밤에 시작해 다음 날 새벽까지 이어지는 시간대입니다." : null}
           </>
         ) : value.days.length === 0 ? (
-          "활동 요일을 1개 이상 선택해 주세요."
+          "수신 요일을 1개 이상 선택해 주세요."
         ) : (
-          "시작과 종료 시각이 같을 수 없습니다. 24시간 활동은 '24시간'을 눌러 주세요."
+          "시작과 종료 시각이 같을 수 없습니다. 24시간 수신은 '24시간'을 눌러 주세요."
         )}
       </div>
     </div>

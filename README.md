@@ -15,7 +15,7 @@ nuo-support/
 │   ├── me/                      내 정보, 로그아웃
 │   ├── jobs/page.tsx            내 지역 의뢰 / 내가 올린 의뢰
 │   ├── jobs/new/                의뢰 등록 (승인 회원)
-│   ├── jobs/[id]/               수락 페이지. 선착순 1명
+│   ├── jobs/[id]/               의뢰 상세·작업희망 신청·지원자 선택
 │   ├── admin/                   승인·거절, 배너 수정
 │   └── actions/                 가입, 의뢰, 수락, 관리자 서버 액션
 ├── components/                  하단 탭, 지역 선택, 배너 슬롯, 승인 잠금
@@ -51,7 +51,7 @@ npm run dev
 ## 동작
 
 - 가입 직후 `profiles.status`는 `pending`입니다. 트리거와 화면, RLS, `accept_job`이 모두 승인 전 등록·수락을 막습니다.
-- 프리랜서 업체명은 `프리랜서`로 저장되고, 선착순 안내 이름은 담당자 이름을 씁니다.
+- 프리랜서 업체명은 `프리랜서`로 저장되고, 작업희망 목록 표시 이름은 담당자 이름을 씁니다.
 - 의뢰 등록 시 `matching_members(시/도, 시/군/구)`가 그 지역을 활동 지역으로 둔 `approved` 회원만 고릅니다.
 - 작업자의 `작업희망`은 `apply_for_job`으로 `job_applications`(pending)만 기록합니다. 지원자가 1명이어도 자동 매칭되지 않으며, 의뢰자가 `select_job_applicant`로 직접 선택할 때만 `matched` 전환과 매칭 완료 알림이 발생합니다. 선착순 `accept_job`은 `supabase/migrate-disable-instant-accept.sql`로 실행 권한이 회수됩니다.
 - 지원자는 매칭 확정 전(pending·의뢰 open)에만 cancel_job_application으로 본인 지원을 취소(삭제)할 수 있으며, 이 함수는 supabase/migrate-cancel-job-application.sql을 SQL Editor에서 1회 실행해 반영합니다(미반영이어도 서버 액션 보조 경로로 동작). 매칭 확정 시 선정되지 않은 지원자에게는 매칭이 마감되었습니다 푸시가 발송됩니다.

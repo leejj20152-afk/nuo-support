@@ -46,7 +46,7 @@ export function JobForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const minVisit = useMemo(() => seoulInputValue(), []);
   const sigunguList = isSido(sido) ? REGIONS[sido] : [];
 
-  // 지역·의뢰 요청시간 변경 시 앱 푸시 수신 대상(수행·모두 목적 + 활동 요일·시간대 일치 승인 회원) 인원 수를 참고용으로 조회
+  // 지역·의뢰 요청시간 변경 시 앱 푸시 수신 대상(수행·모두 목적 + 푸시 수신 요일·시간대 일치 승인 회원) 인원 수를 참고용으로 조회
   useEffect(() => {
     if (!sido || !sigungu || (!isUrgent && !visitLocal)) {
       return;
@@ -272,8 +272,8 @@ export function JobForm({ onSubmitted }: { onSubmitted?: () => void }) {
               ) : null}
               <p className="text-xs leading-5 text-[#5c6d7e]">
                 {isUrgent
-                  ? "당일긴급은 의뢰 등록 시각을 요청시간으로 보고, 지금이 활동 요일·시간대인 회원에게만 앱 푸시 알림이 발송됩니다."
-                  : "희망 방문 일시가 활동 요일·시간대에 포함되는 회원에게만 앱 푸시 알림이 발송됩니다."}
+                  ? "당일긴급은 의뢰 등록 시각을 요청시간으로 보고, 지금이 푸시 수신 요일·시간대인 회원(미설정 회원은 매일 24시간 수신)에게 앱 푸시 알림이 발송됩니다."
+                  : "희망 방문 일시가 푸시 수신 요일·시간대에 포함되는 회원(미설정 회원은 매일 24시간 수신)에게 앱 푸시 알림이 발송됩니다."}
               </p>
             </div>
           </Field>
@@ -363,7 +363,7 @@ export function JobForm({ onSubmitted }: { onSubmitted?: () => void }) {
             </div>
             <p className="mt-1 text-[11px] leading-4 text-[#5c6d7e]">
               의뢰를 등록하면 선택 지역에서 활동하는 <strong className="text-[#092044]">수행·모두 목적 승인 회원</strong> 전원에게
-              앱 푸시 알림이 자동으로 발송됩니다. 의뢰 요청시간이 <strong className="text-[#092044]">활동 요일·시간대</strong>에
+              앱 푸시 알림이 자동으로 발송됩니다. 의뢰 요청시간이 <strong className="text-[#092044]">푸시 수신 요일·시간대</strong>에
               포함되는 회원이 대상이며, 본인은 제외됩니다. 인원 수 제한과 이용료는 없습니다.
             </p>
             <p className="mt-1 text-[11px] leading-4 text-[#5c6d7e]">

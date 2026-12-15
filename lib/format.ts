@@ -16,9 +16,12 @@ export function subjectParticle(word: string) {
   return (code - 0xac00) % 28 === 0 ? "가" : "이";
 }
 
-export function alreadyAcceptedMessage(label: string) {
-  const name = label.trim() || "다른 회원";
-  return `${name}${subjectParticle(name)} 이미 수락하였습니다`;
+/**
+ * 이미 매칭이 확정된 의뢰를 열었을 때의 안내 문구.
+ * 선정되지 않은 지원자·다른 회원에게는 선정 업체명을 알리지 않습니다(푸시 문구와 동일한 수준).
+ */
+export function alreadyMatchedMessage() {
+  return "다른 업체로 매칭이 확정되었습니다";
 }
 
 export function displayLabel(memberType: MemberType, companyName: string, contactName: string) {

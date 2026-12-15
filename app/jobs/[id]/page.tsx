@@ -9,7 +9,7 @@ import { JobRatingCard } from "@/components/job-rating-card";
 import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
-import { alreadyAcceptedMessage, formatPhone, formatVisit, formatWon, shortSido } from "@/lib/format";
+import { alreadyMatchedMessage, formatPhone, formatVisit, formatWon, shortSido } from "@/lib/format";
 import { getJobDetail, hasViewerApplied, listJobApplicants } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
 import type { IdPhotoKind, JobApplicant, JobDetail, MemberStatus, WorkerRatingStats } from "@/lib/types";
@@ -133,7 +133,7 @@ function JobBody({
   const canFinish = job.isAccepter && job.status === "matched" && !job.completedAt;
   const lateMessage =
     displayStatus === "matched" && !job.isRequester && !job.isAccepter
-      ? alreadyAcceptedMessage(job.accepterLabel || "다른 회원")
+      ? alreadyMatchedMessage()
       : null;
 
   return (

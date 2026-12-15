@@ -8,7 +8,7 @@ export function SetupGuide({ schemaMissing = false }: { schemaMissing?: boolean 
         description={
           schemaMissing
             ? "Supabase에는 접속했지만 테이블이 없습니다. SQL Editor에서 schema.sql을 실행해 주세요."
-            : "누오서포트는 Supabase 인증과 데이터베이스가 연결된 뒤에 가입·의뢰·선착순 수락이 동작합니다."
+            : "누오서포트는 Supabase 인증과 데이터베이스가 연결된 뒤에 가입·의뢰·작업희망 신청·매칭이 동작합니다."
         }
       />
       <ol className="space-y-3 px-4 pt-4 text-sm leading-6 text-[#122033]">

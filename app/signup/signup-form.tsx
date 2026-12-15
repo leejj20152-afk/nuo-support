@@ -188,7 +188,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               activitySchedule.endHour,
             )
           ) {
-            setError("활동 요일을 1개 이상 선택하고, 시작·종료 시각이 다른 활동 시간대를 설정해 주세요.");
+            setError("푸시 수신 요일을 1개 이상 선택하고, 시작·종료 시각이 다른 수신 시간대를 설정해 주세요.");
             return;
           }
           if (!hasSeenSignupPurposeNotice()) {
@@ -817,19 +817,19 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               <RegionPicker value={regions} onChange={setRegions} />
             </section>
 
-            {/* 2-1. 활동 요일 · 시간대 설정 카드 */}
+            {/* 2-1. 푸시 알림 수신 요일 · 시간대 설정 카드 */}
             <section className="overflow-hidden space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-4 sm:p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-                  활동 요일 · 시간대
+                  푸시 알림 수신 요일 · 시간대
                 </h2>
                 <span className="rounded-md border border-[#c89516]/40 bg-[#fdf8ed] px-2 py-0.5 text-[11px] font-bold text-[#092044]">
-                  필수
+                  기본 매일 24시간
                 </span>
               </div>
               <ActivitySchedulePicker value={activitySchedule} onChange={setActivitySchedule} />
               <p className="text-xs leading-5 text-[#5c6d7e]">
-                의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 설정한 요일·시간대에 포함될 때만 활동 지역 의뢰 푸시 알림을 받습니다. 가입 후 내 정보에서 변경할 수 있습니다.
+                의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 설정한 요일·시간대에 포함될 때만 활동 지역 의뢰 푸시 알림을 받습니다. 기본값은 매일 24시간이며, 가입 후 내 정보에서 언제든 변경할 수 있습니다.
               </p>
             </section>
             </>

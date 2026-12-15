@@ -334,13 +334,13 @@ export function parseJob(input: {
 
 export function parseActivitySchedule(input: { days: unknown; startHour: unknown; endHour: unknown }) {
   if (!Array.isArray(input.days) || input.days.length === 0) {
-    return { ok: false as const, message: "활동 요일을 1개 이상 선택해 주세요." };
+    return { ok: false as const, message: "푸시 수신 요일을 1개 이상 선택해 주세요." };
   }
   const schedule = normalizeActivitySchedule(input.days, input.startHour, input.endHour);
   if (!schedule) {
     return {
       ok: false as const,
-      message: "활동 시간대를 다시 선택해 주세요. 시작과 종료 시각은 같을 수 없습니다.",
+      message: "푸시 수신 시간대를 다시 선택해 주세요. 시작과 종료 시각은 같을 수 없습니다.",
     };
   }
   return { ok: true as const, value: schedule };

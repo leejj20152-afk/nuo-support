@@ -764,7 +764,7 @@ export async function updateMyActivitySchedule(input: { days: number[]; startHou
 
   const admin = createAdminClient();
   if (!admin) {
-    return { ok: false as const, message: "활동 시간 저장 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요." };
+    return { ok: false as const, message: "푸시 수신 시간 저장 설정이 준비되지 않았습니다. 관리자에게 문의해 주세요." };
   }
 
   const { data, error } = await admin
@@ -779,7 +779,7 @@ export async function updateMyActivitySchedule(input: { days: number[]; startHou
       ok: false as const,
       message: isMissingActivityScheduleCol(error.message, error.code)
         ? "DB 마이그레이션(supabase/migrate-activity-schedule-job-refs.sql)을 먼저 실행해 주세요."
-        : "활동 요일·시간대 저장 중 오류가 발생했습니다.",
+        : "푸시 수신 요일·시간대 저장 중 오류가 발생했습니다.",
     };
   }
   if (!data || data.length === 0) {

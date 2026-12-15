@@ -32,7 +32,7 @@ function isMissingColumnError(message?: string, code?: string) {
   return code === "42703" || code === "PGRST204" || Boolean(message?.includes("notified_count"));
 }
 
-/** 앱 푸시 수신 대상(해당 지역·활동 시간대 담당자)을 찾습니다. 조회 실패는 빈 목록으로 처리해 의뢰 흐름을 막지 않습니다. */
+/** 앱 푸시 수신 대상(해당 지역·푸시 수신 시간대 담당자)을 찾습니다. 조회 실패는 빈 목록으로 처리해 의뢰 흐름을 막지 않습니다. */
 async function findPushTargets(job: Pick<Job, "sido" | "sigungu" | "requester_id" | "visit_at" | "created_at">, urgentNow = false) {
   try {
     const requestAtMs = urgentNow ? Date.now() : resolveJobRequestAtMs(job.visit_at, job.created_at);
