@@ -32,25 +32,43 @@ function jobPath(jobId: string) {
 
 export type JobOpenedReason = "new" | "reopened" | "fee_changed";
 
-function openedPushPayload(job: Pick<Job, "id" | "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">, reason: JobOpenedReason) {
-  const region = `${shortSido(job.sido)} ${job.sigungu}`.trim();
-  const feeText = typeof job.fee === "number" && job.fee > 0 ? `${job.fee.toLocaleString()}원` : "금액 협의";
-  const detail = clip(job.description, 60);
-  const title =
-    reason === "reopened"
-      ? "의뢰가 다시 열렸습니다"
-      : reason === "fee_changed"
-        ? "의뢰 금액이 조정되었습니다"
-        : "새 의뢰가 도착했습니다";
-  // 가맹점 정보 보호: 업체명·연락처·상세주소는 푸시에 싣지 않고, 확인은 앱 상세 화면에서만 합니다.
-  const body = [
-    `${region} · ${clip(job.work_type, 30) || "기타작업"}`,
-    `희망일 ${formatVisit(job.visit_at)} · ${feeText}`,
-    ...(detail ? [detail] : []),
-  ].join("\n");
-  return { title, body, url: jobPath(job.id), tag: `job-open-${job.id}` };
+/**
+ * 푸시 본문에 싣는 작업 내용 요약. 의뢰자가 실수로 적은 연락처·이메일은 잠금화면에 노출되지 않도록 가립니다.
+ * (매장명·상세 주소는 의뢰 폼에서 비공개 입력을 안내하며, address_detail 은 푸시에 사용하지 않습니다.)
+ */
+function publicSnippet(text: string, max: number) {
+  const masked = text
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, "")
+    .replace(/(?:\+82[\s-]?)?0\d{1,2}[\s-]?\d{3,4}[\s-]?\d{4}/g, "");
+  return clip(masked, max);
 }
 
+/**
+ * 지역 담당자에게 가는 '의뢰 열림' 푸시 양식.
+ *   제목: 새 의뢰 · 부산 금정구            (재공개: 의뢰 재모집 · …, 금액 조정: 의뢰 금액 조정 · …)
+ *   본문: 설치 · 희망 …(KST) · 280,000원
+ *         작업 내용 요약(최대 60자)
+ *         눌러서 상세 확인 후 작업희망을 신청하세요.
+ *   이동: /jobs/{id} (로그인 전이면 /login?next=/jobs/{id} → 로그인 후 같은 의뢰 상세로 복귀)
+ */
+export function openedPushPayload(
+  job: Pick<Job, "id" | "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">,
+  reason: JobOpenedReason,
+) {
+  const region = `${shortSido(job.sido)} ${job.sigungu}`.trim();
+  const feeText = typeof job.fee === "number" && job.fee > 0 ? `${job.fee.toLocaleString("ko-KR")}원` : "금액 협의";
+  const detail = publicSnippet(job.description ?? "", 60);
+  const prefix = reason === "reopened" ? "의뢰 재모집" : reason === "fee_changed" ? "의뢰 금액 조정" : "새 의뢰";
+  // 가맹점 정보 보호: 업체명·연락처·상세주소는 푸시에 싣지 않고, 확인은 앱 상세 화면에서만 합니다.
+  const visit = formatVisit(job.visit_at);
+  const visitText = visit === "당일긴급" ? "당일긴급" : `희망 ${visit}`;
+  const body = [
+    `${clip(job.work_type, 30) || "기타작업"} · ${visitText} · ${feeText}`,
+    ...(detail ? [detail] : []),
+    "눌러서 상세 확인 후 작업희망을 신청하세요.",
+  ].join("\n");
+  return { title: `${prefix} · ${region}`, body, url: jobPath(job.id), tag: `job-open-${job.id}` };
+}
 function modeFromBroadcast(result: PushBroadcastResult): NotifyMode {
   if (result.mode === "sent") return "sent";
   if (result.mode === "empty") return result.targetCount === 0 ? "empty" : "skipped";
