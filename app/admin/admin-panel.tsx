@@ -17,12 +17,11 @@ import {
   formatDateDot,
   formatLandlineOrPhone,
   formatPhone,
-  formatWon,
   normalizeBusinessNumber,
   shortSido,
 } from "@/lib/format";
 import { crewStatusLabel, type CrewMemberRecord } from "@/lib/crew";
-import { activityPurposeLabel } from "@/lib/points-constants";
+import { activityPurposeLabel } from "@/lib/activity-purpose";
 import type {
   AdDurationMonths,
   AdPermission,
@@ -523,10 +522,6 @@ function MemberCard({
         <div className="flex justify-between gap-3">
           <dt className="text-[#5c6d7e]">가입 목적</dt>
           <dd className="text-right font-semibold text-[#092044]">{activityPurposeLabel(member.activity_purpose)}</dd>
-        </div>
-        <div className="flex justify-between gap-3">
-          <dt className="text-[#5c6d7e]">보유 포인트</dt>
-          <dd className="text-right font-bold tabular-nums text-[#092044]">{formatWon(member.points)}P</dd>
         </div>
       </dl>
       <p className="mt-3 text-xs leading-5 text-[#5c6d7e]">

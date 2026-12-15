@@ -7,7 +7,7 @@ import { findActiveBusinessOwner, insertCrewMembership, listOwnerRegions } from 
 import { ID_PHOTO_BUCKET, uploadIdPhotoForUser, validateIdPhotoFile } from "@/lib/id-photo";
 import { nowKstIso } from "@/lib/kst";
 import { notifyAdminsOfPendingSignup, notifyOwnerOfCrewApplication } from "@/lib/notifications";
-import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
+import { isActivityPurpose } from "@/lib/activity-purpose";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
@@ -499,7 +499,6 @@ function isMissingExtendedProfileCol(message: string, code?: string) {
     message.includes("company_address") ||
     message.includes("id_photo_kind") ||
     message.includes("activity_purpose") ||
-    message.includes("points") ||
     message.includes("id_photo_path")
   );
 }
@@ -516,7 +515,6 @@ async function ensureProfile(
     id: userId,
     member_type: value.memberType,
     activity_purpose: value.activityPurpose,
-    points: INITIAL_SIGNUP_POINTS,
     id_photo_path: idPhotoPath,
     id_photo_kind: value.idPhotoKind,
     job_title: value.jobTitle,
@@ -543,8 +541,7 @@ async function ensureProfile(
         id: userId,
         member_type: value.memberType,
         activity_purpose: value.activityPurpose,
-        points: INITIAL_SIGNUP_POINTS,
-        id_photo_path: idPhotoPath,
+            id_photo_path: idPhotoPath,
         company_name: value.companyName,
         contact_name: value.contactName,
         phone: value.phone,
@@ -698,7 +695,7 @@ const PROFILE_UPDATE_REJECTIONS: Record<string, string> = {
 
 /**
  * 내 정보에서 본인 연락처·주소·활동 지역을 수정합니다.
- * 최초 가입 시 등록한 업체명·사업자번호와 회원 유형·승인 상태·포인트·관리자 여부는 바꾸지 않으며,
+ * 최초 가입 시 등록한 업체명·사업자번호와 회원 유형·승인 상태·관리자 여부는 바꾸지 않으며,
  * update_my_profile RPC가 auth.uid() 본인 행만 갱신합니다.
  */
 export async function updateMyProfile(input: {
@@ -750,7 +747,7 @@ export async function updateMyProfile(input: {
 }
 
 /**
- * 내 정보에서 활동 요일·시간대를 저장합니다. 알림톡 수신 대상 선정 시 의뢰 요청시각(KST)과 대조됩니다.
+ * 내 정보에서 활동 요일·시간대를 저장합니다. 푸시 알림 수신 대상 선정 시 의뢰 요청시각(KST)과 대조됩니다.
  */
 export async function updateMyActivitySchedule(input: { days: number[]; startHour: number; endHour: number }) {
   if (!isSupabaseConfigured()) {
@@ -931,7 +928,7 @@ export async function signOut() {
 
 /**
  * 회원 본인 탈퇴 처리 액션.
- * - 알림톡 수신 대상(matching_members / profile_regions) 및 대기 중 작업희망 신청에서 즉시 제외
+ * - 푸시 알림 수신 대상(matching_members / profile_regions) 및 대기 중 작업희망 신청에서 즉시 제외
  * - 매칭 전(open) 본인 등록 의뢰 정리, 기존 진행·완료·정산·분쟁 이력은 외래키 오류 없이 '탈퇴회원' 표기로 보존
  * - 스토리지 등록 이미지(증명사진/로고) 삭제 + Auth 계정 잠금·이메일 해제 + 세션 로그아웃 처리
  */
@@ -1003,24 +1000,15 @@ export async function withdrawMyAccount(input: { confirmText: string; reason?: s
         .eq("status", "open");
     }
 
-    // 3) 활동 가능 지역 전체 삭제 (알림톡 수신 대상 즉시 제외)
+    // 3) 활동 가능 지역 전체 삭제 (푸시 알림 수신 대상 즉시 제외)
     await admin.from("profile_regions").delete().eq("profile_id", userId);
 
     // 4) 슬라이드 광고 및 광고 권한 비활성화
     await admin.from("ad_slides").update({ active: false }).eq("owner_id", userId);
     await admin.from("ad_permissions").update({ enabled: false }).eq("profile_id", userId);
 
-    // 5) 잔여 포인트 소멸 원장 기록
-    if (session.profile.points > 0) {
-      await admin.from("point_transactions").insert({
-        profile_id: userId,
-        job_id: null,
-        amount: -session.profile.points,
-        balance_after: 0,
-        reason: "account_withdrawal",
-        created_at: nowKstIso(),
-      });
-    }
+    // 5) 푸시 알림 구독 삭제 (탈퇴 후 어떤 기기로도 알림이 발송되지 않도록 정리)
+    await admin.from("push_subscriptions").delete().eq("profile_id", userId);
 
     // 6) 고유 제약 조건을 만족하는 비식별 대체 휴대폰 번호 생성 (기존 휴대폰 번호 해제)
     let placeholderPhone = `019${String(Math.floor(Math.random() * 100_000_000)).padStart(8, "0")}`;
@@ -1051,7 +1039,6 @@ export async function withdrawMyAccount(input: { confirmText: string; reason?: s
         status: "rejected",
         activity_purpose: "request",
         is_admin: false,
-        points: 0,
         id_photo_path: null,
         business_number: null,
         company_phone: null,

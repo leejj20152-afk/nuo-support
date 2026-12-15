@@ -20,9 +20,9 @@ nuo-support/
 │   └── actions/                 가입, 의뢰, 수락, 관리자 서버 액션
 ├── components/                  하단 탭, 지역 선택, 배너 슬롯, 승인 잠금
 ├── lib/
-│   ├── solapi.ts                알림톡 발송. 키 없으면 dry-run
+│   ├── push.ts                  웹 푸시 발송(개별·일괄, 만료 구독 정리, 중복 방지)
 │   ├── matching.ts              지역+승인 회원 조회
-│   ├── notifications.ts         의뢰 등록/수락 알림 문구
+│   ├── notifications.ts         의뢰 등록/매칭/취소 앱 푸시 알림 문구
 │   ├── regions.ts               시/도 · 시/군/구
 │   └── supabase/                브라우저 세션용 서버 클라이언트, 서비스 롤
 ├── proxy.ts                     로그인 세션 쿠키 갱신
@@ -55,40 +55,18 @@ npm run dev
 - 의뢰 등록 시 `matching_members(시/도, 시/군/구)`가 그 지역을 활동 지역으로 둔 `approved` 회원만 고릅니다.
 - 작업자의 `작업희망`은 `apply_for_job`으로 `job_applications`(pending)만 기록합니다. 지원자가 1명이어도 자동 매칭되지 않으며, 의뢰자가 `select_job_applicant`로 직접 선택할 때만 `matched` 전환과 매칭 완료 알림이 발생합니다. 선착순 `accept_job`은 `supabase/migrate-disable-instant-accept.sql`로 실행 권한이 회수됩니다.
 - 연락처는 매칭된 의뢰자와 수락자(그리고 관리자)에게만 `get_job_detail`이 돌려줍니다.
-- `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_FROM` 중 하나라도 없으면 예외 없이 서버 콘솔에 `[solapi:dry-run]` 문구가 출력됩니다.
+- 의뢰 알림은 **앱 푸시(웹 푸시)로만** 전달되며 무료입니다. 의뢰를 등록하면 해당 지역(시/도·시/군/구)을 활동 지역으로 둔 `approved`·수행/모두 목적 회원 중 의뢰 요청시각이 본인 활동 요일·시간대에 포함되는 회원 전원(의뢰자 본인 제외, 인원 제한 없음)에게 푸시가 발송됩니다. 푸시 발송은 응답 이후(`after()`)에 처리되어 발송 실패가 의뢰 등록·상태 변경을 되돌리지 않습니다.
+- 알림을 받으려면 회원이 기기에서 푸시 알림 허용을 켜야 합니다(`내 정보 > 푸시 알림`). 구독은 `push_subscriptions`에 저장되고, 404/410/401/403 응답을 받은 만료 구독은 자동 삭제됩니다.
 
-### 알림톡 템플릿
+### 푸시 알림 설정
 
-템플릿 원문(본문·변수·버튼)은 `lib/alimtalk-templates.ts` 한 곳에서 관리합니다.
-
-| 용도 | 환경변수 | 변수 |
-| --- | --- | --- |
-| 신규 의뢰 접수 | `SOLAPI_NUO_TPL_JOB_OPEN` | `#{의뢰업체}` `#{연락처}` `#{의뢰지역}` `#{작업희망일}` `#{의뢰유형}` `#{의뢰내용}` `#{의뢰금액}` `#{의뢰번호}` |
-| 작업자 매칭 완료 | `SOLAPI_NUO_TPL_JOB_MATCHED` | `#{의뢰업체명}` `#{의뢰자전화번호}` `#{의뢰자명}` `#{작업희망자명}` `#{의뢰번호}` |
-
-두 템플릿 모두 본문 하단과 `의뢰 상세 보기` 웹링크 버튼에 `https://nuo.positkorea.co.kr/jobs/#{의뢰번호}` 가 들어갑니다.
-
-발송 직전 솔라피에서 템플릿을 조회해 `SOLAPI_NUO_PF_ID` 채널 소속이고 `APPROVED` 이며 본문이 `lib/alimtalk-templates.ts` 와 같을 때만 알림톡으로 보냅니다. 새 템플릿이 미승인·구버전이면 같은 본문을 LMS로 대체 발송합니다(`SOLAPI_LMS_FALLBACK=off` 로 끌 수 있음). 완료·취소 알림은 승인 템플릿이 없어 서버 로그로만 남습니다.
-
-```bash
-node scripts/solapi-templates.mjs list            # 등록 템플릿·승인 상태·변수 조회 (ID 마스킹)
-node scripts/solapi-templates.mjs create open     # 원문으로 템플릿 등록, ID는 .env.solapi-nuo-open 에 저장
-node scripts/solapi-templates.mjs inspect open    # 카카오 검수 요청
-```
-
-#### 채널·템플릿 분리 (포스IT코리아 채널 사용 금지)
+`npx web-push generate-vapid-keys` 로 키를 만들어 아래 환경변수를 설정합니다. 값은 저장소에 커밋하지 않습니다.
 
 | 키 | 역할 |
 | --- | --- |
-| `SOLAPI_API_KEY`, `SOLAPI_API_SECRET` | 솔라피 API 인증. 없으면 dry-run |
-| `SOLAPI_FROM` | 발신번호(숫자만). 없으면 dry-run |
-| `SOLAPI_NUO_PF_ID` | **누오서포트 전용** 카카오 발신프로필 ID |
-| `SOLAPI_NUO_TPL_JOB_OPEN` | 위 채널에서 승인된 신규 의뢰 접수 템플릿 ID (의뢰 등록·요청중 금액 조정 재발송·매칭 취소 재공개에 사용) |
-| `SOLAPI_NUO_TPL_JOB_MATCHED` | 위 채널에서 승인된 작업자 매칭 완료 템플릿 ID |
-| `SOLAPI_BLOCKED_PF_IDS`, `SOLAPI_BLOCKED_TEMPLATE_IDS` | (선택) 사용 금지 채널/템플릿 ID 목록(쉼표). 새 설정과 같으면 발송 차단 |
-| `SOLAPI_LMS_FALLBACK` | `off` 면 새 템플릿 미승인·거절 시 LMS 대체 발송 안 함 |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | 웹 푸시 VAPID 키. 없으면 푸시를 보내지 않고 서버 로그에 오류만 남깁니다(의뢰 등록은 정상) |
+| `VAPID_SUBJECT` | (선택) `mailto:` 또는 `https:` 주소. 미지정 시 앱 URL 사용 |
 
-- 기존 `SOLAPI_PF_ID`, `SOLAPI_TPL_JOB_*` 는 더 이상 발송에 쓰이지 않습니다. 남아 있어도 새 키 값과 같으면 차단하는 비교용으로만 읽습니다.
-- `SOLAPI_NUO_PF_ID` / `SOLAPI_NUO_TPL_JOB_*` 가 비었거나 구 채널·구 템플릿과 같거나 템플릿이 다른 채널 소속이면 알림톡·LMS 모두 보내지 않고 `[solapi] ... 알림톡 발송 차단` 오류 로그를 남깁니다. 이때 의뢰 등록은 유지되며 선차감된 건당 30P는 즉시 환불됩니다.
-- 요청중 의뢰 금액 조정 후 재발송도 같은 `open` 템플릿·변수로 동작하고, 실제 발송 성공 건만 건당 30P가 차감됩니다.
-```
+- `lib/push.ts`의 `sendPushToProfiles` 가 구독을 묶음 조회하고 동시 실행 수를 제한해 발송하며, 기기별 오류를 격리합니다. 수신 대상이 0명이어도 예외 없이 종료합니다.
+- 같은 의뢰·같은 사유의 중복 호출은 같은 회원에게 다시 보내지 않습니다(서버 인스턴스 단위 보호 + 기기 알림 `tag` 병합).
+- 과거 알림톡·포인트 기능의 DB 컬럼/테이블(`profiles.points`, `point_transactions` 등)은 이력 보존을 위해 남겨 두었으며 앱에서는 사용하지 않습니다.

@@ -182,7 +182,7 @@ const ADMIN_DELETE_REJECTIONS: Record<string, string> = {
 
 /**
  * 관리자 전용 의뢰 영구삭제. 상태(요청중·진행중·완료)와 관계없이 jobs 행과 작업희망·평점을 삭제하고,
- * 포인트 원장은 job 연결만 해제해 보존합니다. 삭제 시점 스냅샷은 admin_job_deletions에 남습니다.
+ * 별점 기록 원장은 job 연결만 해제해 보존합니다. 삭제 시점 스냅샷은 admin_job_deletions에 남습니다.
  */
 export async function adminDeleteJob(jobId: string, confirmText: string, reason?: string) {
   const session = await getSessionContext({ includeRegions: false });

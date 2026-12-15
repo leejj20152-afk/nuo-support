@@ -7,9 +7,9 @@ import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * 알림톡 수신 가능 인원 조회.
+ * 앱 푸시 알림 수신 대상 인원 조회(참고용 · 발송 인원 설정 없음).
  * - 신규 의뢰: sido, sigungu + visitLocal(희망 방문 일시, KST) 또는 urgent=1(당일긴급 = 지금)
- * - 기존 의뢰 재발송: jobId (본인 의뢰의 지역·요청시각을 서버에서 사용)
+ * - 기존 의뢰 재알림: jobId (본인 의뢰의 지역·요청시각을 서버에서 사용)
  */
 export async function GET(request: Request) {
   const session = await getSessionContext({ includeRegions: false });
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   if (jobId) {
     const admin = createAdminClient();
     if (!admin) {
-      return NextResponse.json({ ok: true, count: 0, regionCount: 0, skipped: true, myPoints: session.profile.points });
+      return NextResponse.json({ ok: true, count: 0, regionCount: 0, skipped: true });
     }
     const { data: job } = await admin
       .from("jobs")
@@ -62,6 +62,5 @@ export async function GET(request: Request) {
     count: matched.members.length,
     regionCount: matched.regionMatchedCount,
     skipped: matched.skipped,
-    myPoints: session.profile.points,
   });
 }

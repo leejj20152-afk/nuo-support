@@ -9,7 +9,6 @@ import { Notice } from "@/components/ui";
 import { listMyRequestedJobs, listMyWorkedJobs, listRegionJobs } from "@/lib/data";
 import { getJobsAdSlides, getMyAdPermission } from "@/lib/ads";
 import { isRequestSubmissionLocked } from "@/lib/service-settings";
-import { INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
 import { getLocalSessionUserId, getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "내 의뢰" };
@@ -89,7 +88,6 @@ export default async function JobsPage({
             isAdmin={Boolean(session.profile?.is_admin)}
             submissionLocked={submissionLocked}
             memberStatus={session.profile?.status ?? null}
-            initialPoints={session.profile?.points ?? INITIAL_SIGNUP_POINTS}
             initialOpen={compose === "1"}
           />
         </div>

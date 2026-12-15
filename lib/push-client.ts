@@ -3,6 +3,14 @@ export type PushSupport = "supported" | "unsupported" | "ios_needs_install";
 const PUSH_NOTIFICATION_ICON = "/icons/notification-icon-192.png";
 const PUSH_NOTIFICATION_BADGE = "/icons/notification-badge-96.png";
 
+/** 카카오톡·네이버·인스타그램 등 앱 안에서 열린 인앱 브라우저인지 확인합니다(서비스 워커·푸시가 막히는 환경). */
+export function isInAppBrowser() {
+  if (typeof navigator === "undefined") return false;
+  return /KAKAOTALK|NAVER\(inapp|Line\/|FBAN|FBAV|Instagram|DaumApps|; wv\)/i.test(
+    navigator.userAgent,
+  );
+}
+
 export function detectPushSupport(): PushSupport {
   if (typeof window === "undefined") return "unsupported";
   const hasApis = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -79,7 +87,7 @@ export async function enablePush(): Promise<{ ok: boolean; message: string }> {
   }
   await registration
     .showNotification("누오서포트 알림이 켜졌습니다", {
-      body: "작업희망 접수·작업 완료 소식을 이 기기로 알려 드립니다.",
+      body: "새 의뢰·작업희망·매칭 소식을 이 기기로 알려 드립니다.",
       icon: PUSH_NOTIFICATION_ICON,
       badge: PUSH_NOTIFICATION_BADGE,
       tag: "nuo-push-enabled",

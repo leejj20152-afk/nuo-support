@@ -24,7 +24,7 @@ export default async function LoginPage({
       {params.withdrawn === "1" ? (
         <div className="px-4 pt-4">
           <Notice tone="ok">
-            회원 탈퇴가 정상적으로 완료되었습니다. 알림톡 수신 및 매칭 대상에서 제외되었으며 세션이 종료되었습니다.
+            회원 탈퇴가 정상적으로 완료되었습니다. 푸시 알림 수신 및 매칭 대상에서 제외되었으며 세션이 종료되었습니다.
           </Notice>
         </div>
       ) : null}

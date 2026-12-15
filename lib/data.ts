@@ -3,7 +3,7 @@ import "server-only";
 import { unstable_cache } from "next/cache";
 import { normalizeActivitySchedule, type ActivitySchedule } from "@/lib/activity-schedule";
 import { displayLabel } from "@/lib/format";
-import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
+import { isActivityPurpose } from "@/lib/activity-purpose";
 import { compareWorkerRatingDesc, EMPTY_WORKER_RATING_STATS } from "@/lib/rating-utils";
 import {
   getJobRatingsByJobIds,
@@ -33,10 +33,10 @@ const BANNER_COLUMNS =
   "id, slot, title, body, image_url, link_url, active, updated_at";
 
 const EXTENDED_MEMBER_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, business_verify_status, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, withdrawn_at, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
+  "id, member_type, activity_purpose, id_photo_path, id_photo_kind, company_name, business_number, business_verify_status, contact_name, phone, company_phone, postcode, company_address, company_address_detail, base_location, withdrawn_at, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
 const MEMBER_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
+  "id, member_type, activity_purpose, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
 
 const LEGACY_MEMBER_COLUMNS =
   "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at, profile_regions(sido, sigungu)";
@@ -1147,56 +1147,6 @@ export async function getMatchedWorkerProfile(
   };
 }
 
-export type PointTransferRow = {
-  id: string;
-  direction: "out" | "in";
-  counterpartLabel: string;
-  amount: number;
-  memo: string | null;
-  createdAt: string;
-};
-
-/** 내 포인트 이관 내역 (보낸·받은 건). point_transfers RLS로 본인 관련 행만 조회됩니다. */
-export async function listMyPointTransfers(userId: string, limit = 30) {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("point_transfers")
-    .select("id, sender_id, recipient_id, sender_label, recipient_label, amount, memo, created_at")
-    .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) {
-    const schemaMissing = error.code === "42P01" || error.code === "PGRST205";
-    return { transfers: [] as PointTransferRow[], schemaMissing };
-  }
-  type Row = {
-    id: string;
-    sender_id: string | null;
-    recipient_id: string | null;
-    sender_label: string;
-    recipient_label: string;
-    amount: number;
-    memo: string | null;
-    created_at: string;
-  };
-  return {
-    transfers: ((data ?? []) as Row[]).map(
-      (row): PointTransferRow => {
-        const outgoing = row.sender_id === userId;
-        return {
-          id: row.id,
-          direction: outgoing ? "out" : "in",
-          counterpartLabel: outgoing ? row.recipient_label : row.sender_label,
-          amount: row.amount,
-          memo: row.memo,
-          createdAt: row.created_at,
-        };
-      },
-    ),
-    schemaMissing: false,
-  };
-}
-
 export type AdminJobRow = {
   id: string;
   sido: string;
@@ -1302,7 +1252,6 @@ export async function listMembers() {
     (error.code === "42703" ||
       error.code === "PGRST204" ||
       error.message.includes("activity_purpose") ||
-      error.message.includes("points") ||
       error.message.includes("id_photo_path"))
   ) {
     const retry = await supabase
@@ -1347,10 +1296,6 @@ export async function listMembers() {
           typeof row.activity_purpose === "string" && isActivityPurpose(row.activity_purpose)
             ? row.activity_purpose
             : "both",
-        points:
-          typeof row.points === "number" && Number.isFinite(row.points)
-            ? row.points
-            : INITIAL_SIGNUP_POINTS,
         id_photo_path: photoPath,
         id_photo_kind: isLogo ? "company_logo" : "id_photo",
         permanently_blocked: typeof row.id === "string" && blockedIds.has(row.id),

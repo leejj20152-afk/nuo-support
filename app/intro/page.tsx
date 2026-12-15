@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { HomeHeroBanner } from "@/components/home-hero";
 import { IntroDemo } from "@/app/intro/intro-demo";
+import { PushPermissionGuide } from "@/components/push-permission-guide";
 
 export const metadata: Metadata = {
   title: "앱 소개",
@@ -17,7 +18,7 @@ const PURPOSES = [
   },
   {
     title: "급한 현장 일손 지원",
-    body: "장애·설치 일정이 겹쳐 손이 모자랄 때 활동 지역 회원들에게 알림이 전송되어 빠르게 작업 희망자를 찾을 수 있습니다.",
+    body: "장애·설치 일정이 겹쳐 손이 모자랄 때 활동 지역 회원들에게 앱 푸시 알림이 전송되어 빠르게 작업 희망자를 찾을 수 있습니다.",
   },
   {
     title: "인력·모집 부담 분담",
@@ -42,7 +43,7 @@ const COLLAB_TYPES = [
 
 const FLOW_STEPS = [
   "의뢰자가 현장 의뢰를 등록합니다.",
-  "알림톡 발송을 선택하면 활동 지역 회원에게 알림이 전송됩니다.",
+  "등록 즉시 활동 지역 회원 전체에게 앱 푸시 알림이 무료로 전송됩니다.",
   "작업 희망자가 작업희망을 신청합니다.",
   "의뢰자가 희망자 중 1곳을 선택·승인하면 매칭됩니다.",
   "매칭된 업체와 단독 소통하며 가맹점 정보와 현장 내용을 주고받습니다.",
@@ -91,7 +92,7 @@ export default function IntroPage() {
         {/* 1. 서비스 취지 및 협업 구조 */}
         <section aria-labelledby="intro-purpose" className="space-y-3">
           <SectionTitle id="intro-purpose">서비스 소개</SectionTitle>
-          {/* 무료 서비스 · 알림톡 이용료 안내 (최상단) */}
+          {/* 100% 무료 · 앱 푸시 알림 안내 (최상단) */}
           <div className="rounded-2xl border-2 border-[#c89516] bg-[#fdf8ed] p-4 shadow-[0_2px_10px_rgba(200,149,22,0.12)]">
             <p className="inline-flex items-center rounded-full bg-[#092044] px-2.5 py-1 text-[11px] font-extrabold text-[#f5d47a]">
               대리점 협업 목적 무료 운영
@@ -100,10 +101,16 @@ export default function IntroPage() {
               누오서포트는 대리점 협업 목적의 무료 현장출동 앱입니다.
             </p>
             <p className="mt-2 break-keep text-[13px] font-medium leading-6 text-[#7a5608]">
-              지역 담당자들에게 작업의뢰에 대한 알림톡 발송을 원할 시{" "}
-              <strong className="font-extrabold text-[#092044]">소정의(건 당 30원) 문자 이용료</strong>가 발생하며,{" "}
-              <strong className="font-extrabold text-[#092044]">알림톡 없이 단순 게재만으로도 의뢰</strong>할 수 있으며,{" "}
-              <strong className="font-extrabold text-[#092044]">알림톡 발송 인원 수는 직접 조정</strong>할 수 있습니다.
+              의뢰를 등록하면{" "}
+              <strong className="font-extrabold text-[#092044]">해당 지역 담당자 전체에게 앱 푸시 알림</strong>이 전달되며,{" "}
+              <strong className="font-extrabold text-[#092044]">의뢰 등록·알림 발송 모두 100% 무료</strong>입니다.
+            </p>
+            <p className="mt-2 break-keep rounded-lg border border-[#c89516]/50 bg-white/80 px-3 py-2 text-[12.5px] font-semibold leading-5 text-[#092044]">
+              🔔 알림을 받으려면 <span className="text-[#946c0a]">푸시 알림 허용을 꼭 켜 두셔야</span> 합니다. 설정 방법은 아래{" "}
+              <a href="#intro-push" className="font-extrabold underline decoration-[#c89516] decoration-2 underline-offset-2">
+                푸시 알림 허용 설정
+              </a>
+              에서 확인하세요.
             </p>
           </div>
 
@@ -240,6 +247,7 @@ export default function IntroPage() {
           <p className="break-keep text-[13px] leading-5 text-[#475569]">
             홈·내 의뢰 목록과 함께, ‘의뢰 발송 → 지역 담당 알림 → 의뢰자 선택·승인’ 과정을 단계별로 눌러 볼 수 있습니다. POS 점검,
             키오스크 설치, 테이블오더 연동, 네트워크 작업 의뢰를 예시로 담았고, 매칭 전에는 가맹점 정보가 가려지는 모습도 확인할 수 있습니다.
+            지역 담당 알림은 실제로는 <strong className="font-bold text-[#092044]">앱 푸시 알림</strong>으로 전달되므로 푸시 알림 허용이 필요합니다.
           </p>
           <p className="break-keep rounded-xl border border-[#e3eaf0] bg-white px-3.5 py-2.5 text-[12px] font-medium leading-5 text-[#5c6d7e]">
             아래 화면은 실제 앱 구동 화면이 아니라 <strong className="font-bold text-[#092044]">흐름 설명을 위해 구성한 예시 화면</strong>입니다.
@@ -276,6 +284,12 @@ export default function IntroPage() {
             카카오톡 등 앱 안에서 열었다면 ‘다른 브라우저로 열기’로 크롬·사파리에서 연 뒤 설치해 주세요. 기종과 브라우저 버전에 따라
             메뉴 이름이 조금 다를 수 있습니다.
           </p>
+        </section>
+
+        {/* 3-1. 푸시 알림 허용 필수 안내 */}
+        <section aria-labelledby="intro-push-title" id="intro-push" className="scroll-mt-4 space-y-3">
+          <SectionTitle id="intro-push-title">푸시 알림 허용 설정 (필수)</SectionTitle>
+          <PushPermissionGuide showAfterSignupNote />
         </section>
 
         {/* 4. 가입하기 */}

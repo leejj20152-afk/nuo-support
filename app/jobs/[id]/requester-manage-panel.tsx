@@ -17,7 +17,6 @@ export function RequesterManagePanel({
   fee,
   sido,
   sigungu,
-  notifiedCount,
 }: {
   jobId: string;
   status: "open" | "matched" | "completed" | "cancelled";
@@ -26,7 +25,6 @@ export function RequesterManagePanel({
   fee: number;
   sido: string;
   sigungu: string;
-  notifiedCount: number;
 }) {
   const router = useRouter();
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -89,7 +87,6 @@ export function RequesterManagePanel({
           fee={fee}
           sido={sido}
           sigungu={sigungu}
-          previousSendCount={notifiedCount}
         />
       ) : null}
 
@@ -122,7 +119,7 @@ export function RequesterManagePanel({
       {confirmOpen ? (
         <ConfirmModal
           title="의뢰 취소 확인"
-          body={"의뢰를 취소하면 앱에서 완전히 삭제됩니다. 취소하시겠습니까?\n(이미 발송 완료된 알림톡 포인트 정산 기록은 유지됩니다.)"}
+          body={"의뢰를 취소하면 앱에서 완전히 삭제됩니다. 취소하시겠습니까?"}
           confirmLabel="의뢰 취소 · 삭제"
           cancelLabel="유지하기"
           danger

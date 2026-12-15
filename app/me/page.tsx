@@ -4,7 +4,6 @@ import { CrewManager } from "@/app/me/crew-manager";
 import { ActivityScheduleCard } from "@/app/me/activity-schedule-card";
 import { IdPhotoCard } from "@/app/me/id-photo-card";
 import { MyActivitySection } from "@/app/me/my-activity-section";
-import { PointTransferCard } from "@/app/me/point-transfer-card";
 import { ProfileEditCard } from "@/app/me/profile-edit-card";
 import { PurposeSelector } from "@/app/me/purpose-selector";
 import { PushNotificationCard } from "@/app/me/push-notification-card";
@@ -16,7 +15,6 @@ import { ADMIN_MENU_GROUPS } from "@/lib/admin-menu";
 import { getMyAdPermission } from "@/lib/ads";
 import {
   getProfileActivitySchedule,
-  listMyPointTransfers,
   listMyRequestedJobs,
   listMyWorkedJobs,
 } from "@/lib/data";
@@ -26,10 +24,9 @@ import {
   formatDateDot,
   formatLandlineOrPhone,
   formatPhone,
-  formatWon,
   shortSido,
 } from "@/lib/format";
-import { ALIMTALK_POINT_COST, activityPurposeLabel } from "@/lib/points-constants";
+import { activityPurposeLabel } from "@/lib/activity-purpose";
 import { getSingleWorkerRatingStats } from "@/lib/ratings";
 import { getSessionContext } from "@/lib/session";
 import { listCrewForMember, listCrewForOwner } from "@/lib/crew-data";
@@ -76,21 +73,20 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule, pointTransfers, ownedCrew, myCrew] =
+  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule, ownedCrew, myCrew] =
     await Promise.all([
     profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
     listMyRequestedJobs(session.user.id, 100),
     listMyWorkedJobs(session.user.id, 100),
     getSingleWorkerRatingStats(session.user.id),
     getProfileActivitySchedule(session.user.id),
-    listMyPointTransfers(session.user.id),
     profile?.business_number ? listCrewForOwner(session.user.id) : Promise.resolve([]),
     listCrewForMember(session.user.id),
   ]);
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
-      <PageHeader title="내 정보" description="등록된 회원 정보, 보유 포인트 및 활동 목적·지역 현황입니다." />
+      <PageHeader title="내 정보" description="등록된 회원 정보 및 활동 목적·지역·푸시 알림 현황입니다." />
       {!profile ? (
         <div className="px-4 pt-4">
           <Notice tone="warn">프로필이 없습니다. Supabase에 schema.sql이 실행됐는지 확인해 주세요.</Notice>
@@ -138,6 +134,9 @@ export default async function MePage() {
             </dl>
           </section>
 
+          {/* 새 의뢰·작업희망·매칭 알림은 모두 앱 푸시로 전달되므로 알림 허용을 가장 먼저 확인하도록 상단에 배치 */}
+          <PushNotificationCard />
+
           <CrewManager owned={ownedCrew} mine={myCrew} />
 
           {/* 본인 업체·연락처·주소지·활동 지역 수정 */}
@@ -157,35 +156,6 @@ export default async function MePage() {
             regions={session.regions.map((region) => ({ sido: region.sido, sigungu: region.sigungu }))}
           />
 
-          {/* 보유 포인트 카드 */}
-          <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-                  보유 포인트
-                </h3>
-                <p className="mt-2 text-2xl font-extrabold tracking-tight tabular-nums text-[#092044]">
-                  {formatWon(profile.points)}
-                  <span className="ml-1 text-base font-bold text-[#c89516]">P</span>
-                </p>
-              </div>
-              <span className="rounded-xl border border-[#c89516]/35 bg-[#fdf8ed] px-3 py-1.5 text-xs font-bold text-[#092044]">
-                알림톡 1건당 {ALIMTALK_POINT_COST}P
-              </span>
-            </div>
-            <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
-              의뢰 등록 시 알림톡 발송을 선택하면 수신 1명(1건)당 {ALIMTALK_POINT_COST}P가 차감되며(매칭 취소 후 재발송 포함, 발송 실패 건은 환불), 알림톡 미발송(앱 의뢰서만 등록) 시 포인트는 차감되지 않습니다.
-            </p>
-          </section>
-
-          {/* 보유 포인트 타 회원 이관 · 이관 내역 */}
-          <PointTransferCard
-            currentPoints={profile.points}
-            canTransfer={profile.status === "approved"}
-            transfers={pointTransfers.transfers}
-            schemaMissing={pointTransfers.schemaMissing}
-          />
-
           {/* 내 작업 별점 · 누적 수행 건수 현황 카드 */}
           <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <div className="flex items-center justify-between gap-2">
@@ -198,7 +168,7 @@ export default async function MePage() {
               <WorkerRatingBadge stats={myRatingStats} size="md" />
             </div>
             <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
-              평점이 높을수록 지역 알림톡 인원 제한 시 우선 선발되며, 의뢰자의 작업희망자 목록 상단에 노출됩니다.
+              평점이 높을수록 의뢰자의 작업희망자 목록 상단에 노출됩니다.
             </p>
           </section>
 
@@ -221,14 +191,11 @@ export default async function MePage() {
           {/* 가입·활동 목적 변경 */}
           <PurposeSelector initialPurpose={profile.activity_purpose} />
 
-          {/* 알림톡 수신 활동 요일·시간대 */}
+          {/* 푸시 알림 수신 활동 요일·시간대 */}
           <ActivityScheduleCard
             initialSchedule={activitySchedule.schedule}
             schemaReady={activitySchedule.schemaReady}
           />
-
-          {/* 작업희망 접수 등 웹 푸시 알림 수신 설정 */}
-          <PushNotificationCard />
 
           {profile.status === "pending" ? (
             <Notice tone="warn">승인 대기 상태입니다. 관리자 승인 완료 후 의뢰 등록과 수락이 가능합니다.</Notice>
@@ -322,7 +289,7 @@ export default async function MePage() {
       </form>
       {profile ? (
         <div className="mt-3 px-4">
-          <WithdrawAccountSection currentPoints={profile.points} />
+          <WithdrawAccountSection />
         </div>
       ) : null}
     </div>

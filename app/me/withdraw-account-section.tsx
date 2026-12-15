@@ -4,9 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { withdrawMyAccount } from "@/app/actions/auth";
-import { formatWon } from "@/lib/format";
 
-export function WithdrawAccountSection({ currentPoints }: { currentPoints: number }) {
+export function WithdrawAccountSection() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -50,7 +49,7 @@ export function WithdrawAccountSection({ currentPoints }: { currentPoints: numbe
           <div>
             <h3 className="text-xs font-extrabold text-[#475569]">계정 해지 · 회원 탈퇴</h3>
             <p className="mt-0.5 text-[11px] text-[#64748b]">
-              탈퇴 시 알림톡 수신 및 활동 대상에서 즉시 제외됩니다.
+              탈퇴 시 푸시 알림 수신 및 활동 대상에서 즉시 제외됩니다.
             </p>
           </div>
           <button
@@ -94,12 +93,7 @@ export function WithdrawAccountSection({ currentPoints }: { currentPoints: numbe
 
             <ul className="mt-3.5 space-y-2 rounded-xl border border-[#f1c4c0] bg-[#fef8f7] p-3.5 text-xs leading-5 text-[#334155]">
               <li>
-                • 탈퇴 즉시 <strong className="font-bold text-[#092044]">알림톡 발송 대상 및 작업희망·매칭 대상</strong>에서 완전히 제외됩니다.
-              </li>
-              <li>
-                • 현재 보유 중인 잔여 포인트(
-                <strong className="font-bold text-[#b42318]">{formatWon(currentPoints)}P</strong>
-                )는 탈퇴와 동시에 전액 소멸되며 복구되지 않습니다.
+                • 탈퇴 즉시 <strong className="font-bold text-[#092044]">푸시 알림 수신 대상 및 작업희망·매칭 대상</strong>에서 완전히 제외됩니다.
               </li>
               <li>
                 • 매칭 전(요청중) 등록 의뢰 및 대기 중 작업희망 신청은 자동 정리되며, 이미 매칭·완료된 거래 및 정산·분쟁 증빙 이력은 외래키 훼손 없이 <strong className="font-bold text-[#092044]">탈퇴회원</strong>으로 안전하게 보존됩니다.
@@ -118,7 +112,7 @@ export function WithdrawAccountSection({ currentPoints }: { currentPoints: numbe
                   onChange={(e) => setAgreed(e.target.checked)}
                   className="mt-0.5 h-4 w-4 accent-[#b42318]"
                 />
-                <span>위 안내 사항(잔여 포인트 소멸 및 계정 비활성화)을 모두 확인했으며 동의합니다.</span>
+                <span>위 안내 사항(계정 비활성화 및 푸시 알림 수신 중단)을 모두 확인했으며 동의합니다.</span>
               </label>
 
               <div>

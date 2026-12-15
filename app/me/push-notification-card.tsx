@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { PushPermissionGuide } from "@/components/push-permission-guide";
 import {
   detectPushSupport,
   disablePush,
@@ -68,7 +69,7 @@ export function PushNotificationCard({ description }: { description?: string } =
 
       <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
         {description ??
-          "내 의뢰에 작업희망자가 접수되거나 작업자가 작업을 완료하면 알림음과 함께 이 기기로 즉시 알려 드립니다. 기기(휴대폰·PC)마다 따로 켜 주세요."}
+          "새 의뢰·작업희망·매칭 등 의뢰 관련 알림은 모두 앱 푸시 알림(무료)으로 전달됩니다. 알림 허용이 꺼져 있으면 받을 수 없으니 기기(휴대폰·PC)마다 따로 켜 주세요."}
       </p>
 
       {state === "ios_needs_install" ? (
@@ -97,6 +98,12 @@ export function PushNotificationCard({ description }: { description?: string } =
           {pending ? "처리중" : state === "on" ? "이 기기 알림 끄기" : "이 기기에서 알림 받기"}
         </button>
       )}
+
+      {state !== "on" && state !== "checking" ? (
+        <div className="mt-3">
+          <PushPermissionGuide variant="compact" />
+        </div>
+      ) : null}
 
       {feedback ? (
         <p

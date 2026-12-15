@@ -1,9 +1,7 @@
 import "server-only";
 
 import { isWithinActivitySchedule, normalizeActivitySchedule } from "@/lib/activity-schedule";
-import { isActivityPurpose, isAlimtalkTargetPurpose } from "@/lib/points-constants";
-import { EMPTY_WORKER_RATING_STATS, rankWithRandomTieBreak } from "@/lib/rating-utils";
-import { getWorkerRatingStatsMap } from "@/lib/ratings";
+import { isActivityPurpose, isPushTargetPurpose } from "@/lib/activity-purpose";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { MatchingMember } from "@/lib/types";
 
@@ -30,8 +28,7 @@ export type MatchingResult = {
  * 탈퇴 처리되지 않았으며, 의뢰 요청시각(KST)이 본인 활동 요일·시간대에 포함되는 회원만 조회합니다.
  * 활동 요일·시간대가 없거나 유효하지 않은 회원은 담당지역이 맞아도 제외됩니다.
  *
- * 반환 목록은 평점(평균 별점 -> 누적 점수) 높은 구간이 먼저 배치되고,
- * 동점 구간 및 미평가 구간 내부는 편향 없는 Fisher-Yates 랜덤 셔플로 정렬됩니다.
+ * 앱 푸시 알림 수신 대상 조회이므로 인원 수 제한 없이 조건에 맞는 모든 회원을 반환합니다(의뢰자 본인 제외).
  */
 export async function findMatchingMembers(
   sido: string,
@@ -95,7 +92,7 @@ export async function findMatchingMembers(
     if (row.status && row.status !== "approved") return false;
     if (row.base_location === "탈퇴회원") return false;
     if (!row.activity_purpose || !isActivityPurpose(row.activity_purpose)) return true;
-    return isAlimtalkTargetPurpose(row.activity_purpose);
+    return isPushTargetPurpose(row.activity_purpose);
   });
 
   const availableIds = new Set(
@@ -113,16 +110,5 @@ export async function findMatchingMembers(
   const filtered = rawMembers.filter((member) => availableIds.has(member.profile_id));
   if (filtered.length === 0) return empty(false, regionMatchedCount);
 
-  const ratingMap = await getWorkerRatingStatsMap(filtered.map((m) => m.profile_id));
-  const withStats: MatchingMember[] = filtered.map((member) => ({
-    ...member,
-    rating_stats: ratingMap.get(member.profile_id) ?? { ...EMPTY_WORKER_RATING_STATS },
-  }));
-
-  const ranked = rankWithRandomTieBreak(
-    withStats,
-    (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
-  );
-
-  return { members: ranked, skipped: false, regionMatchedCount };
+  return { members: filtered, skipped: false, regionMatchedCount };
 }

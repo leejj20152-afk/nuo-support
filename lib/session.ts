@@ -1,7 +1,7 @@
 import "server-only";
 
 import { cache } from "react";
-import { INITIAL_SIGNUP_POINTS, isActivityPurpose } from "@/lib/points-constants";
+import { isActivityPurpose } from "@/lib/activity-purpose";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isSupabaseConfigured } from "@/lib/supabase/env";
 import { createClient, hasRequestAuthCookie } from "@/lib/supabase/server";
@@ -22,10 +22,10 @@ export type SessionContext = {
 };
 
 const PROFILE_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, id_photo_kind, company_name, business_number, contact_name, job_title, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at";
+  "id, member_type, activity_purpose, id_photo_path, id_photo_kind, company_name, business_number, contact_name, job_title, phone, company_phone, postcode, company_address, company_address_detail, base_location, status, is_admin, created_at, updated_at";
 
 const MID_PROFILE_COLUMNS =
-  "id, member_type, activity_purpose, points, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
+  "id, member_type, activity_purpose, id_photo_path, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
 
 const LEGACY_PROFILE_COLUMNS =
   "id, member_type, company_name, contact_name, phone, base_location, status, is_admin, created_at, updated_at";
@@ -35,7 +35,6 @@ function isMissingColumnError(message: string, code?: string) {
     code === "42703" ||
     code === "PGRST204" ||
     message.includes("activity_purpose") ||
-    message.includes("points") ||
     message.includes("id_photo_path") ||
     message.includes("id_photo_kind") ||
     message.includes("business_number") ||
@@ -206,14 +205,6 @@ async function loadProfile(id: string, includeRegions: boolean) {
         .maybeSingle();
       data = retry.data;
       error = retry.error;
-
-      if (!error && data) {
-        const pointsRes = await supabase.from("profiles").select("points").eq("id", id).maybeSingle();
-        const points = (pointsRes.data as { points?: unknown } | null)?.points;
-        if (!pointsRes.error && typeof points === "number") {
-          data = { ...(data as object), points } as unknown as typeof data;
-        }
-      }
     }
   }
 
@@ -256,10 +247,6 @@ async function loadProfile(id: string, includeRegions: boolean) {
       typeof profileFields.activity_purpose === "string" && isActivityPurpose(profileFields.activity_purpose)
         ? profileFields.activity_purpose
         : "both",
-    points:
-      typeof profileFields.points === "number" && Number.isFinite(profileFields.points)
-        ? profileFields.points
-        : INITIAL_SIGNUP_POINTS,
     id_photo_path: trimmedPhotoPath,
     id_photo_kind: inferredKind,
   };

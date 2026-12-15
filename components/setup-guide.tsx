@@ -19,7 +19,7 @@ export function SetupGuide({ schemaMissing = false }: { schemaMissing?: boolean 
           2. <code className="font-semibold text-[#092044]">supabase/schema.sql</code> 전체를 SQL Editor에서 실행합니다.
         </li>
         <li className="rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
-          3. 알림톡 키가 비어 있으면 서버 콘솔에 dry-run으로 출력됩니다.
+          3. VAPID 키(VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY)가 비어 있으면 앱 푸시 알림이 발송되지 않습니다.
         </li>
       </ol>
     </div>

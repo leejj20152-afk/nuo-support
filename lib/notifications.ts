@@ -1,30 +1,24 @@
 import "server-only";
 
-import { JOB_DETAIL_BASE_URL } from "@/lib/alimtalk-templates";
+import { activityPurposeLabel } from "@/lib/activity-purpose";
 import { formatBusinessNumber, formatPhone, formatVisit, shortSido } from "@/lib/format";
-import { activityPurposeLabel } from "@/lib/points-constants";
-import { sendPushToProfile } from "@/lib/push";
-import { sendAlimtalk } from "@/lib/solapi";
+import { sendPushToProfile, sendPushToProfiles, type PushBroadcastResult } from "@/lib/push";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActivityPurpose, Job, MatchingMember, MemberType, Profile } from "@/lib/types";
 
-export type NotifyMode = "sent" | "dry_run" | "empty" | "skipped" | "failed" | "app_only" | "not_configured";
+export type NotifyMode = "sent" | "empty" | "skipped" | "no_subscription" | "not_configured" | "failed";
 
 export type NotifyOpenedResult = {
   mode: NotifyMode;
+  /** 수신 대상(해당 지역 담당자) 회원 수 */
+  targetCount: number;
+  /** 기기 1대 이상으로 푸시가 발송된 회원 수 */
   sentCount: number;
-  dryRunCount: number;
+  /** 알림 허용(푸시 구독)이 없어 받지 못한 회원 수 */
+  noSubscriptionCount: number;
+  /** 구독은 있었지만 발송에 실패한 회원 수 */
   failedCount: number;
-  /** 누오서포트 전용 알림톡 채널/템플릿 설정 누락·오류로 발송이 차단된 건수 */
-  blockedCount?: number;
 };
-
-async function loadRequester(profileId: string) {
-  const admin = createAdminClient();
-  if (!admin) return null;
-  const { data } = await admin.from("profiles").select("*").eq("id", profileId).maybeSingle();
-  return (data as Profile | null) ?? null;
-}
 
 function clip(text: string, max = 180) {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -32,182 +26,121 @@ function clip(text: string, max = 180) {
   return `${clean.slice(0, max - 1)}…`;
 }
 
-function jobLink(jobId: string) {
-  return `${JOB_DETAIL_BASE_URL}${jobId}`;
+function jobPath(jobId: string) {
+  return `/jobs/${jobId}`;
 }
 
-function openTemplateVariables(
-  job: Pick<Job, "id" | "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">,
-  contact: string,
-  requesterCompany?: string,
-) {
-  const regionLabel = `${shortSido(job.sido)} ${job.sigungu}`.trim();
-  const detail = clip(job.description) || "내용 없음";
-  const feeText = typeof job.fee === "number" && job.fee > 0 ? `${job.fee.toLocaleString()}원` : "협의";
+export type JobOpenedReason = "new" | "reopened" | "fee_changed";
 
-  return {
-    "#{의뢰업체}": clip(requesterCompany || "회원사", 50),
-    "#{연락처}": contact || "연락처 없음",
-    "#{의뢰지역}": regionLabel,
-    "#{작업희망일}": formatVisit(job.visit_at),
-    "#{의뢰유형}": clip(job.work_type, 30) || "기타작업",
-    "#{의뢰내용}": detail,
-    "#{의뢰금액}": feeText,
-    "#{의뢰번호}": job.id,
-  };
+function openedPushPayload(job: Pick<Job, "id" | "sido" | "sigungu" | "visit_at" | "work_type" | "description" | "fee">, reason: JobOpenedReason) {
+  const region = `${shortSido(job.sido)} ${job.sigungu}`.trim();
+  const feeText = typeof job.fee === "number" && job.fee > 0 ? `${job.fee.toLocaleString()}원` : "금액 협의";
+  const detail = clip(job.description, 60);
+  const title =
+    reason === "reopened"
+      ? "의뢰가 다시 열렸습니다"
+      : reason === "fee_changed"
+        ? "의뢰 금액이 조정되었습니다"
+        : "새 의뢰가 도착했습니다";
+  // 가맹점 정보 보호: 업체명·연락처·상세주소는 푸시에 싣지 않고, 확인은 앱 상세 화면에서만 합니다.
+  const body = [
+    `${region} · ${clip(job.work_type, 30) || "기타작업"}`,
+    `희망일 ${formatVisit(job.visit_at)} · ${feeText}`,
+    ...(detail ? [detail] : []),
+  ].join("\n");
+  return { title, body, url: jobPath(job.id), tag: `job-open-${job.id}` };
 }
 
-export async function notifyJobOpened(
-  job: Job,
-  members: MatchingMember[],
-  skipped: boolean,
-): Promise<NotifyOpenedResult> {
-  if (skipped) return { mode: "skipped", sentCount: 0, dryRunCount: 0, failedCount: 0 };
-  if (members.length === 0) return { mode: "empty", sentCount: 0, dryRunCount: 0, failedCount: 0 };
-
-  const requester = await loadRequester(job.requester_id);
-  const requesterCompany = requester?.member_type === "freelancer" ? "개인 프리랜서" : requester?.company_name;
-  const variables = openTemplateVariables(job, requester ? formatPhone(requester.phone) : "", requesterCompany);
-  let dryRunCount = 0;
-  let sentCount = 0;
-  let failedCount = 0;
-  let blockedCount = 0;
-
-  const sendPromises = members.map(async (member) => {
-    try {
-      return await sendAlimtalk({ to: member.phone, kind: "open", variables });
-    } catch (sendErr) {
-      console.error(`[notifications:sendAlimtalk] ${member.phone} 전송 실패:`, sendErr);
-      return { ok: false, dryRun: false, reason: sendErr instanceof Error ? sendErr.message : "전송 오류", blocked: false };
-    }
-  });
-
-  const results = await Promise.all(sendPromises);
-  for (const res of results) {
-    if (res.dryRun) dryRunCount += 1;
-    else if (res.ok) sentCount += 1;
-    else if (res.blocked) blockedCount += 1;
-    else failedCount += 1;
-  }
-
-  const mode: NotifyMode =
-    sentCount > 0
-      ? "sent"
-      : dryRunCount > 0
-        ? "dry_run"
-        : blockedCount > 0 && failedCount === 0
-          ? "not_configured"
-          : failedCount > 0 || blockedCount > 0
-            ? "failed"
-            : "empty";
-
-  return { mode, sentCount, dryRunCount, failedCount, blockedCount };
-}
-
-export async function notifyJobMatched(jobId: string) {
-  const admin = createAdminClient();
-  if (!admin) {
-    console.info(`[solapi:dry-run] 수락 알림을 건너뜁니다. SUPABASE_SERVICE_ROLE_KEY 없음 (job ${jobId})`);
-    return;
-  }
-
-  const { data: job, error: jobError } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
-  if (jobError || !job || !job.matched_profile_id) {
-    console.error(`[solapi] 수락 알림 대상 의뢰를 찾지 못했습니다. ${jobError?.message ?? jobId}`);
-    return;
-  }
-
-  const [{ data: requester }, { data: accepter }] = await Promise.all([
-    admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle(),
-    admin.from("profiles").select("*").eq("id", job.matched_profile_id).maybeSingle(),
-  ]);
-
-  if (!requester || !accepter) {
-    console.error("[solapi] 의뢰자 또는 수락자 프로필이 없습니다.");
-    return;
-  }
-
-  const requesterProfile = requester as Profile;
-  const accepterProfile = accepter as Profile;
-  
-  const requesterCompany =
-    requesterProfile.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile.company_name;
-
-  const result = await sendAlimtalk({
-    to: accepterProfile.phone,
-    kind: "matched",
-    variables: {
-      "#{의뢰업체명}": clip(requesterCompany || "회원사", 50),
-      "#{의뢰자전화번호}": formatPhone(requesterProfile.phone) || "연락처 없음",
-      "#{의뢰자명}": requesterProfile.contact_name || "의뢰자",
-      "#{작업희망자명}": accepterProfile.contact_name || "작업자",
-      "#{의뢰번호}": jobId,
-    },
-  });
-  if (!result.ok) console.error(`[solapi] 매칭 완료 알림 실패 (job ${jobId}): ${result.reason}`);
+function modeFromBroadcast(result: PushBroadcastResult): NotifyMode {
+  if (result.mode === "sent") return "sent";
+  if (result.mode === "empty") return result.targetCount === 0 ? "empty" : "skipped";
+  return result.mode;
 }
 
 /**
- * 완료·취소 상태 알림은 카카오 승인 템플릿이 없어 서버 로그로만 남깁니다.
+ * 의뢰가 열렸을 때(신규 등록·매칭 취소 후 재공개·금액 조정) 해당 지역 담당자 전원에게 앱 푸시를 보냅니다.
+ * - 인원 수 제한 없음, 수신 대상 0명이어도 예외 없이 "empty" 로 종료
+ * - 어떤 실패도 던지지 않으므로 의뢰 등록/상태 변경 결과에 영향을 주지 않음
+ * - 같은 의뢰·같은 사유의 중복 호출은 같은 회원에게 다시 보내지 않음
  */
-async function notifyRequesterStatus(jobId: string, detail: string, contactProfileId: string) {
-  const admin = createAdminClient();
-  if (!admin) {
-    console.info(`[solapi:dry-run] 상태 알림을 건너뜁니다. SUPABASE_SERVICE_ROLE_KEY 없음 (job ${jobId})`);
-    return { dryRun: true as const };
+export async function notifyJobOpened(
+  job: Job,
+  members: Pick<MatchingMember, "profile_id">[],
+  reason: JobOpenedReason = "new",
+): Promise<NotifyOpenedResult> {
+  const none = (mode: NotifyMode, targetCount = 0): NotifyOpenedResult => ({
+    mode,
+    targetCount,
+    sentCount: 0,
+    noSubscriptionCount: 0,
+    failedCount: 0,
+  });
+  try {
+    const ids = members.map((member) => member.profile_id).filter((id) => id && id !== job.requester_id);
+    if (ids.length === 0) return none("empty");
+
+    const dedupeKey =
+      reason === "fee_changed"
+        ? `job-fee:${job.id}:${job.fee}`
+        : reason === "reopened"
+          ? `job-reopen:${job.id}:${job.last_cancelled_at ?? ""}`
+          : `job-open:${job.id}`;
+    const result = await sendPushToProfiles(ids, openedPushPayload(job, reason), {
+      dedupeKey,
+      logLabel: `jobOpened:${reason}:${job.id}`,
+    });
+    return {
+      mode: modeFromBroadcast(result),
+      targetCount: result.targetCount,
+      sentCount: result.sentCount,
+      noSubscriptionCount: result.noSubscriptionCount,
+      failedCount: result.failedCount,
+    };
+  } catch (error) {
+    console.error(`[notifications:notifyJobOpened] 푸시 발송 처리 실패 job=${job.id}:`, error);
+    return none("failed", members.length);
   }
+}
 
-  const [{ data: job }, { data: requester }, { data: contact }] = await Promise.all([
-    admin.from("jobs").select("*").eq("id", jobId).maybeSingle(),
-    admin.from("jobs").select("requester_id").eq("id", jobId).maybeSingle(),
-    admin.from("profiles").select("*").eq("id", contactProfileId).maybeSingle(),
-  ]);
+/** 의뢰자가 작업자를 선택(매칭 확정)하면 선택된 작업자에게 앱 푸시를 보냅니다. 실패해도 예외를 던지지 않습니다. */
+export async function notifyJobMatched(jobId: string) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:jobMatched] 서비스 롤 키가 없어 매칭 푸시를 건너뜁니다. job=${jobId}`);
+      return;
+    }
 
-  if (!job) {
-    console.error(`[solapi] 상태 알림 의뢰를 찾지 못했습니다. ${jobId}`);
-    return { dryRun: false as const };
+    const { data: job, error: jobError } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
+    if (jobError || !job || !job.matched_profile_id) {
+      console.error(`[push:jobMatched] 대상 의뢰를 찾지 못했습니다. ${jobError?.message ?? jobId}`);
+      return;
+    }
+
+    const { data: requester } = await admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle();
+    if (!requester) {
+      console.error(`[push:jobMatched] 의뢰자 프로필이 없습니다. job=${jobId}`);
+      return;
+    }
+    const requesterProfile = requester as Profile;
+    const requesterCompany =
+      requesterProfile.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile.company_name;
+    const region = `${shortSido(job.sido)} ${job.sigungu}`.trim();
+
+    const result = await sendPushToProfile(job.matched_profile_id, {
+      title: "작업자로 선택되었습니다",
+      body: `${clip(requesterCompany || "회원사", 50)}님이 작업자로 선택했습니다.\n${region} · ${clip(job.work_type, 30)}\n의뢰 상세에서 연락처를 확인하고 소통해 주세요.`,
+      url: jobPath(jobId),
+      tag: `job-matched-${jobId}`,
+    });
+    console.info(`[push:jobMatched] job=${jobId} worker=${job.matched_profile_id} mode=${result.mode} sent=${result.sentCount}`);
+  } catch (error) {
+    console.error(`[push:jobMatched] 푸시 발송 실패 job=${jobId}:`, error);
   }
-
-  const requesterId = requester?.requester_id as string | undefined;
-  const { data: requesterProfile } = requesterId
-    ? await admin.from("profiles").select("*").eq("id", requesterId).maybeSingle()
-    : { data: null };
-  if (!requesterProfile || !contact) {
-    console.error("[solapi] 상태 알림 대상 프로필이 없습니다.");
-    return { dryRun: false as const };
-  }
-
-  const typedJob = job as Job;
-  const contactProfile = contact as Profile;
-  const requesterCompany = requesterProfile?.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile?.company_name;
-  const variables = openTemplateVariables(typedJob, formatPhone(contactProfile.phone), requesterCompany);
-  const text = [
-    "[누오서포트] 의뢰 상태 안내",
-    `■ 의뢰업체 : ${variables["#{의뢰업체}"]}`,
-    `■ 의뢰자 연락처 : ${variables["#{연락처}"]}`,
-    `■ 의뢰지역 : ${variables["#{의뢰지역}"]}`,
-    `■ 작업희망일 : ${variables["#{작업희망일}"]}`,
-    `■ 의뢰유형 : ${variables["#{의뢰유형}"]}`,
-    `■ 의뢰내용 : ${variables["#{의뢰내용}"]}`,
-    `■ 의뢰금액 : ${variables["#{의뢰금액}"]}`,
-    "",
-    `상태 변경: ${detail}`,
-    "",
-    `▶ 의뢰 상세: ${jobLink(jobId)}`,
-  ].join("\n");
-
-  console.info(`[solapi:dry-run] to=${(requesterProfile as Profile).phone} reason=상태 알림 템플릿 없음\n${text}`);
-  return { dryRun: true as const };
 }
 
 export async function notifyJobCompleted(jobId: string, accepterId: string) {
-  const [status] = await Promise.allSettled([
-    notifyRequesterStatus(jobId, "작업이 완료되었습니다.", accepterId),
-    pushJobCompletedToRequester(jobId, accepterId),
-  ]);
-  if (status.status === "rejected") {
-    console.error(`[notifications:notifyJobCompleted] 상태 알림 실패 job=${jobId}`, status.reason);
-  }
+  await pushJobCompletedToRequester(jobId, accepterId);
 }
 
 /**
@@ -275,70 +208,65 @@ async function pushJobCompletedToRequester(jobId: string, accepterId: string) {
   }
 }
 
+/** 작업자가 수락을 취소하면 의뢰자에게 앱 푸시로 알립니다(의뢰는 다시 '요청중'으로 열립니다). 실패해도 던지지 않습니다. */
 export async function notifyJobCancelled(jobId: string, cancellerId: string, reason: string) {
-  return notifyRequesterStatus(jobId, `수락이 취소되었습니다. 사유: ${reason}`, cancellerId);
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:jobCancelled] 서비스 롤 키가 없어 취소 푸시를 건너뜁니다. job=${jobId}`);
+      return;
+    }
+    const [{ data: job }, { data: canceller }] = await Promise.all([
+      admin.from("jobs").select("requester_id, sido, sigungu, work_type").eq("id", jobId).maybeSingle(),
+      admin.from("profiles").select("member_type, company_name, contact_name").eq("id", cancellerId).maybeSingle(),
+    ]);
+    if (!job?.requester_id || job.requester_id === cancellerId) return;
+
+    const company = canceller?.member_type === "freelancer" ? "개인 프리랜서" : canceller?.company_name;
+    const worker = [company, canceller?.contact_name ? `(${canceller.contact_name})` : ""].filter(Boolean).join("") || "작업자";
+    const result = await sendPushToProfile(job.requester_id, {
+      title: "수락이 취소되었습니다",
+      body: `${worker}님이 ${shortSido(job.sido)} ${job.sigungu} ${job.work_type} 작업 수락을 취소했습니다.\n사유: ${clip(reason, 80)}\n의뢰가 다시 요청중으로 열렸습니다.`,
+      url: jobPath(jobId),
+      tag: `job-cancelled-${jobId}`,
+    });
+    console.info(`[push:jobCancelled] job=${jobId} requester=${job.requester_id} mode=${result.mode} sent=${result.sentCount}`);
+  } catch (error) {
+    console.error(`[push:jobCancelled] 푸시 발송 실패 job=${jobId}:`, error);
+  }
 }
 
 /**
- * 작업자가 '작업희망'을 클릭했을 때 의뢰자에게 지원 알림을 발송합니다.
- * (알림톡 발송 실패 시에도 작업희망 지원 자체는 정상 유지됩니다.)
+ * 작업자가 '작업희망'을 클릭했을 때 의뢰자에게 앱 푸시로 알립니다.
+ * (푸시 발송 실패 시에도 작업희망 접수 자체는 정상 유지되며 예외를 던지지 않습니다.)
  */
 export async function notifyJobApplied(jobId: string, applicantId: string) {
-  const admin = createAdminClient();
-  if (!admin) {
-    console.info(`[solapi:dry-run] 작업희망 알림을 건너뜁니다. (job ${jobId})`);
-    return;
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:jobApplied] 서비스 롤 키가 없어 작업희망 푸시를 건너뜁니다. job=${jobId}`);
+      return;
+    }
+
+    const { data: job } = await admin.from("jobs").select("requester_id, sido, sigungu, work_type").eq("id", jobId).maybeSingle();
+    if (!job) return;
+
+    const { data: applicant } = await admin.from("profiles").select("member_type, company_name, contact_name").eq("id", applicantId).maybeSingle();
+    if (!applicant) return;
+
+    const companyDisplay = applicant.member_type === "freelancer" ? "개인 프리랜서" : applicant.company_name;
+    const area = `${shortSido(job.sido)} ${job.sigungu}`;
+    const push = await sendPushToProfile(job.requester_id, {
+      title: "새 작업희망자가 접수되었습니다",
+      body: `${companyDisplay}(${applicant.contact_name}) · ${area} ${job.work_type}\n희망자 프로필·평점을 확인하고 작업자를 선택해 주세요.`,
+      url: jobPath(jobId),
+      tag: `job-applied-${jobId}-${applicantId}`,
+    });
+    console.info(`[push:notifyJobApplied] job=${jobId} requester=${job.requester_id} mode=${push.mode} sent=${push.sentCount}`);
+  } catch (error) {
+    console.error(`[push:notifyJobApplied] 푸시 발송 실패 job=${jobId}:`, error);
   }
-
-  const { data: job } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
-  if (!job) return;
-
-  const [{ data: requester }, { data: applicant }, { data: applicantRegions }] = await Promise.all([
-    admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle(),
-    admin.from("profiles").select("*").eq("id", applicantId).maybeSingle(),
-    admin.from("profile_regions").select("sido, sigungu").eq("profile_id", applicantId),
-  ]);
-
-  if (!requester || !applicant) return;
-
-  const applicantProfile = applicant as Profile;
-  const companyDisplay =
-    applicantProfile.member_type === "freelancer" ? "개인 프리랜서" : applicantProfile.company_name;
-  
-  const regionList = (applicantRegions ?? []) as Array<{ sido: string; sigungu: string }>;
-  const activityAreas =
-    regionList.length > 0
-      ? regionList
-          .slice(0, 3)
-          .map((item) => `${shortSido(item.sido)} ${item.sigungu}`)
-          .join(", ") + (regionList.length > 3 ? ` 외 ${regionList.length - 3}곳` : "")
-      : applicantProfile.base_location;
-  const area = `${shortSido(job.sido)} ${job.sigungu}`;
-  const detailUrl = jobLink(jobId);
-
-  const text = [
-    "[누오서포트] 새로운 작업희망자가 등록되었습니다",
-    "",
-    `희망자: ${companyDisplay} (${applicantProfile.contact_name})`,
-    `활동 지역: ${activityAreas}`,
-    `의뢰 지역: ${area}`,
-    `의뢰 유형: ${job.work_type}`,
-    "",
-    "의뢰 목록이나 앱 알림에서 희망자 프로필 및 평점을 확인하고 매칭을 수락해 주세요.",
-    detailUrl,
-  ].join("\n");
-
-  const push = await sendPushToProfile(job.requester_id, {
-    title: "새 작업희망자가 접수되었습니다",
-    body: `${companyDisplay}(${applicantProfile.contact_name}) · ${area} ${job.work_type}\n희망자 프로필·평점을 확인하고 작업자를 선택해 주세요.`,
-    url: `/jobs/${jobId}`,
-    tag: `job-applied-${jobId}`,
-  });
-  console.info(
-    `[push:notifyJobApplied] job=${jobId} requester=${job.requester_id} mode=${push.mode} sent=${push.sentCount}\n${text}`,
-  );
 }
-
 export type PendingSignupPushInput = {
   userId: string;
   memberType: MemberType;

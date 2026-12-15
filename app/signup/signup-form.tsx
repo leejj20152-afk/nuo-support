@@ -18,7 +18,6 @@ import {
 import {
   formatBusinessNumber,
   formatLandlineOrPhone,
-  formatWon,
 } from "@/lib/format";
 import {
   DEFAULT_ACTIVITY_SCHEDULE,
@@ -26,7 +25,8 @@ import {
   type ActivitySchedule,
 } from "@/lib/activity-schedule";
 import { formatKilobytes, optimizeIdPhoto } from "@/lib/image-optimizer";
-import { ACTIVITY_PURPOSE_OPTIONS, INITIAL_SIGNUP_POINTS } from "@/lib/points-constants";
+import { ACTIVITY_PURPOSE_OPTIONS } from "@/lib/activity-purpose";
+import { PushPermissionGuide } from "@/components/push-permission-guide";
 import type { Region } from "@/lib/regions";
 import type { ActivityPurpose, IdPhotoKind, MemberType } from "@/lib/types";
 
@@ -376,7 +376,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               {crewPick ? null : (
               <Field
                 label="가입·활동 목적"
-                hint="'의뢰 목적'만 선택하면 현장 출동 의뢰 알림톡 수신 대상에서 제외됩니다. 가입 후 내 정보에서 언제든 변경할 수 있습니다."
+                hint="'의뢰 목적'만 선택하면 활동 지역 새 의뢰 푸시 알림 수신 대상에서 제외됩니다. 가입 후 내 정보에서 언제든 변경할 수 있습니다."
               >
                 <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
                   {ACTIVITY_PURPOSE_OPTIONS.map((option) => {
@@ -400,7 +400,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 <p className="mt-2 rounded-lg border border-[#e5ebf1] bg-[#f8fafc] px-3 py-2 text-xs leading-5 text-[#122033]">
                   {ACTIVITY_PURPOSE_OPTIONS.find((item) => item.value === activityPurpose)?.shortDesc}{" "}
                   <span className="font-semibold text-[#092044]">
-                    {ACTIVITY_PURPOSE_OPTIONS.find((item) => item.value === activityPurpose)?.alimtalkNote}
+                    {ACTIVITY_PURPOSE_OPTIONS.find((item) => item.value === activityPurpose)?.pushNote}
                   </span>
                 </p>
               </Field>
@@ -558,7 +558,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
                 />
               </Field>
 
-              <Field label={crewPick ? "휴대전화" : "휴대전화번호"} hint={crewPick ? undefined : "의뢰 발생 시 알림톡을 수신할 번호입니다."}>
+              <Field label={crewPick ? "휴대전화" : "휴대전화번호"} hint={crewPick ? undefined : "가입 승인 안내 등 연락에 사용되는 번호입니다."}>
                 <input
                   name="phone"
                   type="tel"
@@ -829,7 +829,7 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               </div>
               <ActivitySchedulePicker value={activitySchedule} onChange={setActivitySchedule} />
               <p className="text-xs leading-5 text-[#5c6d7e]">
-                의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 설정한 요일·시간대에 포함될 때만 활동 지역 의뢰 알림톡을 받습니다. 가입 후 내 정보에서 변경할 수 있습니다.
+                의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 설정한 요일·시간대에 포함될 때만 활동 지역 의뢰 푸시 알림을 받습니다. 가입 후 내 정보에서 변경할 수 있습니다.
               </p>
             </section>
             </>
@@ -865,11 +865,13 @@ export function SignupForm({ initialAgreed = false }: { initialAgreed?: boolean 
               </Field>
 
               <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3 text-xs leading-5 text-[#5c6d7e]">
-                가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>이며, 신규 가입 완료 시 기본 무료{" "}
-                <strong className="font-bold text-[#092044]">{formatWon(INITIAL_SIGNUP_POINTS)}포인트</strong>가 지급됩니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
+                가입 신청 직후 상태는 <strong className="font-bold text-[#092044]">승인 대기</strong>이며, 서비스는 <strong className="font-bold text-[#092044]">100% 무료</strong>입니다. 관리자 승인 완료 후 의뢰 등록과 현장 수락이 가능합니다.
               </div>
             </section>
           </fieldset>
+
+          {/* 푸시 알림 허용 필수 안내 + 기기별 설정 방법 */}
+          <PushPermissionGuide showAfterSignupNote />
 
           <div className="rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             {showConsentWarning && !agreed ? (

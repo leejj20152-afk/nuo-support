@@ -124,26 +124,6 @@ export function shuffleUnbiased<T>(items: readonly T[]): T[] {
 }
 
 /**
- * 알림톡 발송 인원 제한 시:
- * 1) 평점(평균 별점 -> 누적 점수)이 높은 구간부터 우선 대상자로 먼저 선발하고,
- * 2) 남은 발송 인원 수만큼 동점 구간 또는 미평가 구간에서 편향 없는 공정 랜덤 추첨으로 최종 대상을 확정합니다.
- */
-export function selectHighRatedThenRandom<T>(
-  candidates: readonly T[],
-  requestedCount: number,
-  getStats: (item: T) => WorkerRatingStats,
-): T[] {
-  const target = Math.max(0, Math.trunc(requestedCount));
-  if (target === 0 || candidates.length === 0) return [];
-  if (target >= candidates.length) {
-    // 전체 발송 시에도 평점 높은 순(동점 구간은 랜덤)으로 정렬 반환
-    return rankWithRandomTieBreak(candidates, getStats);
-  }
-
-  return rankWithRandomTieBreak(candidates, getStats).slice(0, target);
-}
-
-/**
  * 후보자 전체를 (평균 별점 내림차순 -> 누적 점수 내림차순) 티어로 그룹화한 뒤,
  * 동일 점수 구간 및 미평가 구간 내부를 Fisher-Yates 랜덤 셔플해 공정 순위를 산출합니다.
  */

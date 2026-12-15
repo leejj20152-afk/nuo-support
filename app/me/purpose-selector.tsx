@@ -6,8 +6,8 @@ import { updateMyActivityPurpose } from "@/app/actions/auth";
 import {
   ACTIVITY_PURPOSE_OPTIONS,
   activityPurposeLabel,
-  isAlimtalkTargetPurpose,
-} from "@/lib/points-constants";
+  isPushTargetPurpose,
+} from "@/lib/activity-purpose";
 import type { ActivityPurpose } from "@/lib/types";
 
 export function PurposeSelector({ initialPurpose }: { initialPurpose: ActivityPurpose }) {
@@ -48,12 +48,12 @@ export function PurposeSelector({ initialPurpose }: { initialPurpose: ActivityPu
         </h3>
         <span
           className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-            isAlimtalkTargetPurpose(purpose)
+            isPushTargetPurpose(purpose)
               ? "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]"
               : "border border-[#dfe6ee] bg-[#f8fafc] text-[#5c6d7e]"
           }`}
         >
-          {isAlimtalkTargetPurpose(purpose) ? "알림톡 수신 대상" : "알림톡 수신 제외"}
+          {isPushTargetPurpose(purpose) ? "푸시 알림 수신 대상" : "푸시 알림 수신 제외"}
         </span>
       </div>
 
@@ -80,7 +80,7 @@ export function PurposeSelector({ initialPurpose }: { initialPurpose: ActivityPu
 
       <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
         {currentOption.shortDesc}{" "}
-        <strong className="font-semibold text-[#092044]">{currentOption.alimtalkNote}</strong>
+        <strong className="font-semibold text-[#092044]">{currentOption.pushNote}</strong>
       </p>
 
       {feedback ? (

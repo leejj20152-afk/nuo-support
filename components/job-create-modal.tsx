@@ -13,7 +13,6 @@ export function JobCreateTrigger({
   isAdmin = false,
   submissionLocked = false,
   memberStatus,
-  initialPoints,
   initialOpen = false,
 }: {
   isLoggedIn: boolean;
@@ -21,7 +20,6 @@ export function JobCreateTrigger({
   isAdmin?: boolean;
   submissionLocked?: boolean;
   memberStatus: MemberStatus | null;
-  initialPoints: number;
   initialOpen?: boolean;
 }) {
   const router = useRouter();
@@ -136,7 +134,7 @@ export function JobCreateTrigger({
             </div>
 
             <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <JobForm initialPoints={initialPoints} onSubmitted={handleClose} />
+              <JobForm onSubmitted={handleClose} />
             </div>
           </div>
         </div>

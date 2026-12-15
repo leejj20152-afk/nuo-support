@@ -55,13 +55,13 @@ export function ActivityScheduleCard({
               : "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]"
           }`}
         >
-          {saved ? formatActivitySchedule(saved) : "미설정 · 알림톡 수신 제외"}
+          {saved ? formatActivitySchedule(saved) : "미설정 · 푸시 알림 수신 제외"}
         </span>
       </div>
 
       {!saved ? (
         <p className="mt-2.5 rounded-lg border border-[#c89516]/40 bg-[#fdf8ed] px-3 py-2 text-xs leading-5 text-[#7a5608]">
-          활동 요일·시간대가 설정되지 않아 담당 지역 의뢰가 등록되어도 알림톡을 받을 수 없습니다. 아래에서 설정 후 저장해 주세요.
+          활동 요일·시간대가 설정되지 않아 담당 지역 의뢰가 등록되어도 푸시 알림을 받을 수 없습니다. 아래에서 설정 후 저장해 주세요.
         </p>
       ) : null}
 
@@ -70,7 +70,7 @@ export function ActivityScheduleCard({
       </div>
 
       <p className="mt-2.5 text-xs leading-5 text-[#5c6d7e]">
-        의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 이 요일·시간대에 포함될 때만 활동 지역 의뢰 알림톡이 발송됩니다.
+        의뢰 요청시간(당일긴급은 의뢰 등록 시각)이 이 요일·시간대에 포함될 때만 활동 지역 의뢰 푸시 알림이 발송됩니다.
       </p>
 
       {!schemaReady ? (

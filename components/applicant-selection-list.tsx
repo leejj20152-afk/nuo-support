@@ -171,7 +171,7 @@ export function ApplicantSelectionList({
             confirmTarget.memberType,
             confirmTarget.companyName,
             confirmTarget.contactName,
-          )} (${confirmTarget.contactName}) 회원과 매칭을 확정하시겠습니까?\n\n확정 시 의뢰 상태가 '진행중'으로 전환되며, 지원자 선택 리스트는 종료되고 매칭 알림톡 및 작업자 상세 정보가 제공됩니다.`}
+          )} (${confirmTarget.contactName}) 회원과 매칭을 확정하시겠습니까?\n\n확정 시 의뢰 상태가 '진행중'으로 전환되며, 지원자 선택 리스트는 종료되고 작업자에게 매칭 푸시 알림이 전송되고 작업자 상세 정보가 제공됩니다.`}
           confirmLabel="매칭 확정하기"
           cancelLabel="취소"
           pending={pending}

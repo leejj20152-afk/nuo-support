@@ -43,7 +43,6 @@ export type Profile = {
   company_address_detail?: string | null;
   base_location: string;
   activity_purpose: ActivityPurpose;
-  points: number;
   id_photo_path: string | null;
   id_photo_kind?: IdPhotoKind;
   rating_total_score?: number;
@@ -87,9 +86,6 @@ export type Job = {
   last_cancel_reason?: string | null;
   last_cancelled_at?: string | null;
   notified_count: number;
-  send_alimtalk?: boolean;
-  target_notify_count?: number;
-  points_charged?: number;
   van_company?: string | null;
   pos_program?: string | null;
   created_at: string;

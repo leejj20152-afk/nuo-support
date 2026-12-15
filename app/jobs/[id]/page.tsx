@@ -12,32 +12,26 @@ import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { alreadyAcceptedMessage, formatPhone, formatVisit, formatWon, shortSido } from "@/lib/format";
 import { getJobDetail, hasViewerApplied, listJobApplicants } from "@/lib/data";
 import { getSessionContext } from "@/lib/session";
-import type { NotifyMode } from "@/lib/notifications";
 import type { IdPhotoKind, JobApplicant, JobDetail, MemberStatus, WorkerRatingStats } from "@/lib/types";
 
 export const metadata = { title: "현장 의뢰" };
 
-const notices: Record<NotifyMode, (count: number, charged: number) => string> = {
-  sent: (count, charged) =>
-    charged > 0
-      ? `의뢰를 등록했습니다. ${count}명에게 알림톡을 보냈습니다. (${formatWon(charged)}P 차감)`
-      : `의뢰를 등록했습니다. ${count}명에게 알림톡을 보냈습니다.`,
-  app_only: () => "의뢰를 등록했습니다. 알림톡 미발송으로 앱 의뢰 목록에만 등록되었습니다. (0P 차감)",
-  dry_run: (count) =>
-    `의뢰를 등록했습니다. 알림 ${count}건은 서버 콘솔에 dry-run으로 출력했으며 포인트는 차감되지 않았습니다.`,
-  empty: () => "의뢰를 등록했습니다. 이 지역에 알림톡 수신 대상 승인 회원이 없습니다. (0P 차감)",
-  skipped: () => "의뢰를 등록했습니다. 서비스 롤 키가 없어 알림 대상을 조회하지 못했습니다. (0P 차감)",
-  failed: () => "의뢰는 등록됐지만 알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 서버 로그를 확인해 주세요.",
-  not_configured: () =>
-    "의뢰는 등록됐지만 누오서포트 알림톡 채널·템플릿 설정이 완료되지 않아 알림톡을 보내지 못했고 포인트는 차감되지 않았습니다. 관리자에게 문의해 주세요.",
-};
+type OpenedNoticeMode = "queued" | "empty" | "skipped";
 
+const notices: Record<OpenedNoticeMode, (count: number) => string> = {
+  queued: (count) =>
+    `의뢰를 등록했습니다. 해당 지역 담당자 ${count}명에게 앱 푸시 알림을 보내고 있습니다. (무료)`,
+  empty: () =>
+    "의뢰를 등록했습니다. 지금 이 지역·요청시간에 푸시 알림을 받을 담당자가 없어 알림은 발송되지 않았습니다. 의뢰는 지역 의뢰 목록에 공개됩니다.",
+  skipped: () =>
+    "의뢰를 등록했습니다. 알림 대상 조회에 실패해 푸시 알림은 보내지 못했습니다. 의뢰는 지역 의뢰 목록에 공개됩니다.",
+};
 export default async function JobPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ notice?: string; count?: string; charged?: string }>;
+  searchParams: Promise<{ notice?: string; count?: string }>;
 }) {
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
@@ -76,9 +70,8 @@ export default async function JobPage({
       ])
     : [{ applicants: [], schemaMissing: false }, false];
 
-  const noticeMode = query.notice as NotifyMode | undefined;
+  const noticeMode = query.notice as OpenedNoticeMode | undefined;
   const noticeCount = Number(query.count ?? 0);
-  const noticeCharged = Number(query.charged ?? 0);
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8">
@@ -104,10 +97,7 @@ export default async function JobPage({
           viewerApplied={viewerApplied}
           notice={
             isRequesterOwner && noticeMode && noticeMode in notices
-              ? notices[noticeMode](
-                  Number.isFinite(noticeCount) ? noticeCount : 0,
-                  Number.isFinite(noticeCharged) ? noticeCharged : 0,
-                )
+              ? notices[noticeMode](Number.isFinite(noticeCount) ? noticeCount : 0)
               : null
           }
         />
@@ -171,7 +161,7 @@ function JobBody({
         <dl className="mt-3.5 grid grid-cols-2 gap-x-4 gap-y-3 text-[13px] sm:text-sm">
           <Row label="현장 지역" value={`${shortSido(job.sido)} ${job.sigungu}`} />
           <Row label="희망 방문" value={formatVisit(job.visitAt)} />
-          {job.isRequester ? <Row label="알림 발송 대상" value={`${job.notifiedCount}명`} /> : null}
+          {job.isRequester ? <Row label="푸시 알림 발송" value={`${job.notifiedCount}명`} /> : null}
           {job.vanCompany ? <Row label="밴 사" value={job.vanCompany} /> : null}
           {job.posProgram ? <Row label="포스프로그램" value={job.posProgram} /> : null}
           <div className="col-span-2 mt-1">
@@ -214,7 +204,6 @@ function JobBody({
           fee={job.fee}
           sido={job.sido}
           sigungu={job.sigungu}
-          notifiedCount={job.notifiedCount}
         />
       ) : null}
       {displayStatus === "matched" && !job.showContacts ? (

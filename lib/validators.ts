@@ -5,7 +5,7 @@ import {
   normalizePhone,
   seoulLocalToIso,
 } from "@/lib/format";
-import { isActivityPurpose } from "@/lib/points-constants";
+import { isActivityPurpose } from "@/lib/activity-purpose";
 import { isKnownRegion, uniqueRegions, type Region } from "@/lib/regions";
 import type { ActivityPurpose, IdPhotoKind } from "@/lib/types";
 

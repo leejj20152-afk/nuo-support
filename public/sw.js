@@ -1,6 +1,17 @@
 const NOTIFICATION_ICON = "/icons/notification-icon-192.png";
 const NOTIFICATION_BADGE = "/icons/notification-badge-96.png";
 
+// 알림 클릭 이동 경로는 같은 사이트 주소만 허용합니다(외부·잘못된 주소는 홈으로 대체).
+function safeTarget(url) {
+  const home = new URL("/", self.location.origin).href;
+  try {
+    const parsed = new URL(typeof url === "string" && url ? url : "/", self.location.origin);
+    return parsed.origin === self.location.origin ? parsed.href : home;
+  } catch {
+    return home;
+  }
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
 });
@@ -52,7 +63,7 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  const target = safeTarget(event.notification.data?.url);
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {

@@ -119,7 +119,7 @@ export function isUrgentVisitAt(visitAt: string | null | undefined) {
 }
 
 /**
- * 알림톡 대상 선정 기준이 되는 '의뢰 요청시각'.
+ * 푸시 알림 대상 선정 기준이 되는 '의뢰 요청시각'.
  * 일반 의뢰는 희망 방문 일시, 당일긴급 의뢰는 의뢰서가 작성(등록)된 시각입니다.
  */
 export function resolveJobRequestAtMs(visitAt: string, createdAt?: string | null, nowMs = Date.now()) {

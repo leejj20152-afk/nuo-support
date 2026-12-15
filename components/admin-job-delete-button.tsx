@@ -74,7 +74,7 @@ export function AdminJobDeleteButton({
             </h2>
             <p className="mt-2 truncate text-sm font-bold text-[#122033]">{jobLabel}</p>
             <p className="mt-2 text-xs leading-5 text-[#5c6d7e]">
-              상태와 관계없이 의뢰와 작업희망·별점 기록이 즉시 삭제되며 되돌릴 수 없습니다. 포인트 차감 원장은 정산 기록으로 남고,
+              상태와 관계없이 의뢰와 작업희망·별점 기록이 즉시 삭제되며 되돌릴 수 없습니다.
               삭제 시점의 의뢰 내용은 관리자 감사 기록에 보관됩니다.
             </p>
 

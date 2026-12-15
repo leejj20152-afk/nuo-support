@@ -1,31 +1,28 @@
 import type { ActivityPurpose } from "@/lib/types";
 
-export const INITIAL_SIGNUP_POINTS = 1000;
-export const ALIMTALK_POINT_COST = 30;
-
 export const ACTIVITY_PURPOSE_OPTIONS: ReadonlyArray<{
   value: ActivityPurpose;
   label: string;
   shortDesc: string;
-  alimtalkNote: string;
+  pushNote: string;
 }> = [
   {
     value: "request",
     label: "의뢰 목적",
     shortDesc: "현장 출동 의뢰를 등록합니다.",
-    alimtalkNote: "출동 의뢰 알림톡 수신 대상에서 제외됩니다.",
+    pushNote: "활동 지역 새 의뢰 푸시 알림 수신 대상에서 제외됩니다.",
   },
   {
     value: "perform",
     label: "수행 목적",
     shortDesc: "활동 지역의 의뢰를 받아 수행합니다.",
-    alimtalkNote: "활동 지역 의뢰 알림톡 수신 대상에 포함됩니다.",
+    pushNote: "활동 지역 새 의뢰 푸시 알림 수신 대상에 포함됩니다.",
   },
   {
     value: "both",
     label: "모두 목적",
     shortDesc: "의뢰 등록과 현장 수행을 모두 이용합니다.",
-    alimtalkNote: "활동 지역 의뢰 알림톡 수신 대상에 포함됩니다.",
+    pushNote: "활동 지역 새 의뢰 푸시 알림 수신 대상에 포함됩니다.",
   },
 ];
 
@@ -39,6 +36,7 @@ export function activityPurposeLabel(purpose: ActivityPurpose) {
   return "모두 목적";
 }
 
-export function isAlimtalkTargetPurpose(purpose: ActivityPurpose) {
+/** 활동 지역 새 의뢰 푸시 알림을 받는 목적(수행·모두). */
+export function isPushTargetPurpose(purpose: ActivityPurpose) {
   return purpose === "perform" || purpose === "both";
 }

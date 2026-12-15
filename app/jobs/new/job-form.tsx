@@ -6,7 +6,6 @@ import { createJob } from "@/app/actions/jobs";
 import { Field, Modal, Notice, PrimaryButton, inputClass } from "@/components/ui";
 import { WORK_TYPES, formatWon, shortSido } from "@/lib/format";
 import { seoulLocalInputValue } from "@/lib/kst";
-import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
 import { REGIONS, SIDO_ORDER, isSido } from "@/lib/regions";
 import { JOB_REFERENCE_MAX_LENGTH } from "@/lib/validators";
 
@@ -23,13 +22,7 @@ type RecipientState =
 const MERCHANT_PRIVACY_NOTICE =
   "영업기밀 유출 방지를 위해 가맹점의 세부정보는 앱 데이터에 남기지않습니다. 반드시 작업자와 개별 소통하세요";
 
-export function JobForm({
-  initialPoints,
-  onSubmitted,
-}: {
-  initialPoints: number;
-  onSubmitted?: () => void;
-}) {
+export function JobForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const router = useRouter();
   const [noticeAcknowledged, setNoticeAcknowledged] = useState(false);
   const [sido, setSido] = useState("");
@@ -40,14 +33,9 @@ export function JobForm({
   const [vanCompany, setVanCompany] = useState("");
   const [posProgram, setPosProgram] = useState("");
   const [feeDigits, setFeeDigits] = useState("");
-  const [sendAlimtalk, setSendAlimtalk] = useState(true);
-  const [notifyCountDigits, setNotifyCountDigits] = useState("");
-  const [myPoints, setMyPoints] = useState(initialPoints);
   const [recipientState, setRecipientState] = useState<RecipientState>({ status: "idle" });
-  const [insufficientModalOpen, setInsufficientModalOpen] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
-
   const bottomErrorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (error && bottomErrorRef.current) {
@@ -58,7 +46,7 @@ export function JobForm({
   const minVisit = useMemo(() => seoulInputValue(), []);
   const sigunguList = isSido(sido) ? REGIONS[sido] : [];
 
-  // 지역·의뢰 요청시간 변경 시 알림톡 수신 대상(수행·모두 목적 + 활동 요일·시간대 일치 승인 회원) 인원 수 조회
+  // 지역·의뢰 요청시간 변경 시 앱 푸시 수신 대상(수행·모두 목적 + 활동 요일·시간대 일치 승인 회원) 인원 수를 참고용으로 조회
   useEffect(() => {
     if (!sido || !sigungu || (!isUrgent && !visitLocal)) {
       return;
@@ -79,7 +67,6 @@ export function JobForm({
           count?: number;
           regionCount?: number;
           skipped?: boolean;
-          myPoints?: number;
           message?: string;
         } | null;
 
@@ -92,19 +79,11 @@ export function JobForm({
         }
 
         const nextCount = typeof body.count === "number" ? body.count : 0;
-        if (typeof body.myPoints === "number") {
-          setMyPoints(body.myPoints);
-        }
         setRecipientState({
           status: "ready",
           count: nextCount,
           regionCount: typeof body.regionCount === "number" ? body.regionCount : nextCount,
           skipped: Boolean(body.skipped),
-        });
-        setNotifyCountDigits((current) => {
-          const currentCount = /^\d+$/.test(current) ? Number(current) : 0;
-          if (currentCount >= 1 && currentCount <= nextCount) return current;
-          return nextCount > 0 ? String(nextCount) : "";
         });
       })
       .catch((fetchErr: unknown) => {
@@ -124,39 +103,7 @@ export function JobForm({
 
   const effectiveRecipientState: RecipientState =
     !sido || !sigungu || (!isUrgent && !visitLocal) ? { status: "idle" } : recipientState;
-  const scheduleExcludedCount =
-    effectiveRecipientState.status === "ready"
-      ? Math.max(0, effectiveRecipientState.regionCount - effectiveRecipientState.count)
-      : 0;
   const availableCount = effectiveRecipientState.status === "ready" ? effectiveRecipientState.count : 0;
-  const parsedSendCount = /^\d+$/.test(notifyCountDigits) ? Number(notifyCountDigits) : 0;
-  const isCountInRange =
-    effectiveRecipientState.status === "ready" &&
-    availableCount > 0 &&
-    parsedSendCount >= 1 &&
-    parsedSendCount <= availableCount;
-
-  const estimatedCost = sendAlimtalk ? parsedSendCount * ALIMTALK_POINT_COST : 0;
-  const isPointsInsufficient = sendAlimtalk && parsedSendCount > 0 && estimatedCost > myPoints;
-
-  function handleDigitsKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const allowedControlKeys = [
-      "Backspace",
-      "Delete",
-      "Tab",
-      "ArrowLeft",
-      "ArrowRight",
-      "Home",
-      "End",
-      "Enter",
-    ];
-    if (allowedControlKeys.includes(event.key)) return;
-    if (!/^[0-9]$/.test(event.key)) {
-      event.preventDefault();
-    }
-  }
-
   if (!noticeAcknowledged) {
     return (
       <Modal
@@ -185,40 +132,6 @@ export function JobForm({
             return;
           }
 
-          if (sendAlimtalk) {
-            if (effectiveRecipientState.status === "error") {
-              setError("선택한 지역의 알림톡 수신 대상 인원을 확인하지 못했습니다. '알림톡 미발송'으로 선택해 주세요.");
-              return;
-            }
-            if (effectiveRecipientState.status === "loading") {
-              setError("선택한 지역의 알림톡 수신 대상 인원을 확인 중입니다. 잠시 후 다시 시도해 주세요.");
-              return;
-            }
-            if (effectiveRecipientState.status === "ready" && effectiveRecipientState.skipped) {
-              setError("알림톡 대상 조회가 준비되지 않았습니다. '알림톡 미발송'으로 등록해 주세요.");
-              return;
-            }
-            if (effectiveRecipientState.status === "ready" && availableCount === 0) {
-              setError(
-                "선택한 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 0명입니다. '알림톡 미발송(앱 의뢰서만 등록)'을 선택해 주세요.",
-              );
-              return;
-            }
-            if (!/^\d+$/.test(notifyCountDigits) || parsedSendCount < 1) {
-              setError("발송 인원 수를 1명 이상의 숫자로 입력해 주세요.");
-              return;
-            }
-            if (effectiveRecipientState.status === "ready" && parsedSendCount > availableCount) {
-              setError(`선택한 지역의 수신 대상 인원은 최대 ${availableCount}명입니다.`);
-              return;
-            }
-            if (parsedSendCount * ALIMTALK_POINT_COST > myPoints) {
-              setInsufficientModalOpen(true);
-              setError("포인트를 충전 후 사용해주세요.");
-              return;
-            }
-          }
-
           const form = new FormData(event.currentTarget);
           startTransition(async () => {
             try {
@@ -232,30 +145,9 @@ export function JobForm({
                 feeDigits,
                 vanCompany,
                 posProgram,
-                sendAlimtalk,
-                notifyCountDigits: sendAlimtalk ? notifyCountDigits : "0",
               });
 
               if (!result.ok) {
-                if (result.code === "insufficient_points") {
-                  if ("currentPoints" in result && typeof result.currentPoints === "number") {
-                    setMyPoints(result.currentPoints);
-                  }
-                  setInsufficientModalOpen(true);
-                  setError("포인트를 충전 후 사용해주세요.");
-                  return;
-                }
-                if (result.code === "exceeds_recipients" && "availableCount" in result && typeof result.availableCount === "number") {
-                  setRecipientState({
-                    status: "ready",
-                    count: result.availableCount,
-                    regionCount:
-                      effectiveRecipientState.status === "ready"
-                        ? Math.max(effectiveRecipientState.regionCount, result.availableCount)
-                        : result.availableCount,
-                    skipped: false,
-                  });
-                }
                 setError(result.message);
                 return;
               }
@@ -264,10 +156,8 @@ export function JobForm({
               onSubmitted?.();
               const query = new URLSearchParams({
                 notice: result.mode,
-                count: String(result.notifiedCount),
-                charged: String(result.chargedPoints),
-              });
-              router.push(`/jobs/${result.id}?${query.toString()}`);
+                count: String(result.targetCount),
+              });              router.push(`/jobs/${result.id}?${query.toString()}`);
               router.refresh();
             } catch (err) {
               console.error("[JobForm:submit] Unexpected error:", err);
@@ -297,7 +187,6 @@ export function JobForm({
                 onChange={(event) => {
                   setSido(event.target.value);
                   setSigungu("");
-                  setNotifyCountDigits("");
                   setRecipientState({ status: "idle" });
                 }}
                 required
@@ -316,7 +205,6 @@ export function JobForm({
                 onChange={(event) => {
                   const nextSigungu = event.target.value;
                   setSigungu(nextSigungu);
-                  setNotifyCountDigits("");
                   setRecipientState(nextSigungu ? { status: "loading" } : { status: "idle" });
                 }}
                 required
@@ -384,8 +272,8 @@ export function JobForm({
               ) : null}
               <p className="text-xs leading-5 text-[#5c6d7e]">
                 {isUrgent
-                  ? "당일긴급은 의뢰 등록 시각을 요청시간으로 보고, 지금이 활동 요일·시간대인 회원에게만 알림톡이 발송됩니다."
-                  : "희망 방문 일시가 활동 요일·시간대에 포함되는 회원에게만 알림톡이 발송됩니다."}
+                  ? "당일긴급은 의뢰 등록 시각을 요청시간으로 보고, 지금이 활동 요일·시간대인 회원에게만 앱 푸시 알림이 발송됩니다."
+                  : "희망 방문 일시가 활동 요일·시간대에 포함되는 회원에게만 앱 푸시 알림이 발송됩니다."}
               </p>
             </div>
           </Field>
@@ -447,239 +335,54 @@ export function JobForm({
           </Field>
         </section>
 
-        {/* 알림톡 발송 여부 및 포인트 계산 카드 */}
+        {/* 앱 푸시 알림 안내 카드 (무료 · 인원 제한 없음) */}
         <section className="space-y-4 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
           <div className="flex items-center justify-between gap-2">
             <h2 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-              알림톡 발송 및 포인트 설정
+              앱 푸시 알림 발송
             </h2>
-            <span className="rounded-full border border-[#c89516]/40 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-bold tabular-nums text-[#092044]">
-              보유 {formatWon(myPoints)}P
+            <span className="rounded-full border border-[#c89516]/40 bg-[#fdf8ed] px-2.5 py-0.5 text-[11px] font-bold text-[#092044]">
+              무료
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-1">
-            <button
-              type="button"
-              onClick={() => setSendAlimtalk(true)}
-              className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-colors ${
-                sendAlimtalk
-                  ? "bg-[#092044] text-white shadow-xs"
-                  : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
-              }`}
-            >
-              <span className="text-xs font-extrabold sm:text-sm">알림톡 발송</span>
-              <span className={`text-[10px] font-semibold ${sendAlimtalk ? "text-white/80" : "text-[#64748b]"}`}>
-                건당 {ALIMTALK_POINT_COST}P 차감
+          <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#5c6d7e]">
+                {sido && sigungu ? `${shortSido(sido)} ${sigungu} 푸시 알림 대상` : "지역별 푸시 알림 대상"}
               </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSendAlimtalk(false)}
-              className={`flex min-h-12 flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-colors ${
-                !sendAlimtalk
-                  ? "bg-[#092044] text-white shadow-xs"
-                  : "bg-transparent text-[#5c6d7e] hover:text-[#092044]"
-              }`}
-            >
-              <span className="text-xs font-extrabold sm:text-sm">알림톡 미발송</span>
-              <span className={`text-[10px] font-semibold ${!sendAlimtalk ? "text-white/80" : "text-[#64748b]"}`}>
-                앱 의뢰서만 등록 · 0P
-              </span>
-            </button>
+              {effectiveRecipientState.status === "loading" ? (
+                <span className="text-xs font-bold text-[#5c6d7e]">조회 중...</span>
+              ) : effectiveRecipientState.status === "ready" ? (
+                <span className="text-sm font-extrabold tabular-nums text-[#092044]">
+                  총 {formatWon(availableCount)}명
+                </span>
+              ) : (
+                <span className="text-xs font-semibold text-[#94a3b8]">지역 선택 필요</span>
+              )}
+            </div>
+            <p className="mt-1 text-[11px] leading-4 text-[#5c6d7e]">
+              의뢰를 등록하면 선택 지역에서 활동하는 <strong className="text-[#092044]">수행·모두 목적 승인 회원</strong> 전원에게
+              앱 푸시 알림이 자동으로 발송됩니다. 의뢰 요청시간이 <strong className="text-[#092044]">활동 요일·시간대</strong>에
+              포함되는 회원이 대상이며, 본인은 제외됩니다. 인원 수 제한과 이용료는 없습니다.
+            </p>
+            <p className="mt-1 text-[11px] leading-4 text-[#5c6d7e]">
+              기기에서 푸시 알림 허용을 켜 둔 회원에게만 실제로 도착합니다. 내 정보에서 &lsquo;이 기기에서 알림 받기&rsquo;를 켜 두세요.
+            </p>
           </div>
 
-          {!sendAlimtalk ? (
-            <div className="space-y-2 rounded-xl border border-[#e5ebf1] bg-[#f8fafc] p-3.5 text-xs leading-5 text-[#122033]">
-              <p className="font-bold text-[#092044]">앱 의뢰서만 등록 (알림톡 미발송)</p>
-              <p className="text-[#5c6d7e]">
-                포인트 차감(<strong className="font-bold text-[#092044]">0P</strong>) 및 카카오 알림톡 발송 없이 앱 의뢰 목록에만 정상 등록됩니다.
+          {effectiveRecipientState.status === "error" ? (
+            <Notice tone="danger">{effectiveRecipientState.message}</Notice>
+          ) : null}
+
+          {effectiveRecipientState.status === "ready" && !effectiveRecipientState.skipped && availableCount === 0 ? (
+            <div className="rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] p-3.5 text-xs leading-5 text-[#7a5608]">
+              <p className="font-bold">지금 조건에 맞는 푸시 알림 대상 회원이 0명입니다.</p>
+              <p className="mt-1">
+                의뢰는 그대로 등록되며 앱의 지역 의뢰 목록에 공개됩니다. 이후 해당 지역 회원이 접속하면 확인할 수 있습니다.
               </p>
-              <div className="flex items-center justify-between border-t border-[#e2e8f0] pt-2">
-                <span className="text-[#5c6d7e]">예상 차감 포인트</span>
-                <span className="font-extrabold tabular-nums text-[#092044]">0P</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#5c6d7e]">내 보유 포인트</span>
-                <span className="font-extrabold tabular-nums text-[#092044]">{formatWon(myPoints)}P</span>
-              </div>
             </div>
-          ) : (
-            <div className="space-y-3.5">
-              {/* 지역별 작업목적(수행·모두 목적) 대상 인원 표시 */}
-              <div className="rounded-xl border border-[#e5ebf1] bg-[#f8fafc] px-3.5 py-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#5c6d7e]">
-                    {sido && sigungu
-                      ? `${shortSido(sido)} ${sigungu} 알림톡 수신 대상`
-                      : "지역별 알림톡 수신 대상"}
-                  </span>
-                  {effectiveRecipientState.status === "loading" ? (
-                    <span className="text-xs font-bold text-[#5c6d7e]">조회 중...</span>
-                  ) : effectiveRecipientState.status === "ready" ? (
-                    <span className="text-sm font-extrabold tabular-nums text-[#092044]">
-                      총 {formatWon(availableCount)}명
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-[#94a3b8]">지역 선택 필요</span>
-                  )}
-                </div>
-                <p className="mt-1 text-[11px] leading-4 text-[#5c6d7e]">
-                  선택 지역에서 활동하며 가입 목적이 <strong className="text-[#092044]">수행 목적</strong> 또는{" "}
-                  <strong className="text-[#092044]">모두 목적</strong>이고, 의뢰 요청시간이{" "}
-                  <strong className="text-[#092044]">활동 요일·시간대</strong>에 포함되는 승인 회원 수입니다. (본인, 의뢰 목적 전용 및 활동 시간 미설정 회원 제외)
-                </p>
-                {scheduleExcludedCount > 0 ? (
-                  <p className="mt-1 text-[11px] font-semibold leading-4 text-[#7a5608]">
-                    지역 회원 중 {formatWon(scheduleExcludedCount)}명은 요청시간이 활동 요일·시간대가 아니거나 미설정이라 제외되었습니다.
-                  </p>
-                ) : null}
-              </div>
-
-              {effectiveRecipientState.status === "error" ? (
-                <Notice tone="danger">{effectiveRecipientState.message}</Notice>
-              ) : null}
-
-              {effectiveRecipientState.status === "ready" && effectiveRecipientState.skipped ? (
-                <div className="rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] p-3.5 text-xs leading-5 text-[#7a5608]">
-                  알림톡 수신 대상 조회 설정이 준비되지 않았습니다. 아래 버튼으로 알림톡 미발송(앱 의뢰서만 등록)을 선택할 수 있습니다.
-                  <button
-                    type="button"
-                    onClick={() => setSendAlimtalk(false)}
-                    className="mt-2.5 block h-9 w-full rounded-lg bg-[#092044] text-xs font-bold text-white"
-                  >
-                    알림톡 미발송(앱 의뢰서만 등록)으로 전환
-                  </button>
-                </div>
-              ) : null}
-
-              {effectiveRecipientState.status === "ready" && !effectiveRecipientState.skipped && availableCount === 0 ? (
-                <div className="rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] p-3.5 text-xs leading-5 text-[#7a5608]">
-                  <p className="font-bold">
-                    {scheduleExcludedCount > 0
-                      ? "의뢰 요청시간에 활동하는 지역 회원이 0명입니다."
-                      : "선택한 지역에 알림톡 수신 대상 회원이 0명입니다."}
-                  </p>
-                  <p className="mt-1">
-                    알림톡 없이 앱 의뢰 목록에만 등록하려면 &lsquo;알림톡 미발송&rsquo;을 선택해 주세요.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSendAlimtalk(false)}
-                    className="mt-2.5 block h-9 w-full rounded-lg bg-[#092044] text-xs font-bold text-white"
-                  >
-                    알림톡 미발송(앱 의뢰서만 등록 · 0P)으로 전환
-                  </button>
-                </div>
-              ) : null}
-
-              {/* 발송 인원 수 직접 입력(숫자만) + '모두에게' 버튼 */}
-              {effectiveRecipientState.status === "ready" && !effectiveRecipientState.skipped && availableCount > 0 ? (
-                <>
-                  <div>
-                    <label htmlFor="notify-count-input" className="mb-1.5 block text-sm font-bold text-[#092044]">
-                      알림톡 발송 인원 수
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <div className="relative flex-1">
-                        <input
-                          id="notify-count-input"
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          autoComplete="off"
-                          value={notifyCountDigits}
-                          onKeyDown={handleDigitsKeyDown}
-                          onPaste={(event) => {
-                            event.preventDefault();
-                            const pasted = event.clipboardData.getData("text").replace(/\D/g, "");
-                            setNotifyCountDigits(pasted.slice(0, 6));
-                          }}
-                          onChange={(event) => {
-                            const digitsOnly = event.target.value.replace(/\D/g, "").slice(0, 6);
-                            setNotifyCountDigits(digitsOnly);
-                          }}
-                          placeholder={`1 ~ ${availableCount}`}
-                          className={`${inputClass} pr-10 font-bold tabular-nums`}
-                        />
-                        <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm font-bold text-[#092044]">
-                          명
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setNotifyCountDigits(String(availableCount))}
-                        className="h-12 shrink-0 whitespace-nowrap rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] px-4 text-sm font-extrabold text-[#092044] transition active:bg-[#f8efe0]"
-                      >
-                        모두에게
-                      </button>
-                    </div>
-                    <p className="mt-1.5 text-xs leading-5 text-[#5c6d7e]">
-                      숫자만 입력 가능 (최소 1명 ~ 최대 {formatWon(availableCount)}명)
-                    </p>
-                    {notifyCountDigits !== "" && !isCountInRange ? (
-                      <p role="alert" className="mt-1 text-xs font-semibold text-[#b42318]">
-                        {parsedSendCount < 1
-                          ? "발송 인원 수는 1명 이상 입력해 주세요."
-                          : `해당 지역 수신 대상 인원(${formatWon(availableCount)}명) 이하로 입력해 주세요.`}
-                      </p>
-                    ) : null}
-                  </div>
-
-                  {/* 발송 인원 · 건당 30P · 예상 차감 포인트 · 내 보유 포인트 한눈에 보기 */}
-                  <div className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-3.5">
-                    <div className="grid grid-cols-2 gap-2.5 text-xs">
-                      <div className="rounded-lg border border-[#e5ebf1] bg-white px-3 py-2">
-                        <p className="text-[11px] font-medium text-[#5c6d7e]">발송 인원</p>
-                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-[#092044]">
-                          {formatWon(parsedSendCount)}명
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-[#e5ebf1] bg-white px-3 py-2">
-                        <p className="text-[11px] font-medium text-[#5c6d7e]">건당 포인트</p>
-                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-[#092044]">
-                          {ALIMTALK_POINT_COST}P
-                        </p>
-                      </div>
-                      <div
-                        className={`rounded-lg border px-3 py-2 ${
-                          isPointsInsufficient
-                            ? "border-[#f1c4c0] bg-[#fef5f4]"
-                            : "border-[#c89516]/35 bg-[#fdf8ed]"
-                        }`}
-                      >
-                        <p className="text-[11px] font-medium text-[#5c6d7e]">예상 차감 포인트</p>
-                        <p
-                          className={`mt-0.5 text-sm font-extrabold tabular-nums ${
-                            isPointsInsufficient ? "text-[#b42318]" : "text-[#092044]"
-                          }`}
-                        >
-                          {formatWon(estimatedCost)}P
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-[#e5ebf1] bg-white px-3 py-2">
-                        <p className="text-[11px] font-medium text-[#5c6d7e]">내 보유 포인트</p>
-                        <p className="mt-0.5 text-sm font-extrabold tabular-nums text-[#092044]">
-                          {formatWon(myPoints)}P
-                        </p>
-                      </div>
-                    </div>
-
-                    {isPointsInsufficient ? (
-                      <p role="alert" className="mt-2.5 text-xs font-bold text-[#b42318]">
-                        보유 포인트가 {formatWon(estimatedCost - myPoints)}P 부족합니다. 발송 인원을 줄이거나 포인트를 충전 후 사용해 주세요.
-                      </p>
-                    ) : (
-                      <p className="mt-2.5 text-[11px] leading-4 text-[#5c6d7e]">
-                        실제 발송 실패 또는 미발송 건에 대해서는 포인트가 차감되지 않습니다.
-                      </p>
-                    )}
-                  </div>
-                </>
-              ) : null}
-            </div>
-          )}
-
+          ) : null}
           {error ? (
             <div
               ref={bottomErrorRef}
@@ -707,23 +410,10 @@ export function JobForm({
           ) : null}
 
           <PrimaryButton type="submit" pending={pending}>
-            {sendAlimtalk
-              ? parsedSendCount > 0
-                ? `의뢰 등록 및 알림톡 발송 (${formatWon(estimatedCost)}P)`
-                : "의뢰 등록 및 알림톡 발송"
-              : "의뢰 등록 (알림톡 미발송 · 0P)"}
+            의뢰 등록 (해당 지역 전체 푸시 알림 · 무료)
           </PrimaryButton>
         </section>
       </form>
-
-      {insufficientModalOpen ? (
-        <Modal
-          title="포인트 부족"
-          body="포인트를 충전 후 사용해주세요."
-          actionLabel="확인"
-          onClose={() => setInsufficientModalOpen(false)}
-        />
-      ) : null}
     </>
   );
 }

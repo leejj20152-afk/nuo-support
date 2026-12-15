@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { resolveJobRequestAtMs } from "@/lib/activity-schedule";
 import { getRatingEligibility, nowKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
@@ -10,155 +11,60 @@ import {
   notifyJobCompleted,
   notifyJobMatched,
   notifyJobOpened,
-  type NotifyMode,
+  type JobOpenedReason,
 } from "@/lib/notifications";
 import { REQUEST_SUBMISSION_LOCKED_MESSAGE } from "@/lib/request-lock";
-import { ALIMTALK_POINT_COST } from "@/lib/points-constants";
 import { isRequestSubmissionLocked } from "@/lib/service-settings";
 import {
-  EMPTY_WORKER_RATING_STATS,
   RATING_MAX_SCORE,
   RATING_MIN_SCORE,
-  selectHighRatedThenRandom,
 } from "@/lib/rating-utils";
 import { getJobRatingsByJobIds, makeFallbackRatingReason } from "@/lib/ratings";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import type { Job } from "@/lib/types";
+import type { Job, MatchingMember } from "@/lib/types";
 import { parseJob } from "@/lib/validators";
 
 function isMissingColumnError(message?: string, code?: string) {
-  return (
-    code === "42703" ||
-    code === "PGRST204" ||
-    Boolean(message?.includes("send_alimtalk")) ||
-    Boolean(message?.includes("target_notify_count")) ||
-    Boolean(message?.includes("points_charged")) ||
-    Boolean(message?.includes("points"))
-  );
+  return code === "42703" || code === "PGRST204" || Boolean(message?.includes("notified_count"));
 }
 
-async function refundPoints(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  profileId: string,
-  amount: number,
-  jobId: string | null = null,
-  reason = "alimtalk_refund",
-) {
-  if (amount <= 0) return;
-  const { error } = await admin.rpc("refund_points_for_alimtalk", {
-    p_profile_id: profileId,
-    p_amount: amount,
-    p_job_id: jobId,
-    p_reason: reason,
-  });
-
-  if (error) {
-    console.warn(`[jobs:refund] RPC failed (${error.message}), applying direct fallback`);
-    const result = await adjustPointsDirect(admin, profileId, amount, jobId, reason);
-    if (!result.ok) {
-      console.error(`[jobs:refund] direct refund failed (${result.code}) profile=${profileId} amount=${amount}`);
-    }
+/** 앱 푸시 수신 대상(해당 지역·활동 시간대 담당자)을 찾습니다. 조회 실패는 빈 목록으로 처리해 의뢰 흐름을 막지 않습니다. */
+async function findPushTargets(job: Pick<Job, "sido" | "sigungu" | "requester_id" | "visit_at" | "created_at">, urgentNow = false) {
+  try {
+    const requestAtMs = urgentNow ? Date.now() : resolveJobRequestAtMs(job.visit_at, job.created_at);
+    const matched = await findMatchingMembers(job.sido, job.sigungu, job.requester_id, requestAtMs);
+    return { members: matched.members, skipped: matched.skipped };
+  } catch (error) {
+    console.error("[jobs:findPushTargets] 푸시 대상 조회 실패:", error);
+    return { members: [] as MatchingMember[], skipped: true };
   }
 }
-
-type DirectPointsResult =
-  | { ok: true; balance: number; transactionId?: string }
-  | { ok: false; code: "insufficient_points"; balance: number }
-  | { ok: false; code: "schema_missing" | "conflict" | "error" };
 
 /**
- * RPC가 없는 환경용 포인트 증감. 읽은 잔액과 같을 때만 갱신(낙관적 잠금)해 동시 요청의 이중 차감을 막습니다.
+ * 의뢰 응답을 막지 않도록 응답 이후(after)에 해당 지역 담당자 전원에게 앱 푸시를 발송하고 발송 건수를 기록합니다.
+ * notifyJobOpened 는 어떤 경우에도 예외를 던지지 않으며, 기록 실패도 의뢰 상태에 영향을 주지 않습니다.
  */
-async function adjustPointsDirect(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  profileId: string,
-  delta: number,
-  jobId: string | null,
-  reason: string,
-): Promise<DirectPointsResult> {
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    const { data: prof, error: readErr } = await admin
-      .from("profiles")
-      .select("points")
-      .eq("id", profileId)
-      .maybeSingle();
-    if (readErr) {
-      return { ok: false, code: isMissingColumnError(readErr.message, readErr.code) ? "schema_missing" : "error" };
+function schedulePushToRegion(job: Job, members: MatchingMember[], reason: JobOpenedReason) {
+  if (members.length === 0) return;
+  after(async () => {
+    const result = await notifyJobOpened(job, members, reason);
+    if (result.sentCount <= 0) return;
+    try {
+      const admin = createAdminClient();
+      if (!admin) return;
+      const base = reason === "new" ? 0 : job.notified_count ?? 0;
+      const { error } = await admin
+        .from("jobs")
+        .update({ notified_count: base + result.sentCount })
+        .eq("id", job.id);
+      if (error) console.error(`[jobs:schedulePushToRegion] 발송 건수 기록 실패 (${error.message}) job=${job.id}`);
+    } catch (error) {
+      console.error(`[jobs:schedulePushToRegion] 발송 건수 기록 오류 job=${job.id}:`, error);
     }
-    if (!prof || typeof prof.points !== "number") return { ok: false, code: "error" };
-
-    const current = prof.points;
-    if (delta < 0 && current < -delta) return { ok: false, code: "insufficient_points", balance: current };
-
-    const next = current + delta;
-    const { data: updated, error: updErr } = await admin
-      .from("profiles")
-      .update({ points: next })
-      .eq("id", profileId)
-      .eq("points", current)
-      .select("id");
-    if (updErr) {
-      return { ok: false, code: isMissingColumnError(updErr.message, updErr.code) ? "schema_missing" : "error" };
-    }
-    if (!updated || updated.length === 0) continue;
-
-    const { data: txRow, error: txErr } = await admin
-      .from("point_transactions")
-      .insert({ profile_id: profileId, job_id: jobId, amount: delta, balance_after: next, reason })
-      .select("id")
-      .maybeSingle();
-    if (txErr) console.error(`[jobs:points] ledger insert failed (${txErr.message}) profile=${profileId}`);
-    return { ok: true, balance: next, transactionId: txRow?.id };
-  }
-  return { ok: false, code: "conflict" };
-}
-
-type SpendPointsResult =
-  | { ok: true; transactionId?: string }
-  | { ok: false; code: "insufficient_points"; balance?: number }
-  | { ok: false; code: "schema_missing" | "error" };
-
-/**
- * 알림톡/LMS 발송 전 포인트 원자적 선차감 (RPC 우선, 미배포 환경은 낙관적 잠금 직접 차감).
- */
-async function spendPoints(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  profileId: string,
-  amount: number,
-  jobId: string | null,
-  reason: string,
-): Promise<SpendPointsResult> {
-  const { data, error } = await admin.rpc("spend_points_for_alimtalk", {
-    p_profile_id: profileId,
-    p_amount: amount,
-    p_job_id: jobId,
-    p_reason: reason,
   });
-
-  if (error) {
-    console.warn(`[jobs:spendPoints] RPC failed (${error.message}), attempting direct fallback`);
-    const direct = await adjustPointsDirect(admin, profileId, -amount, jobId, reason);
-    if (direct.ok) return { ok: true, transactionId: direct.transactionId };
-    if (direct.code === "insufficient_points") {
-      return { ok: false, code: "insufficient_points", balance: direct.balance };
-    }
-    return { ok: false, code: direct.code === "schema_missing" ? "schema_missing" : "error" };
-  }
-
-  const body = (data ?? {}) as { ok?: boolean; code?: string; balance?: number; transaction_id?: string };
-  if (body.ok) return { ok: true, transactionId: body.transaction_id };
-  if (body.code === "insufficient_points") {
-    return {
-      ok: false,
-      code: "insufficient_points",
-      balance: typeof body.balance === "number" ? body.balance : undefined,
-    };
-  }
-  return { ok: false, code: "error" };
 }
-
 export async function createJob(input: {
   sido: string;
   sigungu: string;
@@ -170,8 +76,6 @@ export async function createJob(input: {
   feeDigits: string;
   vanCompany?: string;
   posProgram?: string;
-  sendAlimtalk?: boolean;
-  notifyCountDigits?: string;
 }) {
   try {
     const session = await getSessionContext({ includeRegions: false });
@@ -192,154 +96,10 @@ export async function createJob(input: {
     const parsed = parseJob(input);
     if (!parsed.ok) return { ok: false as const, code: "invalid" as const, message: parsed.message };
 
-    const shouldSendAlimtalk = input.sendAlimtalk !== false;
     const supabase = await createClient();
     const admin = createAdminClient();
 
-    // 1) 알림톡 미발송(앱 의뢰서만 등록): 포인트 0P 차감, 솔라피 미발송
-    if (!shouldSendAlimtalk) {
-      const inserted = await insertJobRow(
-        supabase,
-        {
-          requester_id: session.user.id,
-          sido: parsed.value.sido,
-          sigungu: parsed.value.sigungu,
-          address_detail: parsed.value.addressDetail,
-          work_type: parsed.value.workType,
-          visit_at: parsed.value.visitAt,
-          description: parsed.value.description,
-          fee: parsed.value.fee,
-          van_company: parsed.value.vanCompany,
-          pos_program: parsed.value.posProgram,
-          status: "open",
-          send_alimtalk: false,
-          target_notify_count: 0,
-          points_charged: 0,
-        },
-        admin,
-      );
-
-      if (!inserted.ok) {
-        const lockedMessage = inserted.error?.includes("request_submission_locked")
-          ? REQUEST_SUBMISSION_LOCKED_MESSAGE
-          : null;
-        return {
-          ok: false as const,
-          code: lockedMessage ? ("submission_locked" as const) : ("insert_failed" as const),
-          message:
-            lockedMessage ??
-            (inserted.error
-              ? `의뢰를 등록하지 못했습니다 (${inserted.error}). 승인 상태를 확인해 주세요.`
-              : "의뢰를 등록하지 못했습니다. 승인 상태를 확인해 주세요."),
-        };
-      }
-
-      revalidatePath("/");
-      revalidatePath("/jobs");
-      revalidatePath(`/jobs/${inserted.job.id}`);
-      return {
-        ok: true as const,
-        id: inserted.job.id,
-        notifiedCount: 0,
-        chargedPoints: 0,
-        mode: "app_only" as const,
-      };
-    }
-
-    // 2) 알림톡 발송 선택: 발송 인원 숫자·범위 검증 + 포인트 잔액 원자적 차감 후 발송
-    const rawDigits = (input.notifyCountDigits ?? "").trim();
-    if (!/^\d+$/.test(rawDigits)) {
-      return {
-        ok: false as const,
-        code: "invalid_count" as const,
-        message: "알림톡 발송 인원 수는 숫자만 입력해 주세요.",
-      };
-    }
-    const requestedCount = Number(rawDigits);
-    if (!Number.isSafeInteger(requestedCount) || requestedCount < 1) {
-      return {
-        ok: false as const,
-        code: "invalid_count" as const,
-        message: "알림톡 발송 인원 수는 1명 이상 입력해 주세요.",
-      };
-    }
-
-    // 일반 의뢰는 희망 방문 일시, 당일긴급은 지금(등록 시각)을 기준으로 활동 요일·시간대를 대조
-    const requestAtMs = parsed.value.isUrgent ? Date.now() : Date.parse(parsed.value.visitAt);
-    const matched = await findMatchingMembers(
-      parsed.value.sido,
-      parsed.value.sigungu,
-      session.user.id,
-      requestAtMs,
-    );
-    if (matched.skipped) {
-      return {
-        ok: false as const,
-        code: "service_unavailable" as const,
-        message: "알림톡 대상 조회를 사용할 수 없습니다. '알림톡 미발송(앱 의뢰서만 등록)'으로 진행해 주세요.",
-      };
-    }
-
-    if (matched.members.length === 0) {
-      return {
-        ok: false as const,
-        code: "no_recipients" as const,
-        message:
-          matched.regionMatchedCount > 0
-            ? "선택한 지역 회원 중 의뢰 요청시간이 활동 요일·시간대에 해당하는 회원이 없습니다. 요청시간을 바꾸거나 '알림톡 미발송'을 선택해 주세요."
-            : "선택한 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다. '알림톡 미발송'을 선택해 주세요.",
-      };
-    }
-
-    if (requestedCount > matched.members.length) {
-      return {
-        ok: false as const,
-        code: "exceeds_recipients" as const,
-        availableCount: matched.members.length,
-        message: `선택한 지역·요청시간의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
-      };
-    }
-
-    // 고평점(평균 별점/누적 점수) 인원 우선 선발 + 남은 발송 인원 수만큼 공정 랜덤 추첨
-    const targets = selectHighRatedThenRandom(
-      matched.members,
-      requestedCount,
-      (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
-    );
-    const requiredPoints = targets.length * ALIMTALK_POINT_COST;
-
-    if (!admin) {
-      return {
-        ok: false as const,
-        code: "service_unavailable" as const,
-        message: "포인트 차감 서버 설정이 준비되지 않았습니다. '알림톡 미발송'으로 등록해 주세요.",
-      };
-    }
-
-    // 포인트 원자적 선차감 (RPC 시도 후 직접 업데이트 폴백 지원)
-    const spend = await spendPoints(admin, session.user.id, requiredPoints, null, "alimtalk_send");
-    if (!spend.ok) {
-      if (spend.code === "insufficient_points") {
-        return {
-          ok: false as const,
-          code: "insufficient_points" as const,
-          currentPoints: spend.balance ?? session.profile.points,
-          requiredPoints,
-          message: "포인트를 충전 후 사용해주세요.",
-        };
-      }
-      return {
-        ok: false as const,
-        code: "spend_failed" as const,
-        message:
-          spend.code === "schema_missing"
-            ? "포인트 차감 설정이 준비되지 않아 알림톡을 발송할 수 없습니다. '알림톡 미발송'으로 등록하거나 관리자에게 문의해 주세요."
-            : "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-      };
-    }
-    const spendTransactionId = spend.transactionId;
-
-    // 의뢰 등록 (실패 시 선차감 포인트 전액 즉시 환불)
+    // 1) 의뢰를 먼저 저장합니다. 푸시 알림은 저장이 끝난 뒤에만 시도하므로 알림 오류가 의뢰 등록을 되돌리지 않습니다.
     const inserted = await insertJobRow(
       supabase,
       {
@@ -354,15 +114,11 @@ export async function createJob(input: {
         van_company: parsed.value.vanCompany,
         pos_program: parsed.value.posProgram,
         status: "open",
-        send_alimtalk: true,
-        target_notify_count: targets.length,
-        points_charged: 0,
       },
       admin,
     );
 
     if (!inserted.ok) {
-      await refundPoints(admin, session.user.id, requiredPoints, null, "job_insert_failed_refund");
       const lockedMessage = inserted.error?.includes("request_submission_locked")
         ? REQUEST_SUBMISSION_LOCKED_MESSAGE
         : null;
@@ -379,45 +135,10 @@ export async function createJob(input: {
 
     const job = inserted.job;
 
-    // 선차감 원장 행에 job_id 연결
-    if (spendTransactionId) {
-      await admin
-        .from("point_transactions")
-        .update({ job_id: job.id })
-        .eq("id", spendTransactionId);
-    }
-
-    // 솔라피 알림톡 발송 (선택된 수량만큼 병렬 전송)
-    const notifyResult = await notifyJobOpened(job, targets, false);
-
-    // 실제 발송 성공 건수만 최종 과금하고, 실패/미발송(dry-run) 건은 즉시 환불
-    const actualSentCount = notifyResult.sentCount;
-    const unbilledCount = Math.max(0, targets.length - actualSentCount);
-    const refundPointsAmount = unbilledCount * ALIMTALK_POINT_COST;
-    const chargedPoints = actualSentCount * ALIMTALK_POINT_COST;
-
-    if (refundPointsAmount > 0) {
-      await refundPoints(
-        admin,
-        session.user.id,
-        refundPointsAmount,
-        job.id,
-        notifyResult.dryRunCount > 0 ? "alimtalk_dry_run_refund" : "alimtalk_failed_refund",
-      );
-    }
-
-    // 의뢰 행에 실제 발송 건수 및 최종 차감 포인트 기록
-    const { error: updateErr } = await admin
-      .from("jobs")
-      .update({
-        notified_count: actualSentCount,
-        points_charged: chargedPoints,
-      })
-      .eq("id", job.id);
-
-    if (updateErr && isMissingColumnError(updateErr.message, updateErr.code)) {
-      await admin.from("jobs").update({ notified_count: actualSentCount }).eq("id", job.id);
-    }
+    // 2) 해당 지역 담당자 전원에게 앱 푸시(무료, 인원 제한 없음). 일반 의뢰는 희망 방문 일시, 당일긴급은 지금을 기준으로
+    //    활동 요일·시간대를 대조합니다. 대상이 0명이어도 의뢰 등록은 정상 완료됩니다.
+    const targets = await findPushTargets(job, parsed.value.isUrgent);
+    schedulePushToRegion(job, targets.members, "new");
 
     revalidatePath("/");
     revalidatePath("/jobs");
@@ -428,9 +149,8 @@ export async function createJob(input: {
     return {
       ok: true as const,
       id: job.id,
-      notifiedCount: actualSentCount,
-      chargedPoints,
-      mode: notifyResult.mode,
+      targetCount: targets.members.length,
+      mode: targets.skipped ? ("skipped" as const) : targets.members.length > 0 ? ("queued" as const) : ("empty" as const),
     };
   } catch (error) {
     console.error("[jobs:createJob] Unexpected error:", error);
@@ -441,7 +161,6 @@ export async function createJob(input: {
     };
   }
 }
-
 async function insertJobRow(
   supabase: Awaited<ReturnType<typeof createClient>>,
   row: {
@@ -456,9 +175,6 @@ async function insertJobRow(
     van_company: string | null;
     pos_program: string | null;
     status: "open";
-    send_alimtalk: boolean;
-    target_notify_count: number;
-    points_charged: number;
   },
   admin?: ReturnType<typeof createAdminClient>,
 ) {
@@ -560,105 +276,51 @@ export async function cancelJob(jobId: string, reason: string) {
     return { ok: false as const, message: "수락한 본인만 완료 전 작업을 취소할 수 있습니다." };
   }
 
+  // 취소는 이미 DB에 저장되었습니다. 이후 푸시 단계의 오류는 모두 격리해 취소 결과에 영향을 주지 않습니다.
   await notifyJobCancelled(jobId, session.user.id, cleanReason);
-  const resend = await resendOpenedNotice(jobId, body.requester_id, body.sido, body.sigungu, session.user.id);
+  const reopened = await reopenNotice(jobId, session.user.id);
 
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath("/me");
   revalidatePath(`/jobs/${jobId}`);
   const sentText =
-    resend.mode === "sent"
-      ? `${resend.sentCount}명에게 다시 알림톡을 보냈습니다.`
-      : resend.mode === "dry_run"
-        ? "재알림은 서버 콘솔에 dry-run으로 남았습니다."
-        : resend.mode === "app_only"
-          ? "알림톡 미발송 의뢰라 앱 목록에만 다시 공개했습니다."
-          : resend.mode === "insufficient_points"
-            ? "의뢰자 포인트가 부족해 알림톡 재발송 없이 앱 목록에만 다시 공개했습니다."
-            : resend.mode === "not_configured"
-              ? "알림톡 채널·템플릿 설정이 완료되지 않아 알림톡은 다시 보내지 않았습니다. (포인트 차감 없음)"
-              : resend.mode === "failed"
-                ? "알림톡 재발송에 실패해 앱 목록에만 다시 공개했습니다. (포인트 차감 없음)"
-                : "이 지역에 의뢰 요청시간에 활동하는 다른 승인 회원이 없어 알림톡은 다시 보내지 않았습니다.";
+    reopened.mode === "queued"
+      ? `해당 지역 담당자 ${reopened.targetCount}명에게 앱 푸시 알림을 다시 보내고 있습니다.`
+      : reopened.mode === "skipped"
+        ? "알림 대상 조회에 실패해 푸시 알림은 보내지 못했습니다. 의뢰는 지역 목록에 공개됩니다."
+        : "이 지역에 의뢰 요청시간에 활동하는 다른 승인 회원이 없어 푸시 알림은 보내지 않았습니다.";
   return { ok: true as const, message: `수락을 취소하고 의뢰를 다시 열었습니다. ${sentText}` };
 }
 
 /**
- * 매칭 취소로 다시 열린 의뢰의 알림톡/LMS 재발송.
- * 재발송도 의뢰자 포인트를 건당 차감하며, 의뢰자가 처음 선택한 발송 인원과 보유 포인트 범위를 넘지 않습니다.
+ * 매칭 취소로 다시 열린 의뢰를 해당 지역 담당자(취소한 작업자 제외)에게 앱 푸시로 다시 알립니다. 무료이며 인원 제한이 없습니다.
+ * 같은 취소 건에 대한 중복 호출은 같은 회원에게 다시 보내지 않습니다.
  */
-async function resendOpenedNotice(
+async function reopenNotice(
   jobId: string,
-  requesterId: string,
-  sido: string,
-  sigungu: string,
   cancellerId: string,
-): Promise<{ mode: NotifyMode | "insufficient_points"; sentCount: number }> {
-  const admin = createAdminClient();
-  if (!admin) return { mode: "skipped", sentCount: 0 };
+): Promise<{ mode: "queued" | "empty" | "skipped"; targetCount: number }> {
+  try {
+    const admin = createAdminClient();
+    if (!admin) return { mode: "skipped", targetCount: 0 };
 
-  const { data: jobRow } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
-  if (!jobRow) return { mode: "empty", sentCount: 0 };
-  const job = jobRow as Job;
-  if (job.send_alimtalk === false) return { mode: "app_only", sentCount: 0 };
+    const { data: jobRow } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
+    if (!jobRow) return { mode: "empty", targetCount: 0 };
+    const job = jobRow as Job;
 
-  const matched = await findMatchingMembers(
-    sido,
-    sigungu,
-    requesterId,
-    resolveJobRequestAtMs(job.visit_at, job.created_at),
-  );
-  if (matched.skipped) return { mode: "skipped", sentCount: 0 };
-  const recipients = matched.members.filter((member) => member.profile_id !== cancellerId);
-  if (recipients.length === 0) return { mode: "empty", sentCount: 0 };
+    const targets = await findPushTargets(job);
+    if (targets.skipped) return { mode: "skipped", targetCount: 0 };
+    const recipients = targets.members.filter((member) => member.profile_id !== cancellerId);
+    if (recipients.length === 0) return { mode: "empty", targetCount: 0 };
 
-  const { data: requester } = await admin.from("profiles").select("points").eq("id", requesterId).maybeSingle();
-  const balance = typeof requester?.points === "number" ? requester.points : 0;
-  const paidCount = (job.target_notify_count ?? 0) > 0 ? job.target_notify_count ?? 0 : job.notified_count ?? 0;
-  const count = Math.min(recipients.length, paidCount, Math.floor(balance / ALIMTALK_POINT_COST));
-  if (count <= 0) {
-    return { mode: paidCount > 0 ? "insufficient_points" : "empty", sentCount: 0 };
+    schedulePushToRegion(job, recipients, "reopened");
+    return { mode: "queued", targetCount: recipients.length };
+  } catch (error) {
+    console.error(`[jobs:reopenNotice] 재알림 처리 실패 job=${jobId}:`, error);
+    return { mode: "skipped", targetCount: 0 };
   }
-
-  const targets = selectHighRatedThenRandom(
-    recipients,
-    count,
-    (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
-  );
-  const requiredPoints = targets.length * ALIMTALK_POINT_COST;
-  const spend = await spendPoints(admin, requesterId, requiredPoints, jobId, "alimtalk_resend");
-  if (!spend.ok) {
-    return { mode: spend.code === "insufficient_points" ? "insufficient_points" : "failed", sentCount: 0 };
-  }
-
-  const notifyResult = await notifyJobOpened(job, targets, false);
-  const refundAmount = Math.max(0, targets.length - notifyResult.sentCount) * ALIMTALK_POINT_COST;
-  if (refundAmount > 0) {
-    await refundPoints(
-      admin,
-      requesterId,
-      refundAmount,
-      jobId,
-      notifyResult.dryRunCount > 0 ? "alimtalk_dry_run_refund" : "alimtalk_failed_refund",
-    );
-  }
-
-  const chargedPoints = notifyResult.sentCount * ALIMTALK_POINT_COST;
-  const { error: updateErr } = await admin
-    .from("jobs")
-    .update({
-      notified_count: notifyResult.sentCount,
-      points_charged: (job.points_charged ?? 0) + chargedPoints,
-    })
-    .eq("id", jobId);
-  if (updateErr && isMissingColumnError(updateErr.message, updateErr.code)) {
-    await admin.from("jobs").update({ notified_count: notifyResult.sentCount }).eq("id", jobId);
-  }
-
-  return { mode: notifyResult.mode, sentCount: notifyResult.sentCount };
 }
-
 const FEE_RPC_REJECTIONS: Record<string, string> = {
   unauthenticated: "로그인한 뒤 금액을 조정할 수 있습니다.",
   bad_fee: "외주용역비는 1원 이상 1억 원 이하로 입력해 주세요.",
@@ -739,28 +401,21 @@ export async function updateJobFee(jobId: string, feeDigits: string) {
 }
 
 /**
- * 금액 조정 등으로 바뀐 의뢰 내용을 알림톡으로 다시 보냅니다.
- * 최초 발송과 같은 기준(건당 ALIMTALK_POINT_COST)으로 의뢰자 포인트를 추가 차감하며,
- * 잔액이 부족하면 발송하지 않습니다. 실패·dry-run 건은 즉시 환불합니다.
+ * 금액 조정 등으로 바뀐 의뢰 내용을 해당 지역 담당자 전원에게 앱 푸시로 다시 알립니다.
+ * 무료이며 인원 제한이 없습니다. 같은 금액으로 반복 호출해도 같은 회원에게 다시 보내지 않습니다.
  */
-export async function resendJobAlimtalk(jobId: string, countDigits: string) {
+export async function resendJobPush(jobId: string) {
   const session = await getSessionContext({ includeRegions: false });
   if (!session.user || !session.profile) {
     return { ok: false as const, code: "unauthenticated" as const, message: "로그인한 뒤 다시 시도해 주세요." };
   }
   if (session.profile.status !== "approved") {
-    return { ok: false as const, code: "not_approved" as const, message: "승인된 회원만 알림톡을 발송할 수 있습니다." };
-  }
-
-  const digits = countDigits.trim();
-  const requestedCount = /^\d+$/.test(digits) ? Number(digits) : NaN;
-  if (!Number.isSafeInteger(requestedCount) || requestedCount < 1) {
-    return { ok: false as const, code: "invalid_count" as const, message: "발송 인원 수를 1명 이상의 숫자로 입력해 주세요." };
+    return { ok: false as const, code: "not_approved" as const, message: "승인된 회원만 푸시 알림을 보낼 수 있습니다." };
   }
 
   const admin = createAdminClient();
   if (!admin) {
-    return { ok: false as const, code: "service_unavailable" as const, message: "알림톡 발송 서버 설정이 준비되지 않았습니다." };
+    return { ok: false as const, code: "service_unavailable" as const, message: "푸시 알림 서버 설정이 준비되지 않았습니다." };
   }
 
   const { data: jobRow } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
@@ -769,139 +424,37 @@ export async function resendJobAlimtalk(jobId: string, countDigits: string) {
     return { ok: false as const, code: "not_found" as const, message: "삭제되었거나 존재하지 않는 의뢰입니다." };
   }
   if (job.requester_id !== session.user.id) {
-    return { ok: false as const, code: "forbidden" as const, message: "본인이 등록한 의뢰만 알림톡을 재발송할 수 있습니다." };
+    return { ok: false as const, code: "forbidden" as const, message: "본인이 등록한 의뢰만 푸시 알림을 다시 보낼 수 있습니다." };
   }
   if (job.status !== "open" || job.completed_at) {
-    return { ok: false as const, code: "not_open" as const, message: "요청중 상태의 의뢰만 알림톡을 재발송할 수 있습니다." };
+    return { ok: false as const, code: "not_open" as const, message: "요청중 상태의 의뢰만 푸시 알림을 다시 보낼 수 있습니다." };
   }
 
-  const matched = await findMatchingMembers(
-    job.sido,
-    job.sigungu,
-    job.requester_id,
-    resolveJobRequestAtMs(job.visit_at, job.created_at),
-  );
-  if (matched.skipped) {
-    return { ok: false as const, code: "service_unavailable" as const, message: "알림톡 대상 조회를 사용할 수 없습니다." };
+  const targets = await findPushTargets(job);
+  if (targets.skipped) {
+    return { ok: false as const, code: "service_unavailable" as const, message: "푸시 알림 대상 조회를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요." };
   }
-  if (matched.members.length === 0) {
+  if (targets.members.length === 0) {
     return {
       ok: false as const,
       code: "no_recipients" as const,
-      message:
-        matched.regionMatchedCount > 0
-          ? "이 지역 회원 중 의뢰 요청시간이 활동 요일·시간대에 해당하는 회원이 없습니다."
-          : "이 지역에 알림톡 수신 대상(수행·모두 목적 승인 회원)이 없습니다.",
-    };
-  }
-  if (requestedCount > matched.members.length) {
-    return {
-      ok: false as const,
-      code: "exceeds_recipients" as const,
-      availableCount: matched.members.length,
-      message: `이 지역·요청시간의 수신 대상 인원은 최대 ${matched.members.length}명입니다. 발송 인원을 다시 입력해 주세요.`,
+      message: "지금 이 지역·요청시간에 푸시 알림을 받을 담당자가 없습니다.",
     };
   }
 
-  const targets = selectHighRatedThenRandom(
-    matched.members,
-    requestedCount,
-    (member) => member.rating_stats ?? EMPTY_WORKER_RATING_STATS,
-  );
-  const requiredPoints = targets.length * ALIMTALK_POINT_COST;
-
-  const spend = await spendPoints(admin, session.user.id, requiredPoints, jobId, "alimtalk_fee_resend");
-  if (!spend.ok) {
-    if (spend.code === "insufficient_points") {
-      return {
-        ok: false as const,
-        code: "insufficient_points" as const,
-        currentPoints: spend.balance ?? session.profile.points,
-        requiredPoints,
-        message: "포인트를 충전 후 사용해주세요.",
-      };
-    }
-    return {
-      ok: false as const,
-      code: "spend_failed" as const,
-      message: "포인트 차감 처리 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.",
-    };
-  }
-
-  const notifyResult = await notifyJobOpened(job, targets, false);
-  const unbilledCount = Math.max(0, targets.length - notifyResult.sentCount);
-  if (unbilledCount > 0) {
-    await refundPoints(
-      admin,
-      session.user.id,
-      unbilledCount * ALIMTALK_POINT_COST,
-      jobId,
-      notifyResult.dryRunCount > 0 ? "alimtalk_dry_run_refund" : "alimtalk_failed_refund",
-    );
-  }
-
-  const chargedPoints = notifyResult.sentCount * ALIMTALK_POINT_COST;
-  const { error: updateErr } = await admin
-    .from("jobs")
-    .update({
-      send_alimtalk: true,
-      notified_count: (job.notified_count ?? 0) + notifyResult.sentCount,
-      target_notify_count: Math.max(job.target_notify_count ?? 0, targets.length),
-      points_charged: (job.points_charged ?? 0) + chargedPoints,
-    })
-    .eq("id", jobId);
-  if (updateErr) {
-    console.error(`[jobs:resendJobAlimtalk] 발송 기록 갱신 실패 (${updateErr.message}) job=${jobId}`);
-  }
+  schedulePushToRegion(job, targets.members, "fee_changed");
 
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath("/me");
   revalidatePath(`/jobs/${jobId}`);
 
-  if (notifyResult.sentCount === 0 && notifyResult.mode !== "dry_run") {
-    return {
-      ok: false as const,
-      code: "send_failed" as const,
-      message:
-        notifyResult.mode === "not_configured"
-          ? "알림톡 채널·템플릿 설정이 완료되지 않아 발송하지 못했고 포인트는 차감되지 않았습니다. 관리자에게 문의해 주세요."
-          : "알림톡 발송에 실패해 포인트는 차감되지 않았습니다. 잠시 후 다시 시도해 주세요.",
-    };
-  }
   return {
     ok: true as const,
-    sentCount: notifyResult.sentCount,
-    chargedPoints,
-    message:
-      notifyResult.mode === "dry_run"
-        ? "알림톡 발송 설정이 없어 서버 콘솔에 dry-run으로 남겼으며 포인트는 차감되지 않았습니다."
-        : `조정된 금액으로 ${notifyResult.sentCount}명에게 알림톡을 다시 보냈습니다. (${chargedPoints.toLocaleString()}P 차감)`,
+    targetCount: targets.members.length,
+    message: `조정된 금액으로 해당 지역 담당자 ${targets.members.length}명에게 앱 푸시 알림을 보내고 있습니다.`,
   };
 }
-
-/**
- * 의뢰자 본인 취소 시 이미 발송 완료된 알림톡 포인트(건당 30P) 환불 정책 플래그.
- * - 원칙(false): 솔라피 알림톡 실발송 비용이 이미 발생했으므로 차감된 포인트와 point_transactions 원장 기록을 그대로 유지합니다.
- * - 향후 운영 정책상 의뢰 취소 시 환불을 허용해야 할 경우 이 상수만 true로 전환하면 아래 maybeRefundPointsOnRequesterCancel()이 동작합니다.
- */
-const REFUND_POINTS_ON_REQUESTER_CANCEL = false;
-
-async function maybeRefundPointsOnRequesterCancel(
-  admin: NonNullable<ReturnType<typeof createAdminClient>>,
-  requesterId: string,
-  jobId: string,
-  pointsCharged: number,
-) {
-  if (!REFUND_POINTS_ON_REQUESTER_CANCEL || pointsCharged <= 0) return;
-  await admin.rpc("refund_points_for_alimtalk", {
-    p_profile_id: requesterId,
-    p_amount: pointsCharged,
-    p_job_id: jobId,
-    p_reason: "requester_job_cancelled_refund",
-  });
-}
-
 const APPLY_RPC_REJECTIONS: Record<
   string,
   { code: "unauthenticated" | "not_approved" | "not_found" | "not_open"; message: string }
@@ -1207,7 +760,6 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
  * - 매칭되어 '진행중(matched)'이거나 '작업완료(completed)'된 의뢰는 일방 삭제가 차단됩니다.
  * - 삭제 시 하위 지원 레코드(job_applications)를 함께 제거하고, jobs 행을 물리 삭제하여
  *   홈·지역·내 활동 등 앱 내 모든 의뢰박스 목록에서 즉시 완전히 사라집니다.
- * - 이미 발송된 알림톡 차감 포인트(건당 30P)는 point_transactions 원장에 정산 기록으로 유지됩니다.
  */
 export async function deleteRequesterJob(jobId: string) {
   const session = await getSessionContext({ includeRegions: false });
@@ -1223,21 +775,11 @@ export async function deleteRequesterJob(jobId: string) {
   const supabase = await createClient();
   const reader = admin ?? supabase;
 
-  let { data: job, error: jobErr } = await reader
+  const { data: job, error: jobErr } = await reader
     .from("jobs")
-    .select("id, requester_id, status, completed_at, points_charged")
+    .select("id, requester_id, status, completed_at")
     .eq("id", jobId)
     .maybeSingle();
-
-  if (jobErr && isMissingColumnError(jobErr.message, jobErr.code)) {
-    const retry = await reader
-      .from("jobs")
-      .select("id, requester_id, status, completed_at")
-      .eq("id", jobId)
-      .maybeSingle();
-    job = retry.data as typeof job;
-    jobErr = retry.error;
-  }
 
   if (jobErr) {
     console.error(`[jobs:deleteRequesterJob] Select job failed:`, jobErr);
@@ -1273,15 +815,6 @@ export async function deleteRequesterJob(jobId: string) {
           ? "이미 작업완료 처리된 의뢰는 삭제할 수 없습니다."
           : "작업자와 매칭되어 '진행중'인 의뢰는 일방 삭제할 수 없습니다. 매칭된 작업자와 먼저 협의해 주세요.",
     };
-  }
-
-  const chargedPoints =
-    typeof (job as { points_charged?: unknown }).points_charged === "number"
-      ? ((job as { points_charged: number }).points_charged ?? 0)
-      : 0;
-
-  if (admin) {
-    await maybeRefundPointsOnRequesterCancel(admin, job.requester_id, job.id, chargedPoints);
   }
 
   // 1차: delete_requester_job RPC 호출

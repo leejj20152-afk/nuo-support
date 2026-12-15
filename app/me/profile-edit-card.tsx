@@ -118,7 +118,7 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
             />
           </Field>
 
-          <Field label="휴대전화번호" hint="의뢰 발생 시 알림톡을 수신할 번호입니다.">
+          <Field label="휴대전화번호" hint="가입·승인 안내와 의뢰 매칭 후 연락에 사용하는 번호입니다.">
             <input
               type="tel"
               inputMode="numeric"
@@ -181,7 +181,7 @@ export function ProfileEditCard({ profile, regions }: { profile: EditableProfile
 
           <div className="space-y-2">
             <span className="block text-sm font-bold text-[#092044]">활동 가능 지역</span>
-            <p className="text-xs leading-5 text-[#5c6d7e]">선택한 지역의 의뢰가 &lsquo;내 지역 의뢰&rsquo;와 알림톡 수신 대상에 반영됩니다.</p>
+            <p className="text-xs leading-5 text-[#5c6d7e]">선택한 지역의 의뢰가 &lsquo;내 지역 의뢰&rsquo;와 푸시 알림 수신 대상에 반영됩니다.</p>
             <RegionPicker value={selectedRegions} onChange={setSelectedRegions} />
           </div>
 

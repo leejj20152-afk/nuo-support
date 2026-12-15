@@ -1,5 +1,5 @@
 export const SIGNUP_PURPOSE_NOTICE =
-  "현장작업 희망업체가 아닌 제휴사 혹은 의뢰만 원하는 경우 가입 시 의뢰목적에 체크해주셔야 의뢰요청 알림톡이 전송되지 않습니다.";
+  "현장작업 희망업체가 아닌 제휴사 혹은 의뢰만 원하는 경우 가입 시 의뢰목적에 체크해주셔야 의뢰요청 푸시 알림이 전송되지 않습니다.";
 
 const STORAGE_KEY = "nuo-signup-purpose-notice-ack";
 
