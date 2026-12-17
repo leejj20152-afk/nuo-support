@@ -1,0 +1,41 @@
+name: Push Reminders Cron
+
+on:
+  schedule:
+    # 20분 간격으로 점검하여 작업완료 미입력(2시간 간격) 독촉 및 작업완료 24시간 경과 별점 독촉 푸시를 적시에 발송합니다.
+    # 서버/DB 측에서 기준 시각·마지막 발송 시각(2시간 간격)·24시간 경과·별점 미등록 여부를 원자적으로 검증하므로 중복 발송되지 않습니다.
+    - cron: "*/20 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: push-reminders-cron
+  cancel-in-progress: false
+
+jobs:
+  trigger-reminders:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    env:
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      APP_BASE_URL: ${{ vars.APP_BASE_URL || 'https://nuo.positkorea.co.kr' }}
+    steps:
+      - name: Trigger unified push reminders endpoint
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::notice::GitHub Repository Secrets에 CRON_SECRET이 아직 등록되지 않아 호출을 건너뜁니다. Vercel의 CRON_SECRET과 동일한 값을 등록하면 20분 주기로 자동 실행됩니다."
+            exit 0
+          fi
+
+          STATUS=$(curl -sS -o /tmp/reminder_resp.json -w "%{http_code}" \
+            -X POST "${APP_BASE_URL%/}/api/cron/reminders" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Content-Type: application/json")
+
+          echo "HTTP status: ${STATUS}"
+          if [ "${STATUS}" -lt 200 ] || [ "${STATUS}" -ge 300 ]; then
+            echo "Reminder cron endpoint returned non-2xx status: ${STATUS}"
+            exit 1
+          fi

@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 import { normalizeActivitySchedule, type ActivitySchedule } from "@/lib/activity-schedule";
 import { displayLabel } from "@/lib/format";
 import { isActivityPurpose } from "@/lib/activity-purpose";
+import { triggerOpportunisticPushReminders } from "@/lib/notifications";
 import { compareWorkerRatingDesc, EMPTY_WORKER_RATING_STATS } from "@/lib/rating-utils";
 import {
   getJobRatingsByJobIds,
@@ -739,6 +740,7 @@ export async function listHomeJobs(options?: {
   isAdmin?: boolean;
   userId?: string;
 }) {
+  triggerOpportunisticPushReminders();
   const limit = options?.limit ?? 400;
   const canBrowseAll = Boolean(options?.approved || options?.isAdmin);
   const admin = createAdminClient();

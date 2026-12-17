@@ -8,6 +8,7 @@ import { SetupGuide } from "@/components/setup-guide";
 import { Notice } from "@/components/ui";
 import { listMyRequestedJobs, listMyWorkedJobs, listRegionJobs } from "@/lib/data";
 import { getJobsAdSlides, getMyAdPermission } from "@/lib/ads";
+import { triggerOpportunisticPushReminders } from "@/lib/notifications";
 import { isRequestSubmissionLocked } from "@/lib/service-settings";
 import { getLocalSessionUserId, getSessionContext } from "@/lib/session";
 
@@ -48,6 +49,7 @@ export default async function JobsPage({
 
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
+  if (session.user) triggerOpportunisticPushReminders();
 
   const approved =
     session.profile?.status === "approved" || Boolean(session.profile?.is_admin);

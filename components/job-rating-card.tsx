@@ -138,7 +138,7 @@ export function JobRatingCard({
               : "border border-[#e7d6aa] bg-[#fdfaf2] text-[#946c0a]"
           }`}
         >
-          {eligibility.canRate ? "평가 가능" : "익일 12:00 오픈"}
+          {eligibility.canRate ? "평가 가능" : "평가 대기"}
         </span>
       </div>
 
@@ -151,7 +151,7 @@ export function JobRatingCard({
       {!eligibility.canRate ? (
         <div className="mt-3 rounded-xl border border-[#e7d6aa] bg-[#fdfaf2] px-3.5 py-3">
           <p className="text-xs font-bold leading-5 text-[#092044]">
-            작업 완료 후 안정성 확인을 위해 익일 12:00부터 평가할 수 있습니다.
+            작업 완료 후 현장 안정성 확인을 위해 일정 시간 경과 후 평가할 수 있습니다.
           </p>
           <p className="mt-1 text-[11px] text-[#5c6d7e]">
             평가 오픈 시각:{" "}
@@ -195,7 +195,7 @@ export function JobRatingCard({
           ? "별점 평가 저장 중..."
           : eligibility.canRate
             ? `별 ${formatStars5(score10ToStars5(score))}개 (${score}점) 평가 확정`
-            : "익일 12:00(KST)부터 평가 가능"}
+            : `${eligibility.openAtLabel ?? "익일 12:00 KST"}부터 평가 가능`}
       </button>
     </section>
   );

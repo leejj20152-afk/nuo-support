@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { resolveJobRequestAtMs } from "@/lib/activity-schedule";
+import { isUrgentVisitAt, resolveJobRequestAtMs } from "@/lib/activity-schedule";
 import { getRatingEligibility, nowKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
 import {
@@ -32,12 +32,14 @@ function isMissingColumnError(message?: string, code?: string) {
   return code === "42703" || code === "PGRST204" || Boolean(message?.includes("notified_count"));
 }
 
-/** 앱 푸시 수신 대상(해당 지역·푸시 수신 시간대 담당자)을 찾습니다. 조회 실패는 빈 목록으로 처리해 의뢰 흐름을 막지 않습니다. */
+/** 앱 푸시 수신 대상(해당 지역·푸시 수신 시간대 담당자, 의뢰자 본인 제외)을 찾습니다. 조회 실패는 빈 목록으로 처리해 의뢰 흐름을 막지 않습니다. */
 async function findPushTargets(job: Pick<Job, "sido" | "sigungu" | "requester_id" | "visit_at" | "created_at">, urgentNow = false) {
   try {
-    const requestAtMs = urgentNow ? Date.now() : resolveJobRequestAtMs(job.visit_at, job.created_at);
+    const useNow = urgentNow || isUrgentVisitAt(job.visit_at);
+    const requestAtMs = useNow ? Date.now() : resolveJobRequestAtMs(job.visit_at, job.created_at);
     const matched = await findMatchingMembers(job.sido, job.sigungu, job.requester_id, requestAtMs);
-    return { members: matched.members, skipped: matched.skipped };
+    const members = matched.members.filter((member) => member.profile_id !== job.requester_id);
+    return { members, skipped: matched.skipped };
   } catch (error) {
     console.error("[jobs:findPushTargets] 푸시 대상 조회 실패:", error);
     return { members: [] as MatchingMember[], skipped: true };
@@ -234,11 +236,31 @@ export async function completeJob(jobId: string) {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("complete_job", { p_job_id: jobId });
   if (error) {
-    return { ok: false as const, message: "완료 처리 중 오류가 났습니다. 잠시 후 다시 시도해 주세요." };
-  }
-  const body = (data ?? {}) as { ok?: boolean; code?: string };
-  if (!body.ok) {
-    return { ok: false as const, message: "수락한 본인만 진행 중인 작업을 완료할 수 있습니다." };
+    console.warn(`[jobs:completeJob] complete_job RPC 오류, 폴백 업데이트 시도 job=${jobId}:`, error);
+    const admin = createAdminClient();
+    if (!admin) {
+      return { ok: false as const, message: "완료 처리 중 오류가 났습니다. 잠시 후 다시 시도해 주세요." };
+    }
+    const { data: updatedRows, error: updErr } = await admin
+      .from("jobs")
+      .update({ completed_at: nowKstIso() })
+      .eq("id", jobId)
+      .eq("status", "matched")
+      .eq("matched_profile_id", session.user.id)
+      .is("completed_at", null)
+      .select("id");
+
+    if (updErr) {
+      return { ok: false as const, message: "완료 처리 중 오류가 났습니다. 잠시 후 다시 시도해 주세요." };
+    }
+    if (!updatedRows || updatedRows.length === 0) {
+      return { ok: false as const, message: "수락한 본인만 진행 중인 작업을 완료할 수 있습니다." };
+    }
+  } else {
+    const body = (data ?? {}) as { ok?: boolean; code?: string };
+    if (!body.ok) {
+      return { ok: false as const, message: "수락한 본인만 진행 중인 작업을 완료할 수 있습니다." };
+    }
   }
 
   try {
@@ -248,6 +270,7 @@ export async function completeJob(jobId: string) {
   }
   revalidatePath("/");
   revalidatePath("/jobs");
+  revalidatePath("/me");
   revalidatePath(`/jobs/${jobId}`);
   return { ok: true as const, message: "작업을 완료했습니다." };
 }
@@ -278,6 +301,27 @@ export async function cancelJob(jobId: string, reason: string) {
     return { ok: false as const, message: "수락한 본인만 완료 전 작업을 취소할 수 있습니다." };
   }
 
+  // 재오픈 시 이전 매칭 라운드의 종료된 신청 기록과 완료 독촉 이력을 정리해 재모집 흐름이 깨끗하게 동작하도록 보강합니다.
+  try {
+    const admin = createAdminClient();
+    if (admin) {
+      await admin
+        .from("job_applications")
+        .delete()
+        .eq("job_id", jobId)
+        .in("status", ["selected", "rejected", "withdrawn"]);
+      await admin
+        .from("jobs")
+        .update({
+          completion_reminder_sent_at: null,
+          completion_reminder_count: 0,
+        })
+        .eq("id", jobId);
+    }
+  } catch (cleanupErr) {
+    console.warn(`[jobs:cancelJob] 재오픈 정리 보조 작업 건너뜀 job=${jobId}:`, cleanupErr);
+  }
+
   // 취소는 이미 DB에 저장되었습니다. 이후 푸시 단계의 오류는 모두 격리해 취소 결과에 영향을 주지 않습니다.
   await notifyJobCancelled(jobId, session.user.id, cleanReason);
   const reopened = await reopenNotice(jobId, session.user.id);
@@ -296,7 +340,7 @@ export async function cancelJob(jobId: string, reason: string) {
 }
 
 /**
- * 매칭 취소로 다시 열린 의뢰를 해당 지역 담당자(취소한 작업자 제외)에게 앱 푸시로 다시 알립니다. 무료이며 인원 제한이 없습니다.
+ * 매칭 취소로 다시 열린 의뢰를 해당 지역 담당자(취소한 작업자 및 의뢰자 본인 제외)에게 앱 푸시로 다시 알립니다. 무료이며 인원 제한이 없습니다.
  * 같은 취소 건에 대한 중복 호출은 같은 회원에게 다시 보내지 않습니다.
  */
 async function reopenNotice(
@@ -313,7 +357,9 @@ async function reopenNotice(
 
     const targets = await findPushTargets(job);
     if (targets.skipped) return { mode: "skipped", targetCount: 0 };
-    const recipients = targets.members.filter((member) => member.profile_id !== cancellerId);
+    const recipients = targets.members.filter(
+      (member) => member.profile_id !== cancellerId && member.profile_id !== job.requester_id,
+    );
     if (recipients.length === 0) return { mode: "empty", targetCount: 0 };
 
     schedulePushToRegion(job, recipients, "reopened");
@@ -554,7 +600,25 @@ export async function applyForJob(jobId: string) {
       };
     }
     if (body.ok) {
-      const already = body.code === "already_applied";
+      let already = body.code === "already_applied";
+      // 재모집(open) 의뢰인데 이전 라운드에서 rejected/withdrawn 상태 행이 남아 already_applied로 판정된 경우 pending으로 복원합니다.
+      if (already && admin) {
+        const { data: prevApp } = await admin
+          .from("job_applications")
+          .select("id, status")
+          .eq("job_id", jobId)
+          .eq("applicant_id", session.user.id)
+          .maybeSingle();
+        if (prevApp && prevApp.status !== "pending") {
+          const { error: reviveErr } = await admin
+            .from("job_applications")
+            .update({ status: "pending", created_at: nowKstIso() })
+            .eq("id", prevApp.id);
+          if (!reviveErr) {
+            already = false;
+          }
+        }
+      }
       if (!already) {
         await notifyRequesterOfApplication(jobId, session.user.id);
       }
@@ -586,17 +650,35 @@ export async function applyForJob(jobId: string) {
   const writer = admin ?? supabase;
   const { data: existing } = await writer
     .from("job_applications")
-    .select("id")
+    .select("id, status")
     .eq("job_id", jobId)
     .eq("applicant_id", session.user.id)
     .maybeSingle();
 
   if (existing?.id) {
-    return {
-      ok: true as const,
-      code: "already_applied" as const,
-      message: "이미 작업희망을 신청한 의뢰입니다.",
-    };
+    if (existing.status === "pending") {
+      return {
+        ok: true as const,
+        code: "already_applied" as const,
+        message: "이미 작업희망을 신청한 의뢰입니다.",
+      };
+    }
+    const { error: reviveErr } = await writer
+      .from("job_applications")
+      .update({ status: "pending", created_at: nowKstIso() })
+      .eq("id", existing.id);
+    if (!reviveErr) {
+      await notifyRequesterOfApplication(jobId, session.user.id);
+      revalidatePath("/");
+      revalidatePath("/jobs");
+      revalidatePath("/me");
+      revalidatePath(`/jobs/${jobId}`);
+      return {
+        ok: true as const,
+        code: "applied" as const,
+        message: "작업희망이 접수되었습니다.",
+      };
+    }
   }
 
   const { error: insertErr } = await writer.from("job_applications").insert({
@@ -744,19 +826,24 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
   }
 
   const supabase = await createClient();
+  const admin = createAdminClient();
+  const reader = admin ?? supabase;
 
-  // 매칭 확정 처리에서 지원 상태가 바뀌기 전에, 이번에 선정되지 않을 대기(pending) 지원자를 미리 확보해 둡니다.
-  let notSelectedIds: string[] = [];
+  // 1) 매칭 확정 전 대기(pending) 중인 미선정 후보 지원자 ID를 1차 확보합니다.
+  const notSelectedSet = new Set<string>();
   try {
-    const { data: pendingRows } = await (createAdminClient() ?? supabase)
+    const { data: pendingRows } = await reader
       .from("job_applications")
       .select("applicant_id")
       .eq("job_id", jobId)
       .eq("status", "pending")
       .neq("applicant_id", applicantId);
-    notSelectedIds = (pendingRows ?? []).map((row) => row.applicant_id as string).filter(Boolean);
+    for (const row of pendingRows ?? []) {
+      const id = (row as { applicant_id?: string }).applicant_id?.trim();
+      if (id && id !== applicantId) notSelectedSet.add(id);
+    }
   } catch (error) {
-    console.error(`[jobs:selectJobApplicant] 미선정 지원자 조회 실패 job=${jobId}:`, error);
+    console.error(`[jobs:selectJobApplicant] 미선정 지원자 사전 조회 실패 job=${jobId}:`, error);
   }
 
   const { data: rpcData, error: rpcError } = await supabase.rpc("select_job_applicant", {
@@ -769,12 +856,19 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
   }
 
   if (!rpcError && rpcData) {
-    const body = rpcData as { ok?: boolean; code?: string };
+    const body = rpcData as {
+      ok?: boolean;
+      code?: string;
+      rejected_applicant_ids?: string[] | null;
+    };
     if (!body.ok) {
       return { ok: false as const, message: "작업희망자 매칭 확정에 실패했습니다." };
     }
+    for (const rejectedId of body.rejected_applicant_ids ?? []) {
+      const id = rejectedId?.trim();
+      if (id && id !== applicantId) notSelectedSet.add(id);
+    }
   } else {
-    const admin = createAdminClient();
     if (!admin) {
       return { ok: false as const, message: "매칭 처리 설정이 준비되지 않았습니다." };
     }
@@ -817,16 +911,34 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
       return { ok: false as const, message: "작업희망을 신청한 회원만 매칭할 수 있습니다." };
     }
 
-    const { data: updatedRows, error: updErr } = await admin
+    const matchedIso = nowKstIso();
+    let { data: updatedRows, error: updErr } = await admin
       .from("jobs")
       .update({
         status: "matched",
         matched_profile_id: applicantId,
-        matched_at: nowKstIso(),
+        matched_at: matchedIso,
+        completion_reminder_sent_at: null,
+        completion_reminder_count: 0,
       })
       .eq("id", jobId)
       .eq("status", "open")
       .select("id");
+
+    if (updErr && (updErr.code === "42703" || updErr.code === "PGRST204")) {
+      const retry = await admin
+        .from("jobs")
+        .update({
+          status: "matched",
+          matched_profile_id: applicantId,
+          matched_at: matchedIso,
+        })
+        .eq("id", jobId)
+        .eq("status", "open")
+        .select("id");
+      updatedRows = retry.data;
+      updErr = retry.error;
+    }
 
     if (updErr) {
       return { ok: false as const, message: "매칭 상태 저장 중 오류가 발생했습니다." };
@@ -841,18 +953,46 @@ export async function selectJobApplicant(jobId: string, applicantId: string) {
       .eq("job_id", jobId)
       .eq("applicant_id", applicantId);
 
-    await admin
+    const { data: rejectedRows } = await admin
       .from("job_applications")
       .update({ status: "rejected" })
       .eq("job_id", jobId)
-      .neq("applicant_id", applicantId);
+      .eq("status", "pending")
+      .neq("applicant_id", applicantId)
+      .select("applicant_id");
+
+    for (const row of rejectedRows ?? []) {
+      const id = (row as { applicant_id?: string }).applicant_id?.trim();
+      if (id && id !== applicantId) notSelectedSet.add(id);
+    }
   }
 
-  await notifyJobMatched(jobId);
-  if (notSelectedIds.length > 0) {
-    // 미선정 안내 푸시는 응답을 막지 않도록 백그라운드로 보냅니다(실패는 내부에서 격리).
-    after(() => notifyJobNotSelected(jobId, notSelectedIds, applicantId));
+  // 2) 매칭 확정 직후 rejected 상태인 지원자까지 합집합으로 재확인해, 매칭 직전 동시 지원한 작업희망자도 누락 없이 알림을 받도록 합니다.
+  try {
+    const { data: rejectedRows } = await reader
+      .from("job_applications")
+      .select("applicant_id")
+      .eq("job_id", jobId)
+      .eq("status", "rejected")
+      .neq("applicant_id", applicantId);
+    for (const row of rejectedRows ?? []) {
+      const id = (row as { applicant_id?: string }).applicant_id?.trim();
+      if (id && id !== applicantId) notSelectedSet.add(id);
+    }
+  } catch (error) {
+    console.warn(`[jobs:selectJobApplicant] 미선정 지원자 사후 보완 조회 건너뜀 job=${jobId}:`, error);
   }
+
+  const notSelectedIds = [...notSelectedSet];
+
+  // 3) 선정된 작업자 푸시와 미선정 지원자 푸시를 모두 확실히 발송합니다(각각 오류 격리, 서버리스 조기 종료로 인한 누락 방지).
+  await Promise.allSettled([
+    notifyJobMatched(jobId, applicantId),
+    notSelectedIds.length > 0
+      ? notifyJobNotSelected(jobId, notSelectedIds, applicantId)
+      : Promise.resolve(),
+  ]);
+
   revalidatePath("/");
   revalidatePath("/jobs");
   revalidatePath("/me");
@@ -1094,18 +1234,14 @@ export async function submitJobRating(jobId: string, rawScore: number) {
     p_score: score,
   });
 
-  if (!rpcError && rpcData) {
-    const body = rpcData as { ok?: boolean; code?: string };
-    if (!body.ok) {
-      if (body.code === "too_early") {
-        return {
-          ok: false as const,
-          code: "too_early" as const,
-          openAtLabel: eligibility.openAtLabel,
-          message: "작업 완료 후 안정성 확인을 위해 익일 12:00부터 평가할 수 있습니다.",
-        };
-      }
-      if (body.code === "already_rated") {
+  const rpcBody = !rpcError && rpcData ? (rpcData as { ok?: boolean; code?: string }) : null;
+  // 구버전 DB RPC가 '완료 후 24시간 경과(오전 완료 건의 익일 오전)'를 익일 12:00 이전이라는 이유로 too_early로 거절하면 서비스 롤 직접 저장으로 폴백합니다.
+  const shouldFallbackFromRpc =
+    Boolean(rpcError) || !rpcBody || (!rpcBody.ok && rpcBody.code === "too_early" && eligibility.canRate);
+
+  if (!shouldFallbackFromRpc && rpcBody) {
+    if (!rpcBody.ok) {
+      if (rpcBody.code === "already_rated") {
         return {
           ok: false as const,
           code: "already_rated" as const,
@@ -1136,7 +1272,27 @@ export async function submitJobRating(jobId: string, rawScore: number) {
       created_at: nowKstIso(),
     });
 
-    if (tableErr) {
+    if (!tableErr) {
+      // profiles 누적 컬럼이 있는 환경에서는 함께 반영(실패해도 lib/ratings.ts는 job_ratings 원본 집계를 사용)
+      try {
+        const { data: wp } = await admin
+          .from("profiles")
+          .select("rating_total_score, rating_count")
+          .eq("id", job.matched_profile_id)
+          .maybeSingle();
+        if (wp && typeof wp.rating_total_score === "number" && typeof wp.rating_count === "number") {
+          await admin
+            .from("profiles")
+            .update({
+              rating_total_score: wp.rating_total_score + score,
+              rating_count: wp.rating_count + 1,
+            })
+            .eq("id", job.matched_profile_id);
+        }
+      } catch {
+        // ignore best-effort cache counter sync
+      }
+    } else {
       if (tableErr.code === "23505") {
         return {
           ok: false as const,

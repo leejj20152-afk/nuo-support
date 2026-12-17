@@ -1,8 +1,11 @@
 import "server-only";
 
+import { after } from "next/server";
 import { activityPurposeLabel } from "@/lib/activity-purpose";
-import { formatBusinessNumber, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { displayLabel, formatBusinessNumber, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { nowKstIso } from "@/lib/kst";
 import { sendPushToProfile, sendPushToProfiles, type PushBroadcastResult } from "@/lib/push";
+import { getJobRatingsByJobIds } from "@/lib/ratings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ActivityPurpose, Job, MatchingMember, MemberType, Profile } from "@/lib/types";
 
@@ -121,7 +124,7 @@ export async function notifyJobOpened(
 }
 
 /** 의뢰자가 작업자를 선택(매칭 확정)하면 선택된 작업자에게 앱 푸시를 보냅니다. 실패해도 예외를 던지지 않습니다. */
-export async function notifyJobMatched(jobId: string) {
+export async function notifyJobMatched(jobId: string, selectedWorkerId?: string) {
   try {
     const admin = createAdminClient();
     if (!admin) {
@@ -129,29 +132,38 @@ export async function notifyJobMatched(jobId: string) {
       return;
     }
 
-    const { data: job, error: jobError } = await admin.from("jobs").select("*").eq("id", jobId).maybeSingle();
-    if (jobError || !job || !job.matched_profile_id) {
+    const { data: job, error: jobError } = await admin
+      .from("jobs")
+      .select("id, requester_id, matched_profile_id, sido, sigungu, work_type")
+      .eq("id", jobId)
+      .maybeSingle();
+    const workerId = job?.matched_profile_id ?? selectedWorkerId ?? null;
+    if (jobError || !job || !workerId) {
       console.error(`[push:jobMatched] 대상 의뢰를 찾지 못했습니다. ${jobError?.message ?? jobId}`);
       return;
     }
+    if (workerId === job.requester_id) return;
 
-    const { data: requester } = await admin.from("profiles").select("*").eq("id", job.requester_id).maybeSingle();
-    if (!requester) {
-      console.error(`[push:jobMatched] 의뢰자 프로필이 없습니다. job=${jobId}`);
-      return;
-    }
-    const requesterProfile = requester as Profile;
-    const requesterCompany =
-      requesterProfile.member_type === "freelancer" ? "개인 프리랜서" : requesterProfile.company_name;
+    const { data: requester } = await admin
+      .from("profiles")
+      .select("member_type, company_name")
+      .eq("id", job.requester_id)
+      .maybeSingle();
+    const requesterProfile = requester as Pick<Profile, "member_type" | "company_name"> | null;
+    const requesterCompany = !requesterProfile
+      ? "회원사"
+      : requesterProfile.member_type === "freelancer"
+        ? "개인 프리랜서"
+        : requesterProfile.company_name;
     const region = `${shortSido(job.sido)} ${job.sigungu}`.trim();
 
-    const result = await sendPushToProfile(job.matched_profile_id, {
+    const result = await sendPushToProfile(workerId, {
       title: "작업자로 선택되었습니다",
       body: `${clip(requesterCompany || "회원사", 50)}님이 작업자로 선택했습니다.\n${region} · ${clip(job.work_type, 30)}\n의뢰 상세에서 연락처를 확인하고 소통해 주세요.`,
       url: jobPath(jobId),
       tag: `job-matched-${jobId}`,
     });
-    console.info(`[push:jobMatched] job=${jobId} worker=${job.matched_profile_id} mode=${result.mode} sent=${result.sentCount}`);
+    console.info(`[push:jobMatched] job=${jobId} worker=${workerId} mode=${result.mode} sent=${result.sentCount}`);
   } catch (error) {
     console.error(`[push:jobMatched] 푸시 발송 실패 job=${jobId}:`, error);
   }
@@ -161,62 +173,523 @@ export async function notifyJobCompleted(jobId: string, accepterId: string) {
   await pushJobCompletedToRequester(jobId, accepterId);
 }
 
+const COMPLETION_REMINDER_INTERVAL_HOURS = 2;
+const COMPLETION_REMINDER_INTERVAL_MS = COMPLETION_REMINDER_INTERVAL_HOURS * 60 * 60 * 1000;
+const COMPLETION_REMINDER_MAX_AGE_DAYS = 14;
+const COMPLETION_FALLBACK_REASON_PREFIX = "completion_2h_reminder:";
+
+const RATING_REMINDER_DELAY_HOURS = 24;
+const RATING_REMINDER_DELAY_MS = RATING_REMINDER_DELAY_HOURS * 60 * 60 * 1000;
+const RATING_REMINDER_LOOKBACK_HOURS = 168;
+const RATING_FALLBACK_REASON_PREFIX = "rating_24h_reminder:";
+
+function isMissingFunctionError(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  return error.code === "PGRST202" || error.code === "42883" || Boolean(error.message?.includes("Could not find the function"));
+}
+
+function isMissingSchemaColumnError(error: { code?: string; message?: string } | null) {
+  if (!error) return false;
+  return error.code === "42703" || error.code === "PGRST204";
+}
+
+function resolveCompletionReminderBaseMs(job: {
+  matched_at?: string | null;
+  visit_at?: string | null;
+  created_at?: string | null;
+}): number {
+  const matchedMs = job.matched_at ? Date.parse(job.matched_at) : NaN;
+  const createdMs = job.created_at ? Date.parse(job.created_at) : NaN;
+  const startMs = Number.isFinite(matchedMs) ? matchedMs : createdMs;
+  const visitMs = job.visit_at ? Date.parse(job.visit_at) : NaN;
+  if (!Number.isFinite(startMs)) return NaN;
+  return Number.isFinite(visitMs) ? Math.max(startMs, visitMs) : startMs;
+}
+
+type CompletionReminderTarget = {
+  job_id: string;
+  worker_id: string;
+  sido: string;
+  sigungu: string;
+  work_type: string;
+  reminder_count: number;
+};
+
 /**
- * 별점 평가가 열린(작업 완료 익일 12:00 KST) 미평가 의뢰의 의뢰자에게 평가 안내 푸시를 보냅니다.
- * claim_rating_reminders RPC가 발송 대상을 선점·기록하므로 같은 의뢰에는 한 번만 발송됩니다.
+ * 진행중(matched)이면서 아직 작업완료 버튼을 누르지 않은(completed_at IS NULL) 의뢰에 대해,
+ * 기준 시각(매칭 확정 시각과 희망 방문 시각 중 늦은 시각, 당일긴급은 매칭 확정 시각)으로부터
+ * 2시간이 경과했고 마지막 독촉 발송 후 2시간이 지난 건만 선점해 작업자에게 완료 처리 독촉 푸시를 보냅니다.
+ * - 이미 완료(completed_at IS NOT NULL)되었거나 취소(cancelled)·모집중(open)·보관(archived_at IS NOT NULL)된 건은 제외됩니다.
+ */
+export async function sendCompletionOverdueReminders() {
+  const admin = createAdminClient();
+  if (!admin) return { ok: false as const, message: "서비스 롤 키가 설정되지 않았습니다." };
+
+  const nowMs = Date.now();
+  const nowIso = nowKstIso();
+  const cutoffIso = new Date(nowMs - COMPLETION_REMINDER_INTERVAL_MS).toISOString();
+  const maxAgeCutoffMs = nowMs - COMPLETION_REMINDER_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+
+  let targets: CompletionReminderTarget[] = [];
+
+  const { data: rpcRows, error: rpcError } = await admin.rpc("claim_completion_reminders", {
+    p_interval_hours: COMPLETION_REMINDER_INTERVAL_HOURS,
+    p_limit: 200,
+    p_max_age_days: COMPLETION_REMINDER_MAX_AGE_DAYS,
+  });
+
+  if (!rpcError) {
+    targets = (rpcRows ?? []) as CompletionReminderTarget[];
+  } else if (isMissingFunctionError(rpcError) || isMissingSchemaColumnError(rpcError)) {
+    console.warn(`[push:completionRemind] RPC 미반영(${rpcError.message}) — 직접 선점 폴백으로 실행합니다.`);
+
+    const withReminderCols = await admin
+      .from("jobs")
+      .select(
+        "id, matched_profile_id, matched_at, visit_at, created_at, sido, sigungu, work_type, completion_reminder_sent_at, completion_reminder_count",
+      )
+      .eq("status", "matched")
+      .is("completed_at", null)
+      .not("matched_profile_id", "is", null)
+      .order("matched_at", { ascending: true })
+      .limit(200);
+
+    if (!withReminderCols.error && withReminderCols.data) {
+      for (const row of withReminderCols.data as Array<{
+        id: string;
+        matched_profile_id: string | null;
+        matched_at: string | null;
+        visit_at: string;
+        created_at: string;
+        sido: string;
+        sigungu: string;
+        work_type: string;
+        completion_reminder_sent_at?: string | null;
+        completion_reminder_count?: number | null;
+      }>) {
+        if (!row.matched_profile_id) continue;
+        const baseMs = resolveCompletionReminderBaseMs(row);
+        if (!Number.isFinite(baseMs) || baseMs > nowMs - COMPLETION_REMINDER_INTERVAL_MS || baseMs <= maxAgeCutoffMs) {
+          continue;
+        }
+        const lastSentMs = row.completion_reminder_sent_at ? Date.parse(row.completion_reminder_sent_at) : NaN;
+        if (Number.isFinite(lastSentMs) && lastSentMs > nowMs - COMPLETION_REMINDER_INTERVAL_MS) {
+          continue;
+        }
+
+        const nextCount = (typeof row.completion_reminder_count === "number" ? row.completion_reminder_count : 0) + 1;
+        let claimQuery = admin
+          .from("jobs")
+          .update({
+            completion_reminder_sent_at: nowIso,
+            completion_reminder_count: nextCount,
+          })
+          .eq("id", row.id)
+          .eq("status", "matched")
+          .is("completed_at", null);
+
+        claimQuery = row.completion_reminder_sent_at
+          ? claimQuery.lte("completion_reminder_sent_at", cutoffIso)
+          : claimQuery.is("completion_reminder_sent_at", null);
+
+        const { data: claimed, error: claimErr } = await claimQuery.select("id");
+        if (claimErr || !claimed || claimed.length === 0) continue;
+
+        targets.push({
+          job_id: row.id,
+          worker_id: row.matched_profile_id,
+          sido: row.sido,
+          sigungu: row.sigungu,
+          work_type: row.work_type,
+          reminder_count: nextCount,
+        });
+      }
+    } else if (isMissingSchemaColumnError(withReminderCols.error)) {
+      // 마이그레이션 전 환경 폴백: jobs 기본 컬럼 조회 + point_transactions(amount=0) 2시간 간격 마커 기록
+      const { data: basicJobs, error: basicErr } = await admin
+        .from("jobs")
+        .select("id, matched_profile_id, matched_at, visit_at, created_at, sido, sigungu, work_type")
+        .eq("status", "matched")
+        .is("completed_at", null)
+        .not("matched_profile_id", "is", null)
+        .order("matched_at", { ascending: true })
+        .limit(200);
+
+      if (basicErr) {
+        console.error(`[push:completionRemind] 폴백 조회 실패 (${basicErr.message})`);
+        return { ok: false as const, message: "작업완료 독촉 대상을 조회하지 못했습니다." };
+      }
+
+      const dueRows = ((basicJobs ?? []) as Array<{
+        id: string;
+        matched_profile_id: string | null;
+        matched_at: string | null;
+        visit_at: string;
+        created_at: string;
+        sido: string;
+        sigungu: string;
+        work_type: string;
+      }>).filter((row) => {
+        if (!row.matched_profile_id) return false;
+        const baseMs = resolveCompletionReminderBaseMs(row);
+        return Number.isFinite(baseMs) && baseMs <= nowMs - COMPLETION_REMINDER_INTERVAL_MS && baseMs > maxAgeCutoffMs;
+      });
+
+      if (dueRows.length > 0) {
+        const dueIds = dueRows.map((r) => r.id);
+        const { data: ledgerRows } = await admin
+          .from("point_transactions")
+          .select("job_id, created_at")
+          .in("job_id", dueIds)
+          .like("reason", `${COMPLETION_FALLBACK_REASON_PREFIX}%`)
+          .order("created_at", { ascending: false });
+
+        const latestByJob = new Map<string, number>();
+        const countByJob = new Map<string, number>();
+        for (const l of (ledgerRows ?? []) as Array<{ job_id: string | null; created_at: string }>) {
+          if (!l.job_id) continue;
+          countByJob.set(l.job_id, (countByJob.get(l.job_id) ?? 0) + 1);
+          const t = Date.parse(l.created_at);
+          if (Number.isFinite(t) && !latestByJob.has(l.job_id)) {
+            latestByJob.set(l.job_id, t);
+          }
+        }
+
+        const slot = Math.floor(nowMs / COMPLETION_REMINDER_INTERVAL_MS);
+        for (const row of dueRows) {
+          const lastMs = latestByJob.get(row.id);
+          if (lastMs !== undefined && lastMs > nowMs - COMPLETION_REMINDER_INTERVAL_MS) continue;
+          const workerId = row.matched_profile_id!;
+          const { data: workerProfile } = await admin
+            .from("profiles")
+            .select("points, withdrawn_at, base_location")
+            .eq("id", workerId)
+            .maybeSingle();
+          if (!workerProfile || workerProfile.withdrawn_at || workerProfile.base_location === "탈퇴회원") continue;
+
+          const balance =
+            typeof workerProfile.points === "number" && Number.isFinite(workerProfile.points)
+              ? workerProfile.points
+              : 0;
+          const { error: markerErr } = await admin.from("point_transactions").insert({
+            profile_id: workerId,
+            job_id: row.id,
+            amount: 0,
+            balance_after: balance,
+            reason: `${COMPLETION_FALLBACK_REASON_PREFIX}${slot}`,
+            created_at: nowIso,
+          });
+          if (markerErr) continue;
+
+          targets.push({
+            job_id: row.id,
+            worker_id: workerId,
+            sido: row.sido,
+            sigungu: row.sigungu,
+            work_type: row.work_type,
+            reminder_count: (countByJob.get(row.id) ?? 0) + 1,
+          });
+        }
+      }
+    } else {
+      console.error(`[push:completionRemind] 대상 선점 실패 (${withReminderCols.error?.message})`);
+      return { ok: false as const, message: "작업완료 독촉 대상을 조회하지 못했습니다." };
+    }
+  } else {
+    console.error(`[push:completionRemind] 대상 선점 실패 (${rpcError.message})`);
+    return { ok: false as const, message: "작업완료 독촉 대상을 조회하지 못했습니다." };
+  }
+
+  let sent = 0;
+  for (const target of targets) {
+    try {
+      const region = `${shortSido(target.sido)} ${target.sigungu}`.trim();
+      const push = await sendPushToProfile(target.worker_id, {
+        title: "작업 완료 처리를 진행해 주세요",
+        body: `${region} · ${clip(target.work_type, 30)} 의뢰가 아직 진행중(미완료) 상태입니다.\n현장 작업을 마치셨다면 의뢰 상세에서 '작업 완료 보고' 버튼을 눌러 완료 처리해 주세요.`,
+        url: jobPath(target.job_id),
+        tag: `job-complete-remind-${target.job_id}`,
+      });
+      if (push.mode === "sent") sent += 1;
+      console.info(
+        `[push:completionRemind] job=${target.job_id} worker=${target.worker_id} count=${target.reminder_count} mode=${push.mode} sent=${push.sentCount}`,
+      );
+    } catch (err) {
+      console.error(`[push:completionRemind] 푸시 발송 실패 job=${target.job_id}:`, err);
+    }
+  }
+
+  return { ok: true as const, claimed: targets.length, sent };
+}
+
+type RatingReminderTarget = {
+  job_id: string;
+  requester_id: string;
+  sido: string;
+  sigungu: string;
+  work_type: string;
+  worker_label: string;
+};
+
+/**
+ * 작업자가 작업완료 버튼을 누른 시점(completed_at)으로부터 24시간이 경과한 미평가 의뢰의 의뢰자에게
+ * 별점 채점 독촉 푸시를 1회 보냅니다.
+ * - 이미 별점을 남긴 건(job_ratings 및 폴백 평가 포함)과 이미 독촉 알림을 보낸 건(rating_reminder_sent_at)은 제외됩니다.
  */
 export async function sendRatingOpenReminders() {
   const admin = createAdminClient();
   if (!admin) return { ok: false as const, message: "서비스 롤 키가 설정되지 않았습니다." };
 
-  const { data, error } = await admin.rpc("claim_rating_reminders", { p_limit: 200, p_lookback_hours: 72 });
-  if (error) {
-    console.error(`[push:ratingOpen] 대상 선점 실패 (${error.message})`);
-    return { ok: false as const, message: "평가 안내 대상을 조회하지 못했습니다." };
+  const nowMs = Date.now();
+  const nowIso = nowKstIso();
+  const dueBeforeIso = new Date(nowMs - RATING_REMINDER_DELAY_MS).toISOString();
+  const lookbackAfterIso = new Date(
+    nowMs - RATING_REMINDER_DELAY_MS - RATING_REMINDER_LOOKBACK_HOURS * 60 * 60 * 1000,
+  ).toISOString();
+
+  let targets: RatingReminderTarget[] = [];
+
+  const { data: rpcRows, error: rpcError } = await admin.rpc("claim_rating_24h_reminders", {
+    p_delay_hours: RATING_REMINDER_DELAY_HOURS,
+    p_limit: 200,
+    p_lookback_hours: RATING_REMINDER_LOOKBACK_HOURS,
+  });
+
+  if (!rpcError) {
+    targets = (rpcRows ?? []) as RatingReminderTarget[];
+  } else if (isMissingFunctionError(rpcError) || isMissingSchemaColumnError(rpcError)) {
+    // 구 claim_rating_reminders(익일 12:00 기준)를 호출하지 않고, 정확히 completed_at + 24시간 경과 기준으로 직접 원자적 선점합니다.
+    console.warn(`[push:rating24h] claim_rating_24h_reminders 미반영(${rpcError.message}) — 24시간 기준 직접 선점으로 실행합니다.`);
+
+    const withCol = await admin
+      .from("jobs")
+      .select("id, requester_id, matched_profile_id, sido, sigungu, work_type, completed_at")
+      .not("completed_at", "is", null)
+      .neq("status", "cancelled")
+      .not("matched_profile_id", "is", null)
+      .is("rating_reminder_sent_at", null)
+      .lte("completed_at", dueBeforeIso)
+      .gt("completed_at", lookbackAfterIso)
+      .order("completed_at", { ascending: true })
+      .limit(200);
+
+    if (!withCol.error && withCol.data) {
+      const candidates = withCol.data as Array<{
+        id: string;
+        requester_id: string;
+        matched_profile_id: string | null;
+        sido: string;
+        sigungu: string;
+        work_type: string;
+        completed_at: string;
+      }>;
+      const existingRatings = await getJobRatingsByJobIds(candidates.map((c) => c.id));
+      const unrated = candidates.filter((c) => c.matched_profile_id && !existingRatings.has(c.id));
+
+      if (unrated.length > 0) {
+        const workerIds = [...new Set(unrated.map((c) => c.matched_profile_id!).filter(Boolean))];
+        const { data: workerProfiles } = await admin
+          .from("profiles")
+          .select("id, member_type, company_name, contact_name")
+          .in("id", workerIds);
+        const workerLabelMap = new Map<string, string>();
+        for (const wp of (workerProfiles ?? []) as Array<{
+          id: string;
+          member_type: MemberType;
+          company_name: string;
+          contact_name: string;
+        }>) {
+          workerLabelMap.set(wp.id, displayLabel(wp.member_type, wp.company_name, wp.contact_name));
+        }
+
+        for (const candidate of unrated) {
+          const { data: claimed, error: claimErr } = await admin
+            .from("jobs")
+            .update({ rating_reminder_sent_at: nowIso })
+            .eq("id", candidate.id)
+            .is("rating_reminder_sent_at", null)
+            .select("id");
+          if (claimErr || !claimed || claimed.length === 0) continue;
+
+          targets.push({
+            job_id: candidate.id,
+            requester_id: candidate.requester_id,
+            sido: candidate.sido,
+            sigungu: candidate.sigungu,
+            work_type: candidate.work_type,
+            worker_label: workerLabelMap.get(candidate.matched_profile_id!) ?? "작업자",
+          });
+        }
+      }
+    } else if (isMissingSchemaColumnError(withCol.error)) {
+      const { data: basicRows, error: basicErr } = await admin
+        .from("jobs")
+        .select("id, requester_id, matched_profile_id, sido, sigungu, work_type, completed_at")
+        .not("completed_at", "is", null)
+        .neq("status", "cancelled")
+        .not("matched_profile_id", "is", null)
+        .lte("completed_at", dueBeforeIso)
+        .gt("completed_at", lookbackAfterIso)
+        .order("completed_at", { ascending: true })
+        .limit(200);
+
+      if (basicErr) {
+        console.error(`[push:rating24h] 폴백 조회 실패 (${basicErr.message})`);
+        return { ok: false as const, message: "별점 독촉 대상을 조회하지 못했습니다." };
+      }
+
+      const candidates = (basicRows ?? []) as Array<{
+        id: string;
+        requester_id: string;
+        matched_profile_id: string | null;
+        sido: string;
+        sigungu: string;
+        work_type: string;
+      }>;
+      const existingRatings = await getJobRatingsByJobIds(candidates.map((c) => c.id));
+      const dueIds = candidates.map((c) => c.id);
+      const { data: sentLedger } = dueIds.length
+        ? await admin
+            .from("point_transactions")
+            .select("job_id")
+            .in("job_id", dueIds)
+            .like("reason", `${RATING_FALLBACK_REASON_PREFIX}%`)
+        : { data: [] as Array<{ job_id: string | null }> };
+      const alreadySent = new Set((sentLedger ?? []).map((r) => r.job_id).filter(Boolean));
+
+      for (const candidate of candidates) {
+        if (!candidate.matched_profile_id || existingRatings.has(candidate.id) || alreadySent.has(candidate.id)) {
+          continue;
+        }
+        const [{ data: reqProfile }, { data: workerProfile }] = await Promise.all([
+          admin.from("profiles").select("points, withdrawn_at, base_location").eq("id", candidate.requester_id).maybeSingle(),
+          admin.from("profiles").select("member_type, company_name, contact_name").eq("id", candidate.matched_profile_id).maybeSingle(),
+        ]);
+        if (!reqProfile || reqProfile.withdrawn_at || reqProfile.base_location === "탈퇴회원") continue;
+
+        const balance = typeof reqProfile.points === "number" && Number.isFinite(reqProfile.points) ? reqProfile.points : 0;
+        const { error: markerErr } = await admin.from("point_transactions").insert({
+          profile_id: candidate.requester_id,
+          job_id: candidate.id,
+          amount: 0,
+          balance_after: balance,
+          reason: `${RATING_FALLBACK_REASON_PREFIX}${candidate.id}`,
+          created_at: nowIso,
+        });
+        if (markerErr) continue;
+
+        const label = workerProfile
+          ? displayLabel(workerProfile.member_type as MemberType, workerProfile.company_name, workerProfile.contact_name)
+          : "작업자";
+
+        targets.push({
+          job_id: candidate.id,
+          requester_id: candidate.requester_id,
+          sido: candidate.sido,
+          sigungu: candidate.sigungu,
+          work_type: candidate.work_type,
+          worker_label: label,
+        });
+      }
+    } else {
+      console.error(`[push:rating24h] 대상 선점 실패 (${withCol.error?.message})`);
+      return { ok: false as const, message: "별점 독촉 대상을 조회하지 못했습니다." };
+    }
+  } else {
+    console.error(`[push:rating24h] 대상 선점 실패 (${rpcError.message})`);
+    return { ok: false as const, message: "별점 독촉 대상을 조회하지 못했습니다." };
   }
 
-  const targets = (data ?? []) as Array<{
-    job_id: string;
-    requester_id: string;
-    sido: string;
-    sigungu: string;
-    work_type: string;
-    worker_label: string;
-  }>;
+  // 폴백 원장(point_transactions)으로 이미 평가된 건까지 2차 확인하여 중복 발송 완전 차단
+  if (targets.length > 0) {
+    const ratedMap = await getJobRatingsByJobIds(targets.map((t) => t.job_id));
+    targets = targets.filter((t) => !ratedMap.has(t.job_id));
+  }
+
   let sent = 0;
   for (const target of targets) {
     try {
+      const region = `${shortSido(target.sido)} ${target.sigungu}`.trim();
       const push = await sendPushToProfile(target.requester_id, {
-        title: "별점 평가가 열렸습니다",
-        body: `${shortSido(target.sido)} ${target.sigungu} ${target.work_type} 작업(${target.worker_label})의 별점 평가가 가능합니다.\n작업자 평가를 남겨 주세요.`,
+        title: "작업자 별점 평가를 남겨 주세요",
+        body: `${region} · ${clip(target.work_type, 30)} 작업(${target.worker_label}) 완료 후 24시간이 지났습니다.\n현장 결과를 확인하셨다면 터치하여 별점 채점을 남겨 주세요.`,
         url: `/jobs/${target.job_id}#job-rating`,
         tag: `job-rating-open-${target.job_id}`,
       });
       if (push.mode === "sent") sent += 1;
-      console.info(`[push:ratingOpen] job=${target.job_id} requester=${target.requester_id} mode=${push.mode} sent=${push.sentCount}`);
+      console.info(
+        `[push:rating24h] job=${target.job_id} requester=${target.requester_id} mode=${push.mode} sent=${push.sentCount}`,
+      );
     } catch (err) {
-      console.error(`[push:ratingOpen] 푸시 발송 실패 job=${target.job_id}:`, err);
+      console.error(`[push:rating24h] 푸시 발송 실패 job=${target.job_id}:`, err);
     }
   }
   return { ok: true as const, claimed: targets.length, sent };
+}
+
+/**
+ * 주기 실행 통합 리마인더 잡:
+ * 1) 진행중(matched) 미완료 2시간마다 작업자 완료 독촉 푸시
+ * 2) 작업완료 버튼 클릭 시점으로부터 24시간 경과 후 의뢰자 별점 채점 독촉 푸시
+ */
+export async function runScheduledPushReminders() {
+  const [completion, rating] = await Promise.all([
+    sendCompletionOverdueReminders(),
+    sendRatingOpenReminders(),
+  ]);
+  return {
+    ok: completion.ok && rating.ok,
+    executedAt: nowKstIso(),
+    completion,
+    rating,
+  };
+}
+
+const OPPORTUNISTIC_SWEEP_INTERVAL_MS = 10 * 60 * 1000;
+let lastOpportunisticSweepAtMs = 0;
+
+/**
+ * 외부 스케줄러와 별도로, 일반 트래픽 진입 시 응답 이후(after) 백그라운드에서 최대 10분당 1회씩
+ * 미발송된 2시간 작업완료 독촉·24시간 별점 독촉 건을 점검합니다.
+ * DB 선점(FOR UPDATE SKIP LOCKED / 원자적 조건부 UPDATE)으로 보호되므로 크론과 동시 실행되어도 중복 발송되지 않습니다.
+ */
+export function triggerOpportunisticPushReminders() {
+  const now = Date.now();
+  if (now - lastOpportunisticSweepAtMs < OPPORTUNISTIC_SWEEP_INTERVAL_MS) return;
+  lastOpportunisticSweepAtMs = now;
+  try {
+    after(async () => {
+      try {
+        await runScheduledPushReminders();
+      } catch (err) {
+        console.error("[push:opportunisticSweep] 리마인더 점검 오류:", err);
+      }
+    });
+  } catch {
+    // 요청 컨텍스트 외부 호출 시 안전하게 무시
+  }
 }
 
 /** 작업자가 '작업 완료 보고'를 누르면 의뢰자 기기로 웹 푸시를 보냅니다. 실패해도 예외를 던지지 않습니다. */
 async function pushJobCompletedToRequester(jobId: string, accepterId: string) {
   try {
     const admin = createAdminClient();
-    if (!admin) return;
+    if (!admin) {
+      console.info(`[push:notifyJobCompleted] 서비스 롤 키가 없어 작업완료 푸시를 건너뜁니다. job=${jobId}`);
+      return;
+    }
     const [{ data: job }, { data: accepter }] = await Promise.all([
       admin.from("jobs").select("requester_id, sido, sigungu, work_type").eq("id", jobId).maybeSingle(),
       admin.from("profiles").select("member_type, company_name, contact_name").eq("id", accepterId).maybeSingle(),
     ]);
-    if (!job?.requester_id) return;
+    if (!job?.requester_id || job.requester_id === accepterId) return;
 
     const company = accepter?.member_type === "freelancer" ? "개인 프리랜서" : accepter?.company_name;
     const worker = [company, accepter?.contact_name ? `(${accepter.contact_name})` : ""].filter(Boolean).join("") || "작업자";
+    const region = `${shortSido(job.sido)} ${job.sigungu}`.trim();
     const push = await sendPushToProfile(job.requester_id, {
-      title: "작업이 완료되었습니다",
-      body: `${worker}님이 ${shortSido(job.sido)} ${job.sigungu} ${job.work_type} 작업을 완료했습니다.\n완료 내용을 확인하고 익일 정오부터 별점을 남겨 주세요.`,
+      title: "현장 작업이 완료되었습니다",
+      body: `${worker}님이 ${region} · ${clip(job.work_type, 30)} 작업 완료를 보고했습니다.\n의뢰 상세에서 완료 상태를 확인해 주세요. 24시간 후 별점 평가를 안내해 드립니다.`,
       url: `/jobs/${jobId}`,
       tag: `job-completed-${jobId}`,
     });
@@ -267,7 +740,7 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
     }
 
     const { data: job } = await admin.from("jobs").select("requester_id, sido, sigungu, work_type").eq("id", jobId).maybeSingle();
-    if (!job) return;
+    if (!job || job.requester_id === applicantId) return;
 
     const { data: applicant } = await admin.from("profiles").select("member_type, company_name, contact_name").eq("id", applicantId).maybeSingle();
     if (!applicant) return;
@@ -287,20 +760,27 @@ export async function notifyJobApplied(jobId: string, applicantId: string) {
 }
 /**
  * 의뢰자가 한 명을 선택해 매칭이 확정되면, 선정되지 않은 작업희망자들에게 매칭 마감 안내 푸시를 보냅니다.
- * - 선정된 작업자 본인은 제외하고, 같은 의뢰에 대한 중복 호출은 같은 회원에게 다시 보내지 않습니다.
+ * - 선정된 작업자 본인과 의뢰자 본인은 제외하고, 같은 의뢰에 대한 중복 호출은 같은 회원에게 다시 보내지 않습니다.
  * - 누가 선정되었는지는 알리지 않으며, 어떤 실패도 던지지 않아 매칭 확정 결과에 영향을 주지 않습니다.
  */
 export async function notifyJobNotSelected(jobId: string, applicantIds: string[], selectedId: string) {
   try {
-    const ids = [...new Set(applicantIds)].filter((id) => id && id !== selectedId);
-    if (ids.length === 0) return;
     const admin = createAdminClient();
     if (!admin) {
       console.info(`[push:jobNotSelected] 서비스 롤 키가 없어 미선정 푸시를 건너뜁니다. job=${jobId}`);
       return;
     }
-    const { data: job } = await admin.from("jobs").select("sido, sigungu, work_type").eq("id", jobId).maybeSingle();
+    const { data: job } = await admin
+      .from("jobs")
+      .select("requester_id, sido, sigungu, work_type")
+      .eq("id", jobId)
+      .maybeSingle();
     if (!job) return;
+
+    const ids = [...new Set(applicantIds)].filter(
+      (id) => Boolean(id) && id !== selectedId && id !== job.requester_id,
+    );
+    if (ids.length === 0) return;
 
     const result = await sendPushToProfiles(
       ids,

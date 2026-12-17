@@ -11,6 +11,7 @@ import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { alreadyMatchedMessage, formatPhone, formatVisit, formatWon, shortSido } from "@/lib/format";
 import { getJobDetail, hasViewerApplied, listJobApplicants } from "@/lib/data";
+import { triggerOpportunisticPushReminders } from "@/lib/notifications";
 import { getSessionContext } from "@/lib/session";
 import type { IdPhotoKind, JobApplicant, JobDetail, MemberStatus, WorkerRatingStats } from "@/lib/types";
 
@@ -43,6 +44,7 @@ export default async function JobPage({
   if (!session.configured) return <SetupGuide />;
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
   if (!session.user) redirect(`/login?next=/jobs/${id}`);
+  triggerOpportunisticPushReminders();
 
   const isAdmin = Boolean(session.profile?.is_admin);
   const result = await getJobDetail(id, {

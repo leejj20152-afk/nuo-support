@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { resolveJobRequestAtMs } from "@/lib/activity-schedule";
+import { isUrgentVisitAt, resolveJobRequestAtMs } from "@/lib/activity-schedule";
 import { seoulLocalToKstIso } from "@/lib/kst";
 import { findMatchingMembers } from "@/lib/matching";
 import { isKnownRegion } from "@/lib/regions";
@@ -25,6 +25,7 @@ export async function GET(request: Request) {
   let sido = searchParams.get("sido")?.trim() ?? "";
   let sigungu = searchParams.get("sigungu")?.trim() ?? "";
   let requestAtMs = NaN;
+  let excludeId = session.user.id;
 
   if (jobId) {
     const admin = createAdminClient();
@@ -41,7 +42,10 @@ export async function GET(request: Request) {
     }
     sido = job.sido;
     sigungu = job.sigungu;
-    requestAtMs = resolveJobRequestAtMs(job.visit_at, job.created_at);
+    excludeId = job.requester_id;
+    requestAtMs = isUrgentVisitAt(job.visit_at)
+      ? Date.now()
+      : resolveJobRequestAtMs(job.visit_at, job.created_at);
   } else if (searchParams.get("urgent") === "1") {
     requestAtMs = Date.now();
   } else {
@@ -56,7 +60,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ ok: false, message: "희망 방문 일시를 먼저 선택해 주세요." }, { status: 400 });
   }
 
-  const matched = await findMatchingMembers(sido, sigungu, session.user.id, requestAtMs);
+  const matched = await findMatchingMembers(sido, sigungu, excludeId, requestAtMs);
   return NextResponse.json({
     ok: true,
     count: matched.members.length,

@@ -83,6 +83,9 @@ export type Job = {
   matched_profile_id: string | null;
   matched_at: string | null;
   completed_at?: string | null;
+  rating_reminder_sent_at?: string | null;
+  completion_reminder_sent_at?: string | null;
+  completion_reminder_count?: number;
   last_cancel_reason?: string | null;
   last_cancelled_at?: string | null;
   notified_count: number;

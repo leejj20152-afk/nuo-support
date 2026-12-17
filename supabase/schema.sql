@@ -3264,3 +3264,156 @@ drop trigger if exists profiles_release_crew_on_business_clear on public.profile
 create trigger profiles_release_crew_on_business_clear
   after update of business_number on public.profiles
   for each row execute function public.release_crew_when_owner_business_cleared();
+
+
+-- push_reminders_and_matching_hardening
+-- 작업완료 미입력 2시간 간격 독촉 푸시, 작업완료 24시간 경과 후 별점 채점 독촉 푸시, 매칭 확정 미선정자 반환
+
+alter table public.jobs
+  add column if not exists rating_reminder_sent_at timestamptz,
+  add column if not exists completion_reminder_sent_at timestamptz,
+  add column if not exists completion_reminder_count integer not null default 0;
+
+create index if not exists jobs_rating_reminder_pending_idx
+  on public.jobs (completed_at)
+  where completed_at is not null and rating_reminder_sent_at is null;
+
+create index if not exists jobs_completion_reminder_pending_idx
+  on public.jobs (status, matched_at, visit_at)
+  where status = 'matched' and completed_at is null;
+
+create or replace function public.kst_rating_open_at(p_completed_at timestamptz)
+returns timestamptz
+language sql
+immutable
+as $$
+  select least(
+    ((((p_completed_at at time zone 'Asia/Seoul')::date + 1) + time '12:00:00') at time zone 'Asia/Seoul'),
+    p_completed_at + interval '24 hours'
+  );
+$$;
+
+grant execute on function public.kst_rating_open_at(timestamptz) to anon, authenticated, service_role;
+
+create or replace function public.claim_completion_reminders(
+  p_interval_hours integer default 2,
+  p_limit integer default 200,
+  p_max_age_days integer default 14
+)
+returns table (
+  job_id uuid,
+  worker_id uuid,
+  sido text,
+  sigungu text,
+  work_type text,
+  reminder_count integer
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_interval interval := make_interval(hours => greatest(coalesce(p_interval_hours, 2), 1));
+  v_max_age interval := make_interval(days => greatest(coalesce(p_max_age_days, 14), 1));
+begin
+  return query
+  with candidates as (
+    select j.id
+    from public.jobs j
+    where j.status = 'matched'
+      and j.completed_at is null
+      and j.matched_profile_id is not null
+      and greatest(coalesce(j.matched_at, j.created_at), j.visit_at) <= now() - v_interval
+      and greatest(coalesce(j.matched_at, j.created_at), j.visit_at) >= now() - v_max_age
+      and (
+        j.completion_reminder_sent_at is null
+        or j.completion_reminder_sent_at <= now() - v_interval
+      )
+    order by coalesce(j.completion_reminder_sent_at, greatest(coalesce(j.matched_at, j.created_at), j.visit_at)) asc
+    limit greatest(least(coalesce(p_limit, 200), 500), 1)
+    for update of j skip locked
+  ),
+  claimed as (
+    update public.jobs j
+    set completion_reminder_sent_at = now(),
+        completion_reminder_count = coalesce(j.completion_reminder_count, 0) + 1
+    from candidates c
+    where j.id = c.id
+    returning j.id, j.matched_profile_id, j.sido, j.sigungu, j.work_type, j.completion_reminder_count
+  )
+  select c.id,
+         c.matched_profile_id,
+         c.sido::text,
+         c.sigungu::text,
+         c.work_type::text,
+         c.completion_reminder_count
+  from claimed c;
+end;
+$$;
+
+revoke all on function public.claim_completion_reminders(integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.claim_completion_reminders(integer, integer, integer) to service_role;
+
+create or replace function public.claim_rating_24h_reminders(
+  p_delay_hours integer default 24,
+  p_limit integer default 200,
+  p_lookback_hours integer default 720
+)
+returns table (
+  job_id uuid,
+  requester_id uuid,
+  sido text,
+  sigungu text,
+  work_type text,
+  worker_label text
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_delay interval := make_interval(hours => greatest(coalesce(p_delay_hours, 24), 1));
+  v_window interval := make_interval(hours => greatest(coalesce(p_delay_hours, 24) + coalesce(p_lookback_hours, 720), 25));
+begin
+  return query
+  with candidates as (
+    select j.id
+    from public.jobs j
+    where j.completed_at is not null
+      and j.status <> 'cancelled'
+      and j.rating_reminder_sent_at is null
+      and j.matched_profile_id is not null
+      and j.completed_at <= now() - v_delay
+      and j.completed_at >= now() - v_window
+      and not exists (select 1 from public.job_ratings r where r.job_id = j.id)
+    order by j.completed_at asc
+    limit greatest(least(coalesce(p_limit, 200), 500), 1)
+    for update of j skip locked
+  ),
+  claimed as (
+    update public.jobs j
+    set rating_reminder_sent_at = now()
+    from candidates c
+    where j.id = c.id
+    returning j.id, j.requester_id, j.sido, j.sigungu, j.work_type, j.matched_profile_id
+  )
+  select c.id,
+         c.requester_id,
+         c.sido::text,
+         c.sigungu::text,
+         c.work_type::text,
+         coalesce(
+           case
+             when p.member_type = 'freelancer' then '개인 프리랜서' || coalesce('(' || nullif(trim(p.contact_name), '') || ')', '')
+             when p.company_name is not null and trim(p.company_name) <> '' then trim(p.company_name) || coalesce('(' || nullif(trim(p.contact_name), '') || ')', '')
+             else nullif(trim(p.contact_name), '')
+           end,
+           '작업자'
+         )
+  from claimed c
+  left join public.profiles p on p.id = c.matched_profile_id;
+end;
+$$;
+
+revoke all on function public.claim_rating_24h_reminders(integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.claim_rating_24h_reminders(integer, integer, integer) to service_role;

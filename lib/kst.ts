@@ -196,10 +196,12 @@ export type RatingEligibility = {
 };
 
 /**
- * 별점 평가 익일 정오(12:00:00 KST) 오픈 시각 계산기.
+ * 별점 평가 오픈 시각 계산기.
  *
- * 작업 완료 시각(completedAt)을 KST 달력 날짜(YYYY-MM-DD)로 변환한 뒤
- * KST 다음 날 12:00:00.000 정각부터만 평가 제출을 허용합니다.
+ * 작업 완료 시각(completedAt) 기준:
+ * - KST 다음 날 12:00:00(익일 정오) 또는 완료 후 24시간 경과 시각 중 먼저 도래하는 시각부터 평가를 허용합니다.
+ * - 따라서 오후·야간 완료 건은 익일 12:00 KST부터 평가할 수 있고,
+ *   오전 완료 건도 완료 24시간 후 별점 독촉 푸시가 도착하는 시점에는 즉시 평가가 열려 있습니다.
  */
 export function getRatingEligibility(
   completedAt: string | Date | number | null | undefined,
@@ -216,7 +218,8 @@ export function getRatingEligibility(
     };
   }
 
-  const completedParts = getKstParts(completedAt);
+  const completedMs = toEpochMs(completedAt);
+  const completedParts = Number.isFinite(completedMs) ? getKstParts(completedMs) : null;
   if (!completedParts) {
     return {
       isCompleted: false,
@@ -228,7 +231,7 @@ export function getRatingEligibility(
     };
   }
 
-  const openAtMs = kstPartsToEpochMs({
+  const nextDayNoonMs = kstPartsToEpochMs({
     year: completedParts.year,
     month: completedParts.month,
     day: completedParts.day + 1,
@@ -237,10 +240,12 @@ export function getRatingEligibility(
     second: 0,
     millisecond: 0,
   });
+  const after24hMs = completedMs + 24 * 60 * 60 * 1000;
+  const openAtMs = Math.min(nextDayNoonMs, after24hMs);
 
   const openParts = getKstParts(openAtMs);
   const openAtLabel = openParts
-    ? `${openParts.year}.${pad2(openParts.month)}.${pad2(openParts.day)} (${openParts.weekdayKo}) 12:00 KST`
+    ? `${openParts.year}.${pad2(openParts.month)}.${pad2(openParts.day)} (${openParts.weekdayKo}) ${pad2(openParts.hour)}:${pad2(openParts.minute)} KST`
     : null;
 
   const remainingMs = Math.max(0, openAtMs - nowMs);
