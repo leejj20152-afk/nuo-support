@@ -6,6 +6,7 @@ import { DirectTradePhotoGallery } from "@/app/market-direct/[id]/photo-gallery"
 import { DirectTradeStatusPill } from "@/components/direct-trade-status-pill";
 import { SetupGuide } from "@/components/setup-guide";
 import {
+  DIRECT_TRADE_SOLD_RETENTION_DAYS,
   directTradeConditionHint,
   formatDirectTradePrice,
   formatDirectTradeRegion,
@@ -86,6 +87,9 @@ export default async function MarketDirectDetailPage({
             </div>
             <span className="text-xs font-medium text-[#64748b]">
               등록일 {formatDateDot(post.createdAt)}
+              {post.status === "sold" && post.completedAt
+                ? ` · 완료일 ${formatDateDot(post.completedAt)}`
+                : ""}
             </span>
           </div>
 
@@ -168,8 +172,8 @@ export default async function MarketDirectDetailPage({
         />
 
         {/* 직거래 유의 안내 */}
-        <p className="rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-2.5 text-[11.5px] leading-5 text-[#5c6d7e]">
-          누오서포트 직거래 장터는 회원 간 자율 거래 공간입니다. 물품 상태·결제·배송 조건은 당사자 간 직접 확인 후 거래해 주세요.
+        <p className="break-keep rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-2.5 text-[11.5px] leading-5 text-[#5c6d7e]">
+          누오서포트 직거래 장터는 회원 간 자율 거래 공간이며, 당사자 간 직거래 사고·분쟁·하자에 대해 책임을 지지 않습니다. 거래완료 게시글은 완료 후 3개월({DIRECT_TRADE_SOLD_RETENTION_DAYS}일) 뒤 순차 자동 영구 삭제됩니다.
         </p>
       </div>
     </div>

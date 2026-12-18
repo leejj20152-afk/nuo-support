@@ -9,7 +9,11 @@ import {
   isDirectTradeStatus,
   MAX_DIRECT_TRADE_IMAGES,
 } from "@/lib/direct-trade";
-import { isDirectTradeTableMissing } from "@/lib/direct-trade-data";
+import {
+  isDirectTradeTableMissing,
+  isMissingCompletedAtColumn,
+  removeDirectTradeStorageFiles,
+} from "@/lib/direct-trade-data";
 import { displayLabel, formatWon } from "@/lib/format";
 import { sendPushToProfile } from "@/lib/push";
 import { isKnownRegion, isSido } from "@/lib/regions";
@@ -33,7 +37,9 @@ export type SaveDirectTradeInput = {
   imageUrls: string[];
 };
 
-function validateImageUrls(rawUrls: unknown): { ok: true; urls: string[] } | { ok: false; message: string } {
+function validateImageUrls(
+  rawUrls: unknown,
+): { ok: true; urls: string[] } | { ok: false; message: string } {
   if (!Array.isArray(rawUrls)) {
     return { ok: true, urls: [] };
   }
@@ -43,7 +49,10 @@ function validateImageUrls(rawUrls: unknown): { ok: true; urls: string[] } | { o
     .filter(Boolean);
 
   if (cleaned.length > MAX_DIRECT_TRADE_IMAGES) {
-    return { ok: false, message: `사진은 최대 ${MAX_DIRECT_TRADE_IMAGES}장까지 등록할 수 있습니다.` };
+    return {
+      ok: false,
+      message: `사진은 최대 ${MAX_DIRECT_TRADE_IMAGES}장까지 등록할 수 있습니다.`,
+    };
   }
   for (const url of cleaned) {
     if (url.length > 1000 || !/^https?:\/\//i.test(url)) {
@@ -132,7 +141,7 @@ export async function saveDirectTradePost(input: SaveDirectTradeInput) {
     const checkClient = admin ?? supabase;
     const { data: existing, error: fetchError } = await checkClient
       .from("direct_trade_posts")
-      .select("id, seller_id")
+      .select("id, seller_id, image_urls")
       .eq("id", input.id)
       .maybeSingle();
 
@@ -167,6 +176,16 @@ export async function saveDirectTradePost(input: SaveDirectTradeInput) {
     if (updateError) {
       console.error(`[direct-trade] 게시글 수정 실패 (${updateError.message})`);
       return { ok: false as const, message: "게시글을 수정하지 못했습니다. 잠시 후 다시 시도해 주세요." };
+    }
+
+    const prevUrls = Array.isArray(existing.image_urls)
+      ? (existing.image_urls as string[])
+      : [];
+    const removedUrls = prevUrls.filter((u) => !imagesCheck.urls.includes(u));
+    if (removedUrls.length > 0) {
+      after(async () => {
+        await removeDirectTradeStorageFiles(removedUrls);
+      });
     }
 
     revalidatePath("/market-direct");
@@ -241,10 +260,22 @@ export async function updateDirectTradeStatus(input: { postId: string; status: s
     return { ok: false as const, message: "승인된 회원만 상태를 변경할 수 있습니다." };
   }
 
-  const { error } = await supabase
+  const completedAt = input.status === "sold" ? new Date().toISOString() : null;
+  let { error } = await supabase
     .from("direct_trade_posts")
-    .update({ status: input.status })
+    .update({
+      status: input.status,
+      completed_at: completedAt,
+    })
     .eq("id", input.postId);
+
+  if (error && isMissingCompletedAtColumn(error.message, error.code)) {
+    const fallback = await supabase
+      .from("direct_trade_posts")
+      .update({ status: input.status })
+      .eq("id", input.postId);
+    error = fallback.error;
+  }
 
   if (error) {
     console.error(`[direct-trade] 상태 변경 실패 (${error.message})`);
@@ -271,7 +302,7 @@ export async function deleteDirectTradePost(postId: string) {
 
   const { data: existing, error: fetchError } = await checkClient
     .from("direct_trade_posts")
-    .select("id, seller_id")
+    .select("id, seller_id, image_urls")
     .eq("id", postId)
     .maybeSingle();
 
@@ -287,6 +318,15 @@ export async function deleteDirectTradePost(postId: string) {
   if (error) {
     console.error(`[direct-trade] 게시글 삭제 실패 (${error.message})`);
     return { ok: false as const, message: "게시글을 삭제하지 못했습니다." };
+  }
+
+  const urlsToRemove = Array.isArray(existing.image_urls)
+    ? (existing.image_urls as string[])
+    : [];
+  if (urlsToRemove.length > 0) {
+    after(async () => {
+      await removeDirectTradeStorageFiles(urlsToRemove);
+    });
   }
 
   revalidatePath("/market-direct");

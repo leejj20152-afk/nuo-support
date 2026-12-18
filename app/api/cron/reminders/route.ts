@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAuthorizedCronOrAdmin } from "@/lib/cron-auth";
+import { purgeExpiredDirectTradePosts } from "@/lib/direct-trade-data";
 import {
   runScheduledPushReminders,
   sendCompletionOverdueReminders,
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  * 통합 주기 실행 푸시 리마인더 스케줄러 엔드포인트 (/api/cron/reminders)
  * - type=completion: 작업완료 미입력 2시간마다 작업자 완료 독촉 푸시만 실행
  * - type=rating: 작업완료 버튼 클릭 24시간 경과 후 의뢰자 별점 채점 독촉 푸시만 실행
- * - 기본(미지정 또는 type=all): 두 리마인더를 함께 실행
+ * - 기본(미지정 또는 type=all): 두 리마인더 + 직거래 거래완료 3개월(90일) 경과분 순차 영구 삭제를 함께 실행
  *
  * 인증: CRON_SECRET(Bearer 또는 x-cron-secret 헤더) 또는 관리자 세션
  */
@@ -41,7 +42,17 @@ async function handle(request: Request) {
   }
 
   const result = await runScheduledPushReminders();
-  return NextResponse.json(result, { status: result.ok ? 200 : 500 });
+  let directTradeRetention: { ok: boolean; purgedPosts: number; removedImages: number } | null = null;
+  try {
+    directTradeRetention = await purgeExpiredDirectTradePosts({ batchLimit: 50 });
+  } catch (err) {
+    console.error("[cron:reminders] 직거래 만료 정리 오류:", err);
+  }
+
+  return NextResponse.json(
+    { ...result, directTradeRetention },
+    { status: result.ok ? 200 : 500 },
+  );
 }
 
 export const GET = handle;

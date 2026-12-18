@@ -15,7 +15,7 @@ import {
   type DirectTradeMethod,
 } from "@/lib/direct-trade";
 import { formatWon, shortSido } from "@/lib/format";
-import { optimizeAdImage } from "@/lib/image-optimizer";
+import { optimizeDirectTradeImage } from "@/lib/image-optimizer";
 import { isSido, REGIONS, SIDO_ORDER } from "@/lib/regions";
 
 export type DirectTradeFormInitial = {
@@ -112,7 +112,7 @@ export function DirectTradeForm({
       const uploaded: string[] = [];
 
       for (const rawFile of slice) {
-        const optimized = await optimizeAdImage(rawFile, "detail");
+        const optimized = await optimizeDirectTradeImage(rawFile);
         if (!optimized.ok) {
           setErrorMessage(optimized.message);
           break;
@@ -187,11 +187,16 @@ export function DirectTradeForm({
 
       {/* 1. 사진 업로드 */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between">
+        <div className="mb-1.5 flex items-center justify-between gap-2">
           <span className="text-sm font-bold text-[#092044]">
-            물품 사진 <span className="text-xs font-medium text-[#64748b]">({imageUrls.length}/{MAX_DIRECT_TRADE_IMAGES})</span>
+            물품 사진{" "}
+            <span className="text-xs font-medium text-[#64748b]">
+              ({imageUrls.length}/{MAX_DIRECT_TRADE_IMAGES})
+            </span>
           </span>
-          <span className="text-[11px] font-medium text-[#5c6d7e]">JPG·PNG·WEBP, 첫 사진이 대표</span>
+          <span className="text-[11px] font-medium text-[#5c6d7e]">
+            최대 {MAX_DIRECT_TRADE_IMAGES}장 · 자동 리사이즈/WebP 압축
+          </span>
         </div>
 
         <input

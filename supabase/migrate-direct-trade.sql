@@ -45,6 +45,7 @@ create table if not exists public.direct_trade_posts (
   description text not null,
   image_urls text[] not null default '{}'::text[],
   status text not null default 'selling',
+  completed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint direct_trade_posts_title_len check (char_length(title) between 2 and 100),
@@ -67,12 +68,23 @@ create table if not exists public.direct_trade_posts (
   ),
   constraint direct_trade_posts_desc_len check (char_length(description) between 2 and 3000),
   constraint direct_trade_posts_images_max check (
-    coalesce(array_length(image_urls, 1), 0) <= 5
+    coalesce(array_length(image_urls, 1), 0) <= 4
   ),
   constraint direct_trade_posts_status_valid check (
     status in ('selling', 'reserved', 'sold')
   )
 );
+
+alter table public.direct_trade_posts
+  add column if not exists completed_at timestamptz;
+
+alter table public.direct_trade_posts
+  drop constraint if exists direct_trade_posts_images_max;
+
+alter table public.direct_trade_posts
+  add constraint direct_trade_posts_images_max check (
+    coalesce(array_length(image_urls, 1), 0) <= 4
+  );
 
 create index if not exists direct_trade_posts_created_idx
   on public.direct_trade_posts (created_at desc);
@@ -85,6 +97,31 @@ create index if not exists direct_trade_posts_region_idx
 
 create index if not exists direct_trade_posts_seller_idx
   on public.direct_trade_posts (seller_id, created_at desc);
+
+create index if not exists direct_trade_posts_sold_completed_idx
+  on public.direct_trade_posts (completed_at asc)
+  where status = 'sold' and completed_at is not null;
+
+create or replace function public.sync_direct_trade_completed_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.status = 'sold' then
+    if tg_op = 'INSERT' or old.status is distinct from 'sold' or new.completed_at is null then
+      new.completed_at := coalesce(new.completed_at, now());
+    end if;
+  else
+    new.completed_at := null;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists direct_trade_posts_sync_completed on public.direct_trade_posts;
+create trigger direct_trade_posts_sync_completed
+  before insert or update on public.direct_trade_posts
+  for each row execute function public.sync_direct_trade_completed_at();
 
 drop trigger if exists direct_trade_posts_touch on public.direct_trade_posts;
 create trigger direct_trade_posts_touch

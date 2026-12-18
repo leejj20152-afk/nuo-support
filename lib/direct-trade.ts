@@ -23,7 +23,8 @@ export const DIRECT_TRADE_STATUSES = ["selling", "reserved", "sold"] as const;
 
 export type DirectTradeStatus = (typeof DIRECT_TRADE_STATUSES)[number];
 
-export const MAX_DIRECT_TRADE_IMAGES = 5;
+export const MAX_DIRECT_TRADE_IMAGES = 4;
+export const DIRECT_TRADE_SOLD_RETENTION_DAYS = 90;
 export const DIRECT_TRADE_BUCKET = "direct-trade-media";
 
 export type DirectTradeSummary = {
@@ -41,6 +42,7 @@ export type DirectTradeSummary = {
   thumbnailUrl: string | null;
   imageCount: number;
   status: DirectTradeStatus;
+  completedAt: string | null;
   createdAt: string;
 };
 
@@ -62,6 +64,7 @@ export type DirectTradeDetail = {
   description: string;
   imageUrls: string[];
   status: DirectTradeStatus;
+  completedAt: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -126,4 +129,18 @@ export function formatDirectTradeRegion(sido: string, sigungu: string) {
   const short = shortSido(sido);
   if (!sigungu || sigungu === "전체") return short;
   return `${short} ${sigungu}`;
+}
+
+export function extractDirectTradeStoragePath(url: string): string | null {
+  if (typeof url !== "string" || !url) return null;
+  const marker = `/storage/v1/object/public/${DIRECT_TRADE_BUCKET}/`;
+  const idx = url.indexOf(marker);
+  if (idx === -1) return null;
+  const rawPath = url.slice(idx + marker.length).split("?")[0]?.trim() ?? "";
+  if (!rawPath || rawPath.includes("..")) return null;
+  try {
+    return decodeURIComponent(rawPath);
+  } catch {
+    return rawPath;
+  }
 }

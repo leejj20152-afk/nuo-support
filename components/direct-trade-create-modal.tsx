@@ -13,6 +13,7 @@ export function DirectTradeCreateTrigger({
   defaultSido,
   defaultSigungu,
   initialOpen = false,
+  floating = false,
 }: {
   isLoggedIn: boolean;
   approved: boolean;
@@ -20,6 +21,7 @@ export function DirectTradeCreateTrigger({
   defaultSido?: string;
   defaultSigungu?: string;
   initialOpen?: boolean;
+  floating?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(initialOpen && isLoggedIn && approved);
@@ -72,19 +74,23 @@ export function DirectTradeCreateTrigger({
       <button
         type="button"
         onClick={handleOpenClick}
-        className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#092044] px-3.5 text-xs font-extrabold whitespace-nowrap text-white shadow-[0_2px_8px_rgba(9,32,68,0.16)] transition active:bg-[#123163]"
+        className={
+          floating
+            ? "pointer-events-auto relative z-20 inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#c89516]/85 bg-[#092044] px-4 text-[13px] font-extrabold whitespace-nowrap text-white shadow-[0_6px_18px_rgba(9,32,68,0.26)] transition hover:bg-[#123163] active:scale-[0.98]"
+            : "inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#c89516]/75 bg-[#092044] px-3.5 text-xs font-extrabold whitespace-nowrap text-white shadow-[0_2px_8px_rgba(9,32,68,0.16)] transition active:bg-[#123163]"
+        }
       >
         <svg
           viewBox="0 0 20 20"
           fill="none"
-          stroke="#c89516"
-          strokeWidth={2.2}
-          className="h-3.5 w-3.5"
+          stroke="#f5d47a"
+          strokeWidth={2.4}
+          className="h-3.5 w-3.5 shrink-0"
           aria-hidden="true"
         >
           <path strokeLinecap="round" d="M10 4v12M4 10h12" />
         </svg>
-        물건 등록
+        <span>물건 등록</span>
       </button>
 
       {gateOpen ? (

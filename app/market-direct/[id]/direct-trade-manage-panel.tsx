@@ -7,13 +7,16 @@ import {
   updateDirectTradeStatus,
 } from "@/app/actions/direct-trade";
 import { DirectTradeForm } from "@/components/direct-trade-form";
+import { DirectTradeSoldConfirmModal } from "@/components/direct-trade-sold-confirm-modal";
 import { ConfirmModal, Modal } from "@/components/ui";
 import {
+  DIRECT_TRADE_SOLD_RETENTION_DAYS,
   DIRECT_TRADE_STATUSES,
   directTradeStatusLabel,
   type DirectTradeDetail,
   type DirectTradeStatus,
 } from "@/lib/direct-trade";
+import { formatDateDot } from "@/lib/format";
 
 export function DirectTradeManagePanel({
   post,
@@ -24,6 +27,7 @@ export function DirectTradeManagePanel({
 }) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
+  const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [alertModal, setAlertModal] = useState<string | null>(null);
   const [pendingStatus, startStatusTransition] = useTransition();
@@ -43,19 +47,34 @@ export function DirectTradeManagePanel({
     };
   }, [editOpen]);
 
-  function handleStatusChange(nextStatus: DirectTradeStatus) {
-    if (nextStatus === post.status || pendingStatus) return;
+  function executeStatusUpdate(nextStatus: DirectTradeStatus, onDone?: () => void) {
     startStatusTransition(async () => {
       const result = await updateDirectTradeStatus({
         postId: post.id,
         status: nextStatus,
       });
       if (!result.ok) {
+        onDone?.();
         setAlertModal(result.message);
         return;
       }
+      onDone?.();
       router.refresh();
     });
+  }
+
+  function handleStatusChange(nextStatus: DirectTradeStatus) {
+    if (nextStatus === post.status || pendingStatus) return;
+    if (nextStatus === "sold") {
+      setConfirmSoldOpen(true);
+      return;
+    }
+    executeStatusUpdate(nextStatus);
+  }
+
+  function handleConfirmSold() {
+    if (pendingStatus) return;
+    executeStatusUpdate("sold", () => setConfirmSoldOpen(false));
   }
 
   function handleConfirmDelete() {
@@ -127,8 +146,23 @@ export function DirectTradeManagePanel({
               );
             })}
           </div>
+
+          {post.status === "sold" ? (
+            <p className="mt-2.5 break-keep rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] px-3 py-2 text-[11.5px] leading-4.5 text-[#7a5608]">
+              {post.completedAt ? `거래완료일 ${formatDateDot(post.completedAt)} · ` : ""}
+              거래완료 후 3개월({DIRECT_TRADE_SOLD_RETENTION_DAYS}일) 뒤 순차 자동 영구 삭제되므로 필요한 증빙은 별도 캡처본으로 보관해 주세요.
+            </p>
+          ) : null}
         </div>
       </section>
+
+      {confirmSoldOpen ? (
+        <DirectTradeSoldConfirmModal
+          pending={pendingStatus}
+          onConfirm={handleConfirmSold}
+          onCancel={() => setConfirmSoldOpen(false)}
+        />
+      ) : null}
 
       {editOpen ? (
         <div

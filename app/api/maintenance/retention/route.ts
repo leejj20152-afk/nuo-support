@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { purgeExpiredDirectTradePosts } from "@/lib/direct-trade-data";
 import {
   JOB_ACTIVE_DAYS_BEFORE_ARCHIVE,
   JOB_DISPUTE_RETENTION_YEARS,
@@ -7,7 +8,7 @@ import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
- * 분쟁 증빙 경량 아카이브 정리 엔드포인트.
+ * 분쟁 증빙 경량 아카이브 및 직거래 거래완료(3개월 경과) 순차 영구 삭제 엔드포인트.
  * - 관리자 세션 또는 CRON_SECRET Bearer 토큰으로만 실행할 수 있습니다.
  */
 export async function POST(request: Request) {
@@ -27,21 +28,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: "서버 설정이 필요합니다." }, { status: 503 });
   }
 
-  const { data, error } = await admin.rpc("maintain_job_retention", {
-    p_archive_after_days: JOB_ACTIVE_DAYS_BEFORE_ARCHIVE,
-    p_retain_years: JOB_DISPUTE_RETENTION_YEARS,
-    p_batch_limit: 500,
-  });
+  const [{ data, error }, directTrade] = await Promise.all([
+    admin.rpc("maintain_job_retention", {
+      p_archive_after_days: JOB_ACTIVE_DAYS_BEFORE_ARCHIVE,
+      p_retain_years: JOB_DISPUTE_RETENTION_YEARS,
+      p_batch_limit: 500,
+    }),
+    purgeExpiredDirectTradePosts({ batchLimit: 100 }),
+  ]);
 
   if (error) {
     return NextResponse.json(
       {
         ok: false,
         message: "보관 정책 정리 RPC 실행에 실패했습니다. supabase/migrate-job-list-retention.sql 적용 여부를 확인해 주세요.",
+        directTrade,
       },
       { status: 500 },
     );
   }
 
-  return NextResponse.json({ ok: true, result: data });
+  return NextResponse.json({ ok: true, result: data, directTrade });
 }

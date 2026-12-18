@@ -13,6 +13,11 @@ export const DETAIL_MAX_HEIGHT = 2400;
 export const DETAIL_TARGET_BYTES = 680 * 1024;
 export const DETAIL_HARD_MAX_BYTES = 1024 * 1024;
 
+export const DIRECT_TRADE_MAX_WIDTH = 1200;
+export const DIRECT_TRADE_MAX_HEIGHT = 1600;
+export const DIRECT_TRADE_TARGET_BYTES = 320 * 1024;
+export const DIRECT_TRADE_HARD_MAX_BYTES = 800 * 1024;
+
 export const ID_PHOTO_WIDTH = 600;
 export const ID_PHOTO_HEIGHT = 800;
 export const LOGO_MAX_SIDE = 600;
@@ -397,6 +402,87 @@ export async function optimizeAdImage(
   return {
     ok: false,
     message: "상세 이미지를 1MB 이하로 압축하지 못했습니다. 다른 이미지를 선택해 주세요.",
+  };
+}
+
+/**
+ * 직거래 장터 물품 사진 최적화:
+ * - 최대 1200×1600px 비율 유지 자동 리사이즈
+ * - WebP 우선 자동 압축(목표 320KB 이하, 최대 800KB 이하)
+ */
+export async function optimizeDirectTradeImage(file: File): Promise<OptimizedImageResult> {
+  if (!isAllowedAdImageMime(file.type)) {
+    return {
+      ok: false,
+      message: "JPG, PNG, WEBP 형식의 이미지만 첨부할 수 있습니다.",
+    };
+  }
+  if (file.size <= 0) {
+    return { ok: false, message: "빈 이미지 파일입니다." };
+  }
+  if (file.size > MAX_RAW_INPUT_BYTES) {
+    return {
+      ok: false,
+      message: "원본 파일 크기가 너무 큽니다. 15MB 이하 이미지를 선택해 주세요.",
+    };
+  }
+
+  let img: HTMLImageElement;
+  try {
+    img = await loadHtmlImage(file);
+  } catch {
+    return { ok: false, message: "손상되었거나 지원하지 않는 이미지입니다." };
+  }
+
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  if (srcW < 40 || srcH < 40) {
+    return { ok: false, message: "이미지 해상도가 너무 작습니다." };
+  }
+
+  const candidateMaxWidths = [DIRECT_TRADE_MAX_WIDTH, 1024, 860, 720];
+  for (const capW of candidateMaxWidths) {
+    let scale = 1;
+    if (srcW > capW) scale = Math.min(scale, capW / srcW);
+    if (srcH * scale > DIRECT_TRADE_MAX_HEIGHT) {
+      scale = Math.min(scale, DIRECT_TRADE_MAX_HEIGHT / srcH);
+    }
+
+    const outW = Math.max(1, Math.round(srcW * scale));
+    const outH = Math.max(1, Math.round(srcH * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { ok: false, message: "브라우저 이미지 처리기를 열지 못했습니다." };
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, outW, outH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(img, 0, 0, srcW, srcH, 0, 0, outW, outH);
+
+    const encoded = await encodeWithinTarget(
+      canvas,
+      DIRECT_TRADE_TARGET_BYTES,
+      DIRECT_TRADE_HARD_MAX_BYTES,
+    );
+    if (
+      encoded &&
+      (encoded.blob.size <= DIRECT_TRADE_TARGET_BYTES ||
+        capW === candidateMaxWidths[candidateMaxWidths.length - 1])
+    ) {
+      const cleanBase = file.name.replace(/\.[^.]+$/, "").slice(0, 32) || "direct-trade";
+      const outFile = new File([encoded.blob], `${cleanBase}.${encoded.ext}`, {
+        type: encoded.blob.type,
+      });
+      return { ok: true, file: outFile, width: outW, height: outH, bytes: outFile.size };
+    }
+  }
+
+  return {
+    ok: false,
+    message: "물품 사진을 800KB 이하로 압축하지 못했습니다. 다른 사진을 선택해 주세요.",
   };
 }
 
