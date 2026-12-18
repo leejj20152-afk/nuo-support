@@ -148,9 +148,16 @@ const FLOW_TABS: { value: DemoView; step: number; label: string }[] = [
   { value: "select", step: 3, label: "선택·승인" },
 ];
 
-const NAV_ITEMS: { icon: IconName; label: string; views: DemoView[]; go: DemoView | null }[] = [
+const NAV_ITEMS: {
+  icon: IconName;
+  label: string;
+  views: DemoView[];
+  go: DemoView | null;
+  featured?: boolean;
+}[] = [
   { icon: "home", label: "홈", views: ["home", "alert"], go: "home" },
   { icon: "list", label: "내 의뢰", views: ["jobs", "send", "select"], go: "jobs" },
+  { icon: "direct", label: "직거래", views: [], go: null, featured: true },
   { icon: "market", label: "마켓", views: [], go: null },
   { icon: "user", label: "내 정보", views: ["region"], go: "region" },
 ];
@@ -284,24 +291,34 @@ export function IntroDemo() {
             ) : null}
           </div>
           <nav className="border-t border-[#e3eaf0] bg-white" aria-label="예시 하단 메뉴">
-            <ul className="grid grid-cols-4">
+            <ul className="grid grid-cols-5 items-stretch">
               {NAV_ITEMS.map((item) => {
                 const active = item.views.includes(view);
                 return (
-                  <li key={item.label}>
+                  <li key={item.label} className="min-w-0">
                     <button
                       type="button"
                       onClick={() => item.go && go(item.go)}
                       aria-current={active ? "page" : undefined}
-                      className={`relative flex h-14 w-full flex-col items-center justify-center gap-0.5 text-[10.5px] font-semibold ${
-                        active ? "text-[#092044]" : "text-[#64748b]"
+                      className={`relative flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 whitespace-nowrap text-[10px] leading-none ${
+                        item.featured
+                          ? "font-extrabold text-[#092044]"
+                          : active
+                            ? "font-semibold text-[#092044]"
+                            : "font-semibold text-[#64748b]"
                       }`}
                     >
                       {active ? (
-                        <span aria-hidden="true" className="absolute top-0 h-0.5 w-7 rounded-full bg-[#c89516]" />
+                        <span aria-hidden="true" className="absolute top-0 h-0.5 w-6 rounded-full bg-[#c89516]" />
                       ) : null}
-                      <NavIcon name={item.icon} active={active} />
-                      {item.label}
+                      {item.featured ? (
+                        <span className="flex h-7.5 w-9 items-center justify-center rounded-xl border border-[#c89516]/80 bg-[#092044] shadow-sm">
+                          <NavIcon name={item.icon} active={active} featured />
+                        </span>
+                      ) : (
+                        <NavIcon name={item.icon} active={active} />
+                      )}
+                      <span>{item.label}</span>
                     </button>
                   </li>
                 );

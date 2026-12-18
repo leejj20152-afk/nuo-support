@@ -1,0 +1,151 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { DirectTradeForm } from "@/components/direct-trade-form";
+import { Modal } from "@/components/ui";
+import type { MemberStatus } from "@/lib/types";
+
+export function DirectTradeCreateTrigger({
+  isLoggedIn,
+  approved,
+  memberStatus,
+  defaultSido,
+  defaultSigungu,
+  initialOpen = false,
+}: {
+  isLoggedIn: boolean;
+  approved: boolean;
+  memberStatus: MemberStatus | null;
+  defaultSido?: string;
+  defaultSigungu?: string;
+  initialOpen?: boolean;
+}) {
+  const router = useRouter();
+  const [open, setOpen] = useState(initialOpen && isLoggedIn && approved);
+  const [gateOpen, setGateOpen] = useState(initialOpen && isLoggedIn && !approved);
+
+  function clearComposeParam() {
+    if (typeof window !== "undefined" && window.location.search.includes("compose")) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("compose");
+      window.history.replaceState(null, "", url.pathname + (url.search ? url.search : ""));
+    }
+  }
+
+  function handleClose() {
+    setOpen(false);
+    clearComposeParam();
+  }
+
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        clearComposeParam();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  function handleOpenClick() {
+    if (!isLoggedIn) {
+      router.push(`/login?next=${encodeURIComponent("/market-direct?compose=1")}`);
+      return;
+    }
+    if (!approved) {
+      setGateOpen(true);
+      return;
+    }
+    setOpen(true);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={handleOpenClick}
+        className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#092044] px-3.5 text-xs font-extrabold whitespace-nowrap text-white shadow-[0_2px_8px_rgba(9,32,68,0.16)] transition active:bg-[#123163]"
+      >
+        <svg
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="#c89516"
+          strokeWidth={2.2}
+          className="h-3.5 w-3.5"
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" d="M10 4v12M4 10h12" />
+        </svg>
+        물건 등록
+      </button>
+
+      {gateOpen ? (
+        <Modal
+          title="직거래 등록 권한 안내"
+          body={
+            memberStatus === "rejected"
+              ? "가입 신청이 거절된 계정입니다. 내 정보에서 계정 상태를 확인해 주세요."
+              : "관리자 승인이 완료된 회원만 직거래 물건을 등록할 수 있습니다."
+          }
+          actionLabel="확인"
+          onClose={() => {
+            setGateOpen(false);
+            clearComposeParam();
+          }}
+        />
+      ) : null}
+
+      {open ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="직거래 물건 등록"
+          onClick={handleClose}
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/65 backdrop-blur-[2px] sm:items-center sm:px-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#dfe6ee] bg-[#f8fafc] shadow-2xl sm:rounded-3xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#e3eaf0] bg-white px-5 py-4">
+              <div>
+                <p className="text-[11px] font-extrabold tracking-tight text-[#c89516]">
+                  NUO SUPPORT · 회원 직거래 장터
+                </p>
+                <h2 className="mt-0.5 text-base font-extrabold text-[#092044]">
+                  직거래 물건 등록
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleClose}
+                className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-1.5 text-xs font-bold text-[#5c6d7e] hover:text-[#092044]"
+              >
+                닫기
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <DirectTradeForm
+                defaultSido={defaultSido}
+                defaultSigungu={defaultSigungu}
+                onSubmitted={(newId) => {
+                  handleClose();
+                  router.push(`/market-direct/${newId}`);
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}

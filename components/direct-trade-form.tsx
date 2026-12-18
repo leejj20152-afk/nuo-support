@@ -1,0 +1,462 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useRef, useState, useTransition } from "react";
+import { saveDirectTradePost } from "@/app/actions/direct-trade";
+import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
+import {
+  DIRECT_TRADE_CATEGORIES,
+  DIRECT_TRADE_CONDITIONS,
+  DIRECT_TRADE_METHODS,
+  MAX_DIRECT_TRADE_IMAGES,
+  directTradeConditionHint,
+  type DirectTradeCategory,
+  type DirectTradeCondition,
+  type DirectTradeMethod,
+} from "@/lib/direct-trade";
+import { formatWon, shortSido } from "@/lib/format";
+import { optimizeAdImage } from "@/lib/image-optimizer";
+import { isSido, REGIONS, SIDO_ORDER } from "@/lib/regions";
+
+export type DirectTradeFormInitial = {
+  id?: string;
+  title?: string;
+  category?: DirectTradeCategory;
+  itemCondition?: DirectTradeCondition;
+  isFree?: boolean;
+  price?: number;
+  sido?: string;
+  sigungu?: string;
+  tradeMethod?: DirectTradeMethod;
+  description?: string;
+  imageUrls?: string[];
+};
+
+export function DirectTradeForm({
+  initial,
+  defaultSido = "서울특별시",
+  defaultSigungu = "전체",
+  onSubmitted,
+}: {
+  initial?: DirectTradeFormInitial;
+  defaultSido?: string;
+  defaultSigungu?: string;
+  onSubmitted?: (id: string) => void;
+}) {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const isEditing = Boolean(initial?.id);
+
+  const resolvedDefaultSido =
+    initial?.sido && isSido(initial.sido)
+      ? initial.sido
+      : isSido(defaultSido)
+        ? defaultSido
+        : "서울특별시";
+
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [category, setCategory] = useState<DirectTradeCategory>(
+    initial?.category ?? "POS",
+  );
+  const [itemCondition, setItemCondition] = useState<DirectTradeCondition>(
+    initial?.itemCondition ?? "중",
+  );
+  const [isFree, setIsFree] = useState(Boolean(initial?.isFree));
+  const [priceDigits, setPriceDigits] = useState(
+    initial?.price && initial.price > 0 ? String(initial.price) : "",
+  );
+  const [sido, setSido] = useState<string>(resolvedDefaultSido);
+  const [sigungu, setSigungu] = useState<string>(() => {
+    const candidate = initial?.sigungu ?? defaultSigungu;
+    if (
+      candidate &&
+      candidate !== "전체" &&
+      isSido(resolvedDefaultSido) &&
+      REGIONS[resolvedDefaultSido].includes(candidate)
+    ) {
+      return candidate;
+    }
+    return "전체";
+  });
+  const [tradeMethod, setTradeMethod] = useState<DirectTradeMethod>(
+    initial?.tradeMethod ?? "직거래",
+  );
+  const [description, setDescription] = useState(initial?.description ?? "");
+  const [imageUrls, setImageUrls] = useState<string[]>(initial?.imageUrls ?? []);
+  const [uploading, setUploading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const sigunguList = isSido(sido) ? REGIONS[sido] : [];
+
+  function handleSidoChange(nextSido: string) {
+    setSido(nextSido);
+    setSigungu("전체");
+  }
+
+  async function handleFilesChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (files.length === 0) return;
+
+    const remaining = MAX_DIRECT_TRADE_IMAGES - imageUrls.length;
+    if (remaining <= 0) {
+      setErrorMessage(`사진은 최대 ${MAX_DIRECT_TRADE_IMAGES}장까지 첨부할 수 있습니다.`);
+      return;
+    }
+
+    setErrorMessage(null);
+    setUploading(true);
+    try {
+      const slice = files.slice(0, remaining);
+      const uploaded: string[] = [];
+
+      for (const rawFile of slice) {
+        const optimized = await optimizeAdImage(rawFile, "detail");
+        if (!optimized.ok) {
+          setErrorMessage(optimized.message);
+          break;
+        }
+
+        const fd = new FormData();
+        fd.append("file", optimized.file);
+        const res = await fetch("/api/market-direct/upload", {
+          method: "POST",
+          body: fd,
+        });
+        const json = (await res.json()) as { ok?: boolean; url?: string; message?: string };
+        if (!res.ok || !json.ok || !json.url) {
+          setErrorMessage(json.message ?? "사진 업로드에 실패했습니다.");
+          break;
+        }
+        uploaded.push(json.url);
+      }
+
+      if (uploaded.length > 0) {
+        setImageUrls((prev) => [...prev, ...uploaded].slice(0, MAX_DIRECT_TRADE_IMAGES));
+      }
+    } catch {
+      setErrorMessage("사진 업로드 중 네트워크 오류가 발생했습니다.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  function removeImage(index: number) {
+    setImageUrls((prev) => prev.filter((_, idx) => idx !== index));
+  }
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (uploading || pending) return;
+    setErrorMessage(null);
+
+    const price = isFree ? 0 : Number(priceDigits || "0");
+    startTransition(async () => {
+      const result = await saveDirectTradePost({
+        id: initial?.id,
+        title,
+        category,
+        itemCondition,
+        isFree,
+        price,
+        sido,
+        sigungu,
+        tradeMethod,
+        description,
+        imageUrls,
+      });
+
+      if (!result.ok) {
+        setErrorMessage(result.message);
+        return;
+      }
+
+      if (onSubmitted) {
+        onSubmitted(result.id);
+      } else {
+        router.push(`/market-direct/${result.id}`);
+      }
+      router.refresh();
+    });
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4 px-5 pt-4 pb-6">
+      {errorMessage ? <Notice tone="danger">{errorMessage}</Notice> : null}
+
+      {/* 1. 사진 업로드 */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-sm font-bold text-[#092044]">
+            물품 사진 <span className="text-xs font-medium text-[#64748b]">({imageUrls.length}/{MAX_DIRECT_TRADE_IMAGES})</span>
+          </span>
+          <span className="text-[11px] font-medium text-[#5c6d7e]">JPG·PNG·WEBP, 첫 사진이 대표</span>
+        </div>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          multiple
+          onChange={handleFilesChange}
+          className="hidden"
+        />
+
+        <div className="no-scrollbar flex items-center gap-2.5 overflow-x-auto py-1">
+          {imageUrls.length < MAX_DIRECT_TRADE_IMAGES ? (
+            <button
+              type="button"
+              disabled={uploading || pending}
+              onClick={() => fileInputRef.current?.click()}
+              className="flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#c89516]/70 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] transition active:bg-[#f8edd4] disabled:opacity-50"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#c89516"
+                strokeWidth={2}
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
+              </svg>
+              <span>{uploading ? "업로드중" : "사진 추가"}</span>
+            </button>
+          ) : null}
+
+          {imageUrls.map((url, index) => (
+            <div
+              key={`${url}-${index}`}
+              className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-[#dfe6ee] bg-white"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={url} alt={`첨부 사진 ${index + 1}`} className="h-full w-full object-cover" />
+              {index === 0 ? (
+                <span className="absolute bottom-1 left-1 rounded bg-[#092044]/90 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#f5d47a]">
+                  대표
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => removeImage(index)}
+                aria-label={`사진 ${index + 1} 삭제`}
+                className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#092044]/85 text-[11px] font-extrabold text-white"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* 2. 제목 */}
+      <Field label="제목">
+        <input
+          type="text"
+          required
+          maxLength={100}
+          value={title}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="예: 오케이포스 ZED-2 듀얼모니터 세트 판매합니다"
+          className={inputClass}
+        />
+      </Field>
+
+      {/* 3. 카테고리 */}
+      <div>
+        <span className="mb-1.5 block text-sm font-bold text-[#092044]">카테고리</span>
+        <div className="flex flex-wrap gap-1.5">
+          {DIRECT_TRADE_CATEGORIES.map((item) => {
+            const active = category === item;
+            return (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setCategory(item)}
+                className={`h-9 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
+                  active
+                    ? "border-[#092044] bg-[#092044] text-white"
+                    : "border-[#dfe6ee] bg-white text-[#475569] hover:border-[#cbd5e1]"
+                }`}
+              >
+                {item}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 4. 물품 상태 */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-sm font-bold text-[#092044]">물품 상태</span>
+          <span className="text-xs font-medium text-[#7a5608]">
+            {directTradeConditionHint(itemCondition)}
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          {DIRECT_TRADE_CONDITIONS.map((cond) => {
+            const active = itemCondition === cond;
+            return (
+              <button
+                key={cond}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setItemCondition(cond)}
+                className={`flex h-11 items-center justify-center rounded-xl border text-sm font-extrabold transition-colors ${
+                  active
+                    ? "border-[#092044] bg-[#092044] text-white"
+                    : "border-[#dfe6ee] bg-white text-[#475569]"
+                }`}
+              >
+                {cond}급 ({cond})
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 5. 희망 가격 / 나눔 */}
+      <div>
+        <div className="mb-1.5 flex items-center justify-between">
+          <span className="text-sm font-bold text-[#092044]">희망 가격</span>
+          <div className="inline-flex rounded-lg border border-[#dfe6ee] bg-white p-0.5">
+            <button
+              type="button"
+              onClick={() => setIsFree(false)}
+              className={`rounded-md px-2.5 py-1 text-xs font-extrabold transition-colors ${
+                !isFree ? "bg-[#092044] text-white" : "text-[#5c6d7e]"
+              }`}
+            >
+              판매
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsFree(true);
+                setPriceDigits("");
+              }}
+              className={`rounded-md px-2.5 py-1 text-xs font-extrabold transition-colors ${
+                isFree ? "bg-[#c89516] text-[#092044]" : "text-[#5c6d7e]"
+              }`}
+            >
+              무료 나눔
+            </button>
+          </div>
+        </div>
+
+        {isFree ? (
+          <div className="flex h-12 items-center justify-between rounded-xl border border-[#c89516]/50 bg-[#fdf8ed] px-3.5 text-sm font-extrabold text-[#946c0a]">
+            <span>무료 나눔 물품으로 등록됩니다</span>
+            <span className="rounded-full bg-[#092044] px-2.5 py-0.5 text-xs text-[#f5d47a]">나눔</span>
+          </div>
+        ) : (
+          <div className="relative">
+            <input
+              type="text"
+              inputMode="numeric"
+              required={!isFree}
+              value={priceDigits ? formatWon(Number(priceDigits)) : ""}
+              onChange={(e) => {
+                const digits = e.target.value.replace(/\D/g, "").slice(0, 9);
+                setPriceDigits(digits.replace(/^0+/, ""));
+              }}
+              placeholder="희망 가격 입력"
+              className={`${inputClass} pr-9 text-right font-bold tabular-nums`}
+            />
+            <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm font-bold text-[#5c6d7e]">
+              원
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* 6. 거래 지역 & 거래 방식 */}
+      <div>
+        <span className="mb-1.5 block text-sm font-bold text-[#092044]">거래 지역</span>
+        <div className="grid grid-cols-2 gap-2">
+          <select
+            aria-label="거래 시·도"
+            value={sido}
+            onChange={(e) => handleSidoChange(e.target.value)}
+            className={inputClass}
+          >
+            {SIDO_ORDER.map((item) => (
+              <option key={item} value={item}>
+                {shortSido(item)} ({item})
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="거래 시·군·구"
+            value={sigungu}
+            onChange={(e) => setSigungu(e.target.value)}
+            className={inputClass}
+          >
+            <option value="전체">{shortSido(sido)} 전체</option>
+            {sigunguList.map((sg) => (
+              <option key={sg} value={sg}>
+                {sg}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <span className="mb-1.5 block text-sm font-bold text-[#092044]">거래 방식</span>
+        <div className="grid grid-cols-2 gap-2">
+          {DIRECT_TRADE_METHODS.map((method) => {
+            const active = tradeMethod === method;
+            return (
+              <button
+                key={method}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setTradeMethod(method)}
+                className={`flex h-11 items-center justify-center rounded-xl border text-sm font-extrabold transition-colors ${
+                  active
+                    ? "border-[#092044] bg-[#092044] text-white"
+                    : "border-[#dfe6ee] bg-white text-[#475569]"
+                }`}
+              >
+                {method === "택배 가능" ? "직거래 · 택배 가능" : "직거래"}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 7. 상세 설명 */}
+      <Field
+        label="상세 설명"
+        hint="모델명, 제조년월/사용 기간, 구성품(어댑터·케이블 포함 여부), 작동 상태 등을 적어 주세요."
+      >
+        <textarea
+          required
+          rows={5}
+          maxLength={3000}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder="예: 매장 철거 후 보관 중인 장비입니다. 터치·영수증 출력 정상 작동 확인했으며 전원 어댑터 포함입니다."
+          className="w-full resize-y rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-3 text-base leading-6 text-[#122033] outline-none transition placeholder:text-[#94a3b8] focus:border-[#092044] focus:ring-2 focus:ring-[#092044]/12"
+        />
+      </Field>
+
+      <div className="rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] px-3.5 py-2.5 text-xs leading-5 text-[#7a5608]">
+        직거래는 회원 간 자율 거래이며, 결제·배송 및 물품 상태에 대한 확인은 거래 당사자 간 직접 진행해 주세요.
+      </div>
+
+      <PrimaryButton type="submit" pending={pending || uploading}>
+        {uploading
+          ? "사진 업로드 중..."
+          : isEditing
+            ? "수정 내용 저장하기"
+            : "직거래 물건 등록하기"}
+      </PrimaryButton>
+    </form>
+  );
+}

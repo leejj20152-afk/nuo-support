@@ -3417,3 +3417,257 @@ $$;
 
 revoke all on function public.claim_rating_24h_reminders(integer, integer, integer) from public, anon, authenticated;
 grant execute on function public.claim_rating_24h_reminders(integer, integer, integer) to service_role;
+
+
+-- ---------------------------------------------------------------------------
+-- direct_trade (회원 간 물건 직거래 장터)
+-- ---------------------------------------------------------------------------
+
+create or replace function public.is_approved_member(p_uid uuid default auth.uid())
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select case
+    when p_uid is null then false
+    else exists (
+      select 1
+      from public.profiles p
+      where p.id = p_uid
+        and p.withdrawn_at is null
+        and (p.status = 'approved' or p.is_admin = true)
+    )
+  end;
+$$;
+
+grant execute on function public.is_approved_member(uuid) to anon, authenticated, service_role;
+
+create table if not exists public.direct_trade_posts (
+  id uuid primary key default gen_random_uuid(),
+  seller_id uuid not null references public.profiles (id) on delete cascade,
+  seller_label text not null default '',
+  title text not null,
+  category text not null,
+  item_condition text not null default '중',
+  is_free boolean not null default false,
+  price integer not null default 0,
+  sido text not null,
+  sigungu text not null default '전체',
+  trade_method text not null default '직거래',
+  description text not null,
+  image_urls text[] not null default '{}'::text[],
+  status text not null default 'selling',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint direct_trade_posts_title_len check (char_length(title) between 2 and 100),
+  constraint direct_trade_posts_seller_label_len check (char_length(seller_label) <= 80),
+  constraint direct_trade_posts_category_valid check (
+    category in ('POS', '단말기', '프린터·스캐너', '케이블·부품', '기타')
+  ),
+  constraint direct_trade_posts_condition_valid check (
+    item_condition in ('상', '중', '하')
+  ),
+  constraint direct_trade_posts_price_valid check (
+    price >= 0
+    and price <= 100000000
+    and ((is_free = true and price = 0) or (is_free = false and price > 0))
+  ),
+  constraint direct_trade_posts_sido_len check (char_length(sido) between 2 and 30),
+  constraint direct_trade_posts_sigungu_len check (char_length(sigungu) between 1 and 40),
+  constraint direct_trade_posts_method_valid check (
+    trade_method in ('직거래', '택배 가능')
+  ),
+  constraint direct_trade_posts_desc_len check (char_length(description) between 2 and 3000),
+  constraint direct_trade_posts_images_max check (
+    coalesce(array_length(image_urls, 1), 0) <= 5
+  ),
+  constraint direct_trade_posts_status_valid check (
+    status in ('selling', 'reserved', 'sold')
+  )
+);
+
+create index if not exists direct_trade_posts_created_idx
+  on public.direct_trade_posts (created_at desc);
+
+create index if not exists direct_trade_posts_status_created_idx
+  on public.direct_trade_posts (status, created_at desc);
+
+create index if not exists direct_trade_posts_region_idx
+  on public.direct_trade_posts (sido, sigungu, created_at desc);
+
+create index if not exists direct_trade_posts_seller_idx
+  on public.direct_trade_posts (seller_id, created_at desc);
+
+drop trigger if exists direct_trade_posts_touch on public.direct_trade_posts;
+create trigger direct_trade_posts_touch
+  before update on public.direct_trade_posts
+  for each row execute function public.touch_updated_at();
+
+create table if not exists public.direct_trade_inquiries (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.direct_trade_posts (id) on delete cascade,
+  buyer_id uuid not null references public.profiles (id) on delete cascade,
+  buyer_label text not null default '',
+  message text not null,
+  offer_price integer,
+  created_at timestamptz not null default now(),
+  constraint direct_trade_inquiries_buyer_label_len check (char_length(buyer_label) <= 80),
+  constraint direct_trade_inquiries_message_len check (char_length(message) between 2 and 500),
+  constraint direct_trade_inquiries_offer_price_valid check (
+    offer_price is null or (offer_price >= 0 and offer_price <= 100000000)
+  )
+);
+
+create index if not exists direct_trade_inquiries_post_idx
+  on public.direct_trade_inquiries (post_id, created_at desc);
+
+create index if not exists direct_trade_inquiries_buyer_idx
+  on public.direct_trade_inquiries (buyer_id, created_at desc);
+
+alter table public.direct_trade_posts enable row level security;
+alter table public.direct_trade_inquiries enable row level security;
+
+drop policy if exists direct_trade_posts_select on public.direct_trade_posts;
+create policy direct_trade_posts_select on public.direct_trade_posts
+  for select to anon, authenticated
+  using (true);
+
+drop policy if exists direct_trade_posts_insert on public.direct_trade_posts;
+create policy direct_trade_posts_insert on public.direct_trade_posts
+  for insert to authenticated
+  with check (
+    seller_id = auth.uid()
+    and public.is_approved_member(auth.uid())
+  );
+
+drop policy if exists direct_trade_posts_update on public.direct_trade_posts;
+create policy direct_trade_posts_update on public.direct_trade_posts
+  for update to authenticated
+  using (
+    public.is_admin_user()
+    or (seller_id = auth.uid() and public.is_approved_member(auth.uid()))
+  )
+  with check (
+    public.is_admin_user()
+    or (seller_id = auth.uid() and public.is_approved_member(auth.uid()))
+  );
+
+drop policy if exists direct_trade_posts_delete on public.direct_trade_posts;
+create policy direct_trade_posts_delete on public.direct_trade_posts
+  for delete to authenticated
+  using (
+    public.is_admin_user()
+    or seller_id = auth.uid()
+  );
+
+drop policy if exists direct_trade_inquiries_select on public.direct_trade_inquiries;
+create policy direct_trade_inquiries_select on public.direct_trade_inquiries
+  for select to authenticated
+  using (
+    buyer_id = auth.uid()
+    or public.is_admin_user()
+    or exists (
+      select 1
+      from public.direct_trade_posts p
+      where p.id = post_id and p.seller_id = auth.uid()
+    )
+  );
+
+drop policy if exists direct_trade_inquiries_insert on public.direct_trade_inquiries;
+create policy direct_trade_inquiries_insert on public.direct_trade_inquiries
+  for insert to authenticated
+  with check (
+    buyer_id = auth.uid()
+    and public.is_approved_member(auth.uid())
+    and exists (
+      select 1
+      from public.direct_trade_posts p
+      where p.id = post_id
+        and p.seller_id <> auth.uid()
+        and p.status <> 'sold'
+    )
+  );
+
+drop policy if exists direct_trade_inquiries_delete on public.direct_trade_inquiries;
+create policy direct_trade_inquiries_delete on public.direct_trade_inquiries
+  for delete to authenticated
+  using (
+    buyer_id = auth.uid()
+    or public.is_admin_user()
+    or exists (
+      select 1
+      from public.direct_trade_posts p
+      where p.id = post_id and p.seller_id = auth.uid()
+    )
+  );
+
+grant select on public.direct_trade_posts to anon, authenticated, service_role;
+grant insert, update, delete on public.direct_trade_posts to authenticated, service_role;
+grant select, insert, delete on public.direct_trade_inquiries to authenticated, service_role;
+grant all on public.direct_trade_posts to service_role;
+grant all on public.direct_trade_inquiries to service_role;
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'direct-trade-media',
+  'direct-trade-media',
+  true,
+  1048576,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists direct_trade_media_public_read on storage.objects;
+create policy direct_trade_media_public_read on storage.objects
+  for select to anon, authenticated
+  using (bucket_id = 'direct-trade-media');
+
+drop policy if exists direct_trade_media_auth_insert on storage.objects;
+create policy direct_trade_media_auth_insert on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'direct-trade-media'
+    and (
+      public.is_admin_user()
+      or (
+        public.is_approved_member(auth.uid())
+        and (storage.foldername(name))[1] = 'posts'
+        and (storage.foldername(name))[2] = auth.uid()::text
+      )
+    )
+  );
+
+drop policy if exists direct_trade_media_auth_update on storage.objects;
+create policy direct_trade_media_auth_update on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'direct-trade-media'
+    and (
+      public.is_admin_user()
+      or (
+        public.is_approved_member(auth.uid())
+        and (storage.foldername(name))[1] = 'posts'
+        and (storage.foldername(name))[2] = auth.uid()::text
+      )
+    )
+  );
+
+drop policy if exists direct_trade_media_auth_delete on storage.objects;
+create policy direct_trade_media_auth_delete on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'direct-trade-media'
+    and (
+      public.is_admin_user()
+      or (
+        (storage.foldername(name))[1] = 'posts'
+        and (storage.foldername(name))[2] = auth.uid()::text
+      )
+    )
+  );
+
