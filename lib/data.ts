@@ -11,6 +11,7 @@ import {
   getSingleWorkerRatingStats,
   getWorkerRatingStatsMap,
 } from "@/lib/ratings";
+import { loadAdminSuspensionOverlay } from "@/lib/member-suspension-data";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient, createPublicClient } from "@/lib/supabase/server";
 import type {
@@ -1304,5 +1305,16 @@ export async function listMembers() {
       };
     },
   );
+
+  const overlay = await loadAdminSuspensionOverlay(members);
+  for (const member of members) {
+    const extra = overlay.get(member.id);
+    if (!extra) continue;
+    member.suspended_at = extra.suspended_at;
+    member.suspended_reason = extra.suspended_reason;
+    member.suspended_by = extra.suspended_by;
+    member.prior_suspension_match = extra.prior_suspension_match;
+  }
+
   return { members, error: null };
 }

@@ -23,6 +23,7 @@ import {
   RATING_MIN_SCORE,
 } from "@/lib/rating-utils";
 import { getJobRatingsByJobIds, makeFallbackRatingReason } from "@/lib/ratings";
+import { isServiceApproved } from "@/lib/member-access";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -87,7 +88,7 @@ export async function createJob(input: {
     if (!session.user || !session.profile) {
       return { ok: false as const, code: "unauthenticated" as const, message: "로그인한 뒤 의뢰를 등록해 주세요." };
     }
-    if (session.profile.status !== "approved") {
+    if (!isServiceApproved(session.profile)) {
       return { ok: false as const, code: "not_approved" as const, message: "승인된 회원만 의뢰를 등록할 수 있습니다." };
     }
     if (!session.profile.is_admin && (await isRequestSubmissionLocked())) {
@@ -492,7 +493,7 @@ export async function resendJobPush(jobId: string) {
   if (!session.user || !session.profile) {
     return { ok: false as const, code: "unauthenticated" as const, message: "로그인한 뒤 다시 시도해 주세요." };
   }
-  if (session.profile.status !== "approved") {
+  if (!isServiceApproved(session.profile)) {
     return { ok: false as const, code: "not_approved" as const, message: "승인된 회원만 푸시 알림을 보낼 수 있습니다." };
   }
 
@@ -600,7 +601,7 @@ export async function applyForJob(jobId: string) {
     };
   }
 
-  if (session.profile.status !== "approved") {
+  if (!isServiceApproved(session.profile)) {
     return {
       ok: false as const,
       code: "not_approved" as const,
@@ -785,7 +786,7 @@ export async function cancelJobApplication(jobId: string) {
   if (!session.user || !session.profile) {
     return { ok: false as const, code: "unauthenticated" as const, message: CANCEL_APPLICATION_REJECTIONS.unauthenticated };
   }
-  if (session.profile.status !== "approved") {
+  if (!isServiceApproved(session.profile)) {
     return { ok: false as const, code: "not_approved" as const, message: CANCEL_APPLICATION_REJECTIONS.not_approved };
   }
 

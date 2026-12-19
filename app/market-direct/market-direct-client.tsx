@@ -2,14 +2,12 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { DirectTradeBlacklistModal } from "@/components/direct-trade-blacklist-modal";
 import { DirectTradeCreateTrigger } from "@/components/direct-trade-create-modal";
 import { DirectTradeMethodBadges } from "@/components/direct-trade-method-badges";
 import {
   DirectTradePlaceholderThumb,
   DirectTradeStatusPill,
 } from "@/components/direct-trade-status-pill";
-import type { DirectTradeBlacklistItem } from "@/lib/direct-trade-blacklist";
 import {
   DIRECT_TRADE_CATEGORIES,
   formatDirectTradePrice,
@@ -35,10 +33,6 @@ export function MarketDirectClient({
   defaultSigungu,
   initialComposeOpen = false,
   topNotices,
-  blacklistItems = [],
-  blacklistCount = 0,
-  blacklistSchemaReady = true,
-  blacklistError = null,
 }: {
   posts: DirectTradeSummary[];
   currentUserId: string | null;
@@ -50,17 +44,12 @@ export function MarketDirectClient({
   defaultSigungu?: string;
   initialComposeOpen?: boolean;
   topNotices?: React.ReactNode;
-  blacklistItems?: DirectTradeBlacklistItem[];
-  blacklistCount?: number;
-  blacklistSchemaReady?: boolean;
-  blacklistError?: string | null;
 }) {
   const [keyword, setKeyword] = useState("");
   const [selectedSido, setSelectedSido] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedCategory, setSelectedCategory] = useState<DirectTradeCategory | "전체">("전체");
   const [mineOnly, setMineOnly] = useState(false);
-  const [blacklistOpen, setBlacklistOpen] = useState(false);
 
   const normalizedPosts = useMemo(
     () =>
@@ -148,19 +137,6 @@ export function MarketDirectClient({
               회원 간 POS·주변기기 중고·나눔 장터
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => setBlacklistOpen(true)}
-            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#f1c4c0] bg-[#fef5f4] px-2 text-[11px] font-extrabold whitespace-nowrap text-[#b42318] active:bg-[#fde8e6]"
-          >
-            <span aria-hidden="true">⚠</span>
-            거래주의
-            {approved ? (
-              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[#b42318] px-1 text-[10px] leading-4 text-white">
-                {blacklistCount}
-              </span>
-            ) : null}
-          </button>
         </div>
       </header>
 
@@ -316,17 +292,6 @@ export function MarketDirectClient({
           floating
         />
       </div>
-
-      <DirectTradeBlacklistModal
-        open={blacklistOpen}
-        onClose={() => setBlacklistOpen(false)}
-        items={blacklistItems}
-        isAdmin={isAdmin}
-        canView={approved}
-        isLoggedIn={isLoggedIn}
-        schemaReady={blacklistSchemaReady}
-        loadError={blacklistError}
-      />
     </div>
   );
 }

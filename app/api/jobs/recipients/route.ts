@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   if (!session.user || !session.profile) {
     return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
   }
-  if (session.profile.status !== "approved") {
+  if (session.profile.status !== "approved" || session.profile.suspended_at) {
     return NextResponse.json({ ok: false, message: "승인된 회원만 조회할 수 있습니다." }, { status: 403 });
   }
 

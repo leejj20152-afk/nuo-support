@@ -1,8 +1,8 @@
 import { MarketDirectClient } from "@/app/market-direct/market-direct-client";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice } from "@/components/ui";
-import { listDirectTradeBlacklist } from "@/lib/direct-trade-blacklist-data";
 import { listDirectTradePosts } from "@/lib/direct-trade-data";
+import { isServiceApproved } from "@/lib/member-access";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "직거래" };
@@ -16,16 +16,16 @@ export default async function MarketDirectPage({
     searchParams,
     getSessionContext({ includeRegions: true }),
   ]);
+  const isAdmin = Boolean(session.profile?.is_admin);
   const listResult = await listDirectTradePosts({
     limit: 300,
     viewerUserId: session.user?.id ?? null,
+    viewerIsAdmin: isAdmin,
   });
 
   if (!session.configured) return <SetupGuide />;
 
-  const isAdmin = Boolean(session.profile?.is_admin);
-  const approved = session.profile?.status === "approved" || isAdmin;
-  const blacklistResult = await listDirectTradeBlacklist({ approved, isAdmin });
+  const approved = isServiceApproved(session.profile);
   const firstRegion = session.regions[0];
 
   const topNotices =
@@ -53,10 +53,6 @@ export default async function MarketDirectPage({
       defaultSigungu={firstRegion?.sigungu}
       initialComposeOpen={compose === "1"}
       topNotices={topNotices}
-      blacklistItems={blacklistResult.items}
-      blacklistCount={approved ? blacklistResult.count : 0}
-      blacklistSchemaReady={blacklistResult.schemaReady}
-      blacklistError={blacklistResult.error}
     />
   );
 }

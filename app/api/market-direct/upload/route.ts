@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { DIRECT_TRADE_BUCKET } from "@/lib/direct-trade";
 import { DETAIL_HARD_MAX_BYTES, isAllowedAdImageMime } from "@/lib/image-optimizer";
+import { isServiceApproved } from "@/lib/member-access";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, message: "로그인이 필요합니다." }, { status: 401 });
   }
 
-  const approved = session.profile.status === "approved" || session.profile.is_admin;
+  const approved = isServiceApproved(session.profile);
   if (!approved) {
     return NextResponse.json(
       { ok: false, message: "관리자 승인이 완료된 회원만 직거래 사진을 업로드할 수 있습니다." },

@@ -17,7 +17,7 @@ export default async function NewJobPage() {
   if (session.schemaMissing) return <SetupGuide schemaMissing />;
 
   const isAdmin = Boolean(session.profile?.is_admin);
-  const canSubmit = session.profile?.status === "approved";
+  const canSubmit = session.profile?.status === "approved" && !session.profile.suspended_at;
   const lockedForMember = submissionLocked && !isAdmin;
 
   return (

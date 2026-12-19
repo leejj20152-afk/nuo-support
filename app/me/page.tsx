@@ -291,7 +291,11 @@ export default async function MePage() {
           {profile.status === "pending" ? (
             <Notice tone="warn">승인 대기 상태입니다. 관리자 승인 완료 후 의뢰 등록과 수락이 가능합니다.</Notice>
           ) : null}
-          {profile.status === "rejected" ? <Notice tone="danger">가입 신청이 거절되었습니다.</Notice> : null}
+          {profile.suspended_at ? (
+            <Notice tone="danger">계정이 이용정지되어 서비스 이용이 제한됩니다.</Notice>
+          ) : profile.status === "rejected" ? (
+            <Notice tone="danger">가입 신청이 거절되었습니다.</Notice>
+          ) : null}
 
           <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">

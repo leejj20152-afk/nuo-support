@@ -20,6 +20,7 @@ import {
   listDirectTradeInterestsForSeller,
 } from "@/lib/direct-trade-interests-data";
 import { formatDateDot, formatJoinYearMonth, formatPhone } from "@/lib/format";
+import { isServiceApproved } from "@/lib/member-access";
 import { formatScore10 } from "@/lib/rating-utils";
 import { getSessionContext } from "@/lib/session";
 
@@ -41,7 +42,7 @@ export default async function MarketDirectDetailPage({
   if (!session.configured) return <SetupGuide />;
 
   const isAdmin = Boolean(session.profile?.is_admin);
-  const approved = session.profile?.status === "approved" || isAdmin;
+  const approved = isServiceApproved(session.profile);
 
   const detail = await getDirectTradeDetail(id, {
     userId: session.user?.id ?? null,
@@ -98,12 +99,6 @@ export default async function MarketDirectDetailPage({
       </header>
 
       <div className="space-y-4 px-4 pt-4">
-        {approved && post.sellerBlacklisted ? (
-          <div className="rounded-2xl border border-[#f1c4c0] bg-[#fef5f4] px-4 py-3 text-sm font-extrabold leading-6 text-[#b42318]">
-            이 판매자는 거래주의 업체 목록에 등록되어 있습니다. 거래 전 거래주의 안내를 반드시 확인해 주세요.
-          </div>
-        ) : null}
-
         {/* 사진 갤러리 */}
         <DirectTradePhotoGallery
           imageUrls={post.imageUrls}
@@ -329,7 +324,7 @@ export default async function MarketDirectDetailPage({
                 </Link>
               )}
               <p className="mt-2 break-keep text-[11px] leading-4.5 text-[#64748b]">
-                미발송·허위 매물 확인 시 거래주의 업체 등재 및 계정 이용이 제한될 수 있습니다.
+                거래 미이행·허위 매물 확인 시 계정 즉시 이용정지 및 등록 물품 차단 조치가 진행됩니다.
               </p>
             </div>
           ) : null}

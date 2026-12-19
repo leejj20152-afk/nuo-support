@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ApprovalGate } from "@/components/approval-gate";
 import { DirectTradeForm } from "@/components/direct-trade-form";
 import { SetupGuide } from "@/components/setup-guide";
+import { isServiceApproved } from "@/lib/member-access";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "직거래 물건 등록" };
@@ -10,8 +11,7 @@ export default async function NewMarketDirectPage() {
   const session = await getSessionContext({ includeRegions: true });
   if (!session.configured) return <SetupGuide />;
 
-  const approved =
-    session.profile?.status === "approved" || Boolean(session.profile?.is_admin);
+  const approved = isServiceApproved(session.profile);
   const firstRegion = session.regions[0];
 
   return (

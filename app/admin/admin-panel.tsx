@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { reviewMember, adminWithdrawMember, saveBanner } from "@/app/actions/admin";
+import { suspendMember, unsuspendMember } from "@/app/actions/admin-suspension";
 import { grantMemberAdPermission } from "@/app/actions/ads";
 import { BannerSlot } from "@/components/banner-slot";
 import { ModalPortal } from "@/components/modal-portal";
@@ -31,7 +32,7 @@ import type {
   ProfileWithRegions,
 } from "@/lib/types";
 
-type MemberListFilter = MemberStatus | "withdrawn" | "all";
+type MemberListFilter = MemberStatus | "withdrawn" | "suspended" | "all";
 
 function isWithdrawnMember(member: ProfileWithRegions) {
   return Boolean(member.withdrawn_at) || member.base_location === "탈퇴회원";
@@ -42,6 +43,8 @@ function matchesMemberStatus(member: ProfileWithRegions, filter: MemberListFilte
   if (filter === "all") return true;
   if (filter === "withdrawn") return withdrawn;
   if (withdrawn) return false;
+  if (filter === "suspended") return Boolean(member.suspended_at);
+  if (member.suspended_at) return false;
   return member.status === filter;
 }
 
@@ -66,6 +69,12 @@ function memberStateView(member: ProfileWithRegions) {
     return {
       label: "탈퇴",
       className: "border border-[#d5dde6] bg-[#f4f7fa] text-[#3d4f63]",
+    };
+  }
+  if (member.suspended_at) {
+    return {
+      label: "이용정지",
+      className: "border border-[#f1c4c0] bg-[#fef5f4] text-[#b42318]",
     };
   }
   if (member.status === "approved") {
@@ -121,7 +130,7 @@ export function AdminPanel({
   crewByOwner: Record<string, CrewMemberRecord[]>;
   crewAsMember: Record<string, CrewMemberRecord>;
 }) {
-  const [filter, setFilter] = useState<MemberStatus | "withdrawn" | "all">("pending");
+  const [filter, setFilter] = useState<MemberListFilter>("pending");
   const [query, setQuery] = useState("");
   const statusMatched = members.filter((member) => matchesMemberStatus(member, filter));
   const visible = statusMatched.filter((member) => matchesMemberQuery(member, query));
@@ -130,6 +139,7 @@ export function AdminPanel({
     approved: members.filter((member) => matchesMemberStatus(member, "approved")).length,
     rejected: members.filter((member) => matchesMemberStatus(member, "rejected")).length,
     withdrawn: members.filter((member) => matchesMemberStatus(member, "withdrawn")).length,
+    suspended: members.filter((member) => matchesMemberStatus(member, "suspended")).length,
     all: members.length,
   };
   const top = banners.find((banner) => banner.slot === "top") ?? null;
@@ -211,12 +221,13 @@ export function AdminPanel({
           aria-label="사업자명 또는 사업자번호 검색"
           className={inputClass}
         />
-        <div className="grid grid-cols-5 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-[11px] font-bold shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
+        <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 text-[11px] font-bold shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
           {(
             [
               ["pending", "대기"],
               ["approved", "승인"],
               ["rejected", "거절"],
+              ["suspended", "정지"],
               ["withdrawn", "탈퇴"],
               ["all", "전체"],
             ] as const
@@ -285,6 +296,9 @@ function MemberCard({
   const [photoOpen, setPhotoOpen] = useState(false);
   const [crewOpen, setCrewOpen] = useState(false);
   const [withdrawMode, setWithdrawMode] = useState<"normal" | "permanent" | null>(null);
+  const [suspendOpen, setSuspendOpen] = useState(false);
+  const [unsuspendOpen, setUnsuspendOpen] = useState(false);
+  const [suspendReason, setSuspendReason] = useState("");
   const [pending, startTransition] = useTransition();
   const regions = member.profile_regions ?? [];
   const hasIdPhoto = Boolean(member.id_photo_path);
@@ -293,6 +307,9 @@ function MemberCard({
   // 연대 가입자는 최초가입자 승인만으로 진행되므로, 대기 중에는 관리자가 승인할 수 없고 거절만 가능합니다.
   const crewAwaitingOwner = crewAffiliation?.status === "pending" && member.status === "pending";
   const canWithdraw = !member.is_admin && !withdrawn;
+  const suspended = Boolean(member.suspended_at);
+  const canSuspend = !member.is_admin && !withdrawn && !suspended;
+  const canUnsuspend = !member.is_admin && !withdrawn && suspended;
   const businessDigits = normalizeBusinessNumber(member.business_number ?? "");
   const canPermanent = canWithdraw && businessDigits.length === 10;
 
@@ -549,6 +566,19 @@ function MemberCard({
         </div>
       ) : null}
 
+      {member.status === "pending" && member.prior_suspension_match ? (
+        <div className="mt-3 rounded-xl border border-[#f1c4c0] bg-[#fef5f4] px-3 py-2.5 text-xs font-extrabold leading-5 text-[#b42318]">
+          과거 이용정지 이력과 동일한 연락처/사업자번호입니다
+        </div>
+      ) : null}
+
+      {suspended && member.suspended_reason ? (
+        <div className="mt-3 rounded-xl border border-[#f1c4c0] bg-[#fef5f4] px-3 py-2.5 text-xs leading-5 text-[#7a1f18]">
+          <p className="font-extrabold">관리자 전용 정지 사유</p>
+          <p className="mt-1 break-keep">{member.suspended_reason}</p>
+        </div>
+      ) : null}
+
       {canReview ? (
         crewAwaitingOwner ? (
           <div className="mt-4">
@@ -583,6 +613,39 @@ function MemberCard({
         )
       ) : null}
 
+      {canSuspend ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setError("");
+              setSuspendReason("");
+              setSuspendOpen(true);
+            }}
+            className="h-11 w-full rounded-xl border border-[#f1c4c0] bg-white text-sm font-bold text-[#b42318] disabled:opacity-50"
+          >
+            이용정지(제명)
+          </button>
+        </div>
+      ) : null}
+
+      {canUnsuspend ? (
+        <div className="mt-3">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => {
+              setError("");
+              setUnsuspendOpen(true);
+            }}
+            className="h-11 w-full rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] disabled:opacity-50"
+          >
+            정지 해제
+          </button>
+        </div>
+      ) : null}
+
       {canWithdraw ? (
         <div className="mt-3">
           <div className="grid grid-cols-2 gap-2">
@@ -615,6 +678,130 @@ function MemberCard({
             </p>
           )}
         </div>
+      ) : null}
+
+      {suspendOpen ? (
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:items-center sm:pb-0">
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                if (!pending) setSuspendOpen(false);
+              }}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/55 backdrop-blur-[1px]"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="member-suspend-title"
+              className="pointer-events-auto relative z-10 w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-2xl"
+            >
+              <h2 id="member-suspend-title" className="text-base font-extrabold text-[#092044]">
+                이용정지(제명)
+              </h2>
+              <p className="mt-2 break-keep text-sm leading-6 text-[#334155]">
+                정지 사유는 관리자만 볼 수 있습니다. 정지 즉시 승인 상태가 해제되고 직거래 게시물이 일반 회원에게 숨겨집니다.
+              </p>
+              <label className="mt-3 block">
+                <span className="mb-1.5 block text-xs font-bold text-[#092044]">내부 사유</span>
+                <textarea
+                  value={suspendReason}
+                  maxLength={500}
+                  onChange={(event) => setSuspendReason(event.target.value)}
+                  className="min-h-24 w-full rounded-xl border border-[#dfe6ee] px-3 py-2 text-sm text-[#122033] outline-none focus:border-[#092044]"
+                />
+              </label>
+              {error ? <p className="mt-2 text-sm text-[#b42318]">{error}</p> : null}
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setSuspendOpen(false)}
+                  className="flex h-11 items-center justify-center rounded-xl border border-[#dfe6ee] text-sm font-bold text-[#5c6d7e] disabled:opacity-50"
+                >
+                  닫기
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    setError("");
+                    startTransition(async () => {
+                      const result = await suspendMember(member.id, suspendReason);
+                      if (!result.ok) {
+                        setError(result.message);
+                        return;
+                      }
+                      setSuspendOpen(false);
+                      setSuspendReason("");
+                      router.refresh();
+                    });
+                  }}
+                  className="flex h-11 items-center justify-center rounded-xl bg-[#b42318] text-sm font-extrabold text-white disabled:opacity-50"
+                >
+                  {pending ? "처리 중..." : "이용정지"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
+      ) : null}
+
+      {unsuspendOpen ? (
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:items-center sm:pb-0">
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                if (!pending) setUnsuspendOpen(false);
+              }}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/55 backdrop-blur-[1px]"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="member-unsuspend-title"
+              className="pointer-events-auto relative z-10 w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-2xl"
+            >
+              <h2 id="member-unsuspend-title" className="text-base font-extrabold text-[#092044]">
+                정지 해제
+              </h2>
+              <p className="mt-2 break-keep text-sm leading-6 text-[#334155]">
+                정지를 해제하면 승인 상태로 복구됩니다. 과거 정지 이력은 관리자 화면에만 남습니다.
+              </p>
+              {error ? <p className="mt-2 text-sm text-[#b42318]">{error}</p> : null}
+              <div className="mt-4 grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => setUnsuspendOpen(false)}
+                  className="flex h-11 items-center justify-center rounded-xl border border-[#dfe6ee] text-sm font-bold text-[#5c6d7e] disabled:opacity-50"
+                >
+                  닫기
+                </button>
+                <button
+                  type="button"
+                  disabled={pending}
+                  onClick={() => {
+                    setError("");
+                    startTransition(async () => {
+                      const result = await unsuspendMember(member.id);
+                      if (!result.ok) {
+                        setError(result.message);
+                        return;
+                      }
+                      setUnsuspendOpen(false);
+                      router.refresh();
+                    });
+                  }}
+                  className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white disabled:opacity-50"
+                >
+                  {pending ? "처리 중..." : "정지 해제"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </ModalPortal>
       ) : null}
 
       {withdrawMode ? (

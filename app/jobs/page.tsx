@@ -52,7 +52,8 @@ export default async function JobsPage({
   if (session.user) triggerOpportunisticPushReminders();
 
   const approved =
-    session.profile?.status === "approved" || Boolean(session.profile?.is_admin);
+    (session.profile?.status === "approved" || Boolean(session.profile?.is_admin)) &&
+    !session.profile?.suspended_at;
   const myPerm =
     session.user && !session.profile?.is_admin ? await getMyAdPermission(session.user.id) : null;
   const canManageAds = Boolean(session.profile?.is_admin) || Boolean(myPerm?.active);

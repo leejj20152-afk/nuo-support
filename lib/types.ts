@@ -50,6 +50,7 @@ export type Profile = {
   completed_job_count?: number;
   withdrawn_at?: string | null;
   withdraw_reason?: string | null;
+  suspended_at?: string | null;
   activity_days?: number[] | null;
   activity_start_hour?: number | null;
   activity_end_hour?: number | null;
@@ -67,6 +68,9 @@ export type RegionRow = {
 export type ProfileWithRegions = Profile & {
   profile_regions: RegionRow[];
   permanently_blocked?: boolean;
+  suspended_reason?: string | null;
+  suspended_by?: string | null;
+  prior_suspension_match?: boolean;
 };
 
 export type Job = {

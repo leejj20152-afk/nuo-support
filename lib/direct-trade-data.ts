@@ -16,8 +16,8 @@ import {
   type DirectTradeDetail,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
-import { isSellerOnDirectTradeBlacklist } from "@/lib/direct-trade-blacklist-data";
 import { displayLabel, shortSido } from "@/lib/format";
+import { isDirectTradeSellerVisible } from "@/lib/member-access";
 import { buildWorkerRatingStats } from "@/lib/rating-utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -230,6 +230,7 @@ export function triggerOpportunisticDirectTradePurge() {
 export async function listDirectTradePosts(options?: {
   limit?: number;
   viewerUserId?: string | null;
+  viewerIsAdmin?: boolean;
 }): Promise<{
   posts: DirectTradeSummary[];
   schemaReady: boolean;
@@ -280,25 +281,54 @@ export async function listDirectTradePosts(options?: {
   }
 
   const sellerMap = new Map<string, string>();
+  const hiddenSellerIds = new Set<string>();
+  const viewerIsAdmin = Boolean(options?.viewerIsAdmin);
   if (admin) {
     const sellerIds = Array.from(new Set(rows.map((r) => r.seller_id).filter(Boolean)));
     if (sellerIds.length > 0) {
-      const { data: profiles } = await admin
+      const primaryProfiles = await admin
         .from("profiles")
-        .select("id, member_type, company_name, contact_name")
+        .select("id, member_type, company_name, contact_name, status, is_admin, withdrawn_at, suspended_at")
         .in("id", sellerIds);
-      for (const p of (profiles ?? []) as Array<{
+      let profiles = (primaryProfiles.data ?? []) as Array<{
         id: string;
         member_type: MemberType;
         company_name: string;
         contact_name: string;
-      }>) {
+        status?: string | null;
+        is_admin?: boolean | null;
+        withdrawn_at?: string | null;
+        suspended_at?: string | null;
+      }>;
+      if (
+        primaryProfiles.error &&
+        (primaryProfiles.error.code === "42703" ||
+          primaryProfiles.error.code === "PGRST204" ||
+          primaryProfiles.error.message.includes("suspended_at"))
+      ) {
+        const fallback = await admin
+          .from("profiles")
+          .select("id, member_type, company_name, contact_name, status, is_admin, withdrawn_at")
+          .in("id", sellerIds);
+        profiles = (fallback.data ?? []) as typeof profiles;
+      }
+      for (const p of profiles) {
         sellerMap.set(p.id, displayLabel(p.member_type, p.company_name, p.contact_name));
+        if (!viewerIsAdmin && !isDirectTradeSellerVisible(p)) {
+          hiddenSellerIds.add(p.id);
+        }
       }
     }
   }
 
-  const posts: DirectTradeSummary[] = rows.map((row) => {
+  const visibleRows = viewerIsAdmin
+    ? rows
+    : rows.filter((row) => !hiddenSellerIds.has(row.seller_id));
+  if (visibleRows.length === 0) {
+    return { posts: [], schemaReady: true, error: null };
+  }
+
+  const posts: DirectTradeSummary[] = visibleRows.map((row) => {
     const images = Array.isArray(row.image_urls)
       ? row.image_urls.filter(Boolean).slice(0, MAX_DIRECT_TRADE_IMAGES)
       : [];
@@ -415,6 +445,50 @@ export async function getDirectTradeDetail(
     return { post: null, schemaReady: true, error: null };
   }
 
+  if (!viewer.isAdmin && admin) {
+    const sellerVisibility = await admin
+      .from("profiles")
+      .select("status, is_admin, withdrawn_at, suspended_at")
+      .eq("id", row.seller_id)
+      .maybeSingle();
+    if (
+      sellerVisibility.error &&
+      (sellerVisibility.error.code === "42703" ||
+        sellerVisibility.error.code === "PGRST204" ||
+        sellerVisibility.error.message.includes("suspended_at"))
+    ) {
+      const fallbackVisibility = await admin
+        .from("profiles")
+        .select("status, is_admin, withdrawn_at")
+        .eq("id", row.seller_id)
+        .maybeSingle();
+      if (
+        fallbackVisibility.data &&
+        !isDirectTradeSellerVisible(
+          fallbackVisibility.data as {
+            status?: string | null;
+            is_admin?: boolean | null;
+            withdrawn_at?: string | null;
+          },
+        )
+      ) {
+        return { post: null, schemaReady: true, error: null };
+      }
+    } else if (
+      sellerVisibility.data &&
+      !isDirectTradeSellerVisible(
+        sellerVisibility.data as {
+          status?: string | null;
+          is_admin?: boolean | null;
+          withdrawn_at?: string | null;
+          suspended_at?: string | null;
+        },
+      )
+    ) {
+      return { post: null, schemaReady: true, error: null };
+    }
+  }
+
   const isSeller = Boolean(viewer.userId && viewer.userId === row.seller_id);
   const canContact = Boolean(viewer.userId && (viewer.approved || viewer.isAdmin));
 
@@ -428,7 +502,6 @@ export async function getDirectTradeDetail(
   let sellerRatingCount = 0;
   let sellerRatingAverage = 0;
   let sellerCompletedCount = 0;
-  let sellerBlacklisted = false;
   const canViewSellerTrust = Boolean(viewer.userId && (viewer.approved || viewer.isAdmin));
 
   if (admin) {
@@ -506,7 +579,7 @@ export async function getDirectTradeDetail(
     }
 
     if (canViewSellerTrust) {
-      const [ratingsRes, completedRes, blacklisted] = await Promise.all([
+      const [ratingsRes, completedRes] = await Promise.all([
         admin.from("job_ratings").select("job_id, score").eq("worker_id", row.seller_id),
         admin
           .from("jobs")
@@ -514,7 +587,6 @@ export async function getDirectTradeDetail(
           .eq("matched_profile_id", row.seller_id)
           .not("completed_at", "is", null)
           .neq("status", "cancelled"),
-        isSellerOnDirectTradeBlacklist(row.seller_id),
       ]);
 
       const seenJobs = new Set<string>();
@@ -537,7 +609,6 @@ export async function getDirectTradeDetail(
       sellerRatingCount = stats.ratingCount;
       sellerRatingAverage = stats.averageScore10;
       sellerCompletedCount = stats.completedCount;
-      sellerBlacklisted = blacklisted;
     }
   }
 
@@ -559,7 +630,6 @@ export async function getDirectTradeDetail(
     sellerRatingCount,
     sellerRatingAverage,
     sellerCompletedCount,
-    sellerBlacklisted,
     title: row.title,
     category: normalizeDirectTradeCategory(row.category),
     itemCondition: isDirectTradeCondition(row.item_condition)

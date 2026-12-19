@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { DIRECT_TRADE_INTEREST_NOTE_MAX } from "@/lib/direct-trade-interests";
 import { isDirectTradeInterestsTableMissing } from "@/lib/direct-trade-interests-data";
 import { displayLabel } from "@/lib/format";
+import { isDirectTradeSellerVisible, isServiceApproved } from "@/lib/member-access";
 import { sendPushToProfile } from "@/lib/push";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -23,8 +24,7 @@ export async function applyDirectTradeInterest(input: { postId: string; note?: s
     return { ok: false as const, message: "로그인한 승인 회원만 구매희망을 신청할 수 있습니다." };
   }
 
-  const isAdmin = Boolean(session.profile.is_admin);
-  const approved = session.profile.status === "approved" || isAdmin;
+  const approved = isServiceApproved(session.profile);
   if (!approved) {
     return { ok: false as const, message: "승인된 정상 회원만 구매희망을 신청할 수 있습니다." };
   }
@@ -51,6 +51,25 @@ export async function applyDirectTradeInterest(input: { postId: string; note?: s
 
   if (postError || !post) {
     return { ok: false as const, message: "신청할 게시글을 찾지 못했습니다." };
+  }
+  if (admin) {
+    const { data: seller } = await admin
+      .from("profiles")
+      .select("status, is_admin, withdrawn_at, suspended_at")
+      .eq("id", post.seller_id)
+      .maybeSingle();
+    if (
+      !isDirectTradeSellerVisible(
+        (seller ?? null) as {
+          status?: string | null;
+          is_admin?: boolean | null;
+          withdrawn_at?: string | null;
+          suspended_at?: string | null;
+        } | null,
+      )
+    ) {
+      return { ok: false as const, message: "신청할 게시글을 찾지 못했습니다." };
+    }
   }
   if (post.seller_id === session.user.id) {
     return { ok: false as const, message: "본인 게시글에는 구매희망을 신청할 수 없습니다." };

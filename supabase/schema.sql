@@ -58,6 +58,9 @@ create table if not exists public.profiles (
   completed_job_count integer not null default 0,
   withdrawn_at timestamptz,
   withdraw_reason text,
+  suspended_at timestamptz,
+  suspended_reason text,
+  suspended_by uuid references public.profiles (id) on delete set null,
   activity_days smallint[],
   activity_start_hour smallint,
   activity_end_hour smallint,
@@ -86,6 +89,9 @@ create table if not exists public.profiles (
     and (activity_start_hour is null or activity_start_hour between 0 and 23)
     and (activity_end_hour is null or activity_end_hour between 1 and 24)
     and (activity_start_hour is null or activity_end_hour is null or activity_start_hour <> activity_end_hour)
+  ),
+  constraint profiles_suspended_reason_len check (
+    suspended_reason is null or char_length(suspended_reason) between 2 and 500
   )
 );
 
@@ -840,6 +846,8 @@ grant execute on function public.is_admin_user() to anon, authenticated, service
 grant execute on function public.profile_label(public.member_type, text, text) to anon, authenticated, service_role;
 
 grant select, insert, update, delete on public.profiles to anon, authenticated, service_role;
+revoke select (suspended_reason, suspended_by) on public.profiles from anon, authenticated;
+grant select (suspended_reason, suspended_by) on public.profiles to service_role;
 grant select, insert, update, delete on public.profile_regions to anon, authenticated, service_role;
 grant select, insert, update, delete on public.jobs to anon, authenticated, service_role;
 grant select, insert, update, delete on public.banners to anon, authenticated, service_role;
@@ -3516,6 +3524,7 @@ as $$
       from public.profiles p
       where p.id = p_uid
         and p.withdrawn_at is null
+        and p.suspended_at is null
         and (p.status = 'approved' or p.is_admin = true)
     )
   end;
@@ -3655,10 +3664,32 @@ create index if not exists direct_trade_inquiries_buyer_idx
 alter table public.direct_trade_posts enable row level security;
 alter table public.direct_trade_inquiries enable row level security;
 
+create or replace function public.is_direct_trade_seller_visible(p_seller_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.profiles p
+    where p.id = p_seller_id
+      and p.withdrawn_at is null
+      and p.suspended_at is null
+      and (p.status = 'approved' or p.is_admin = true)
+  );
+$$;
+
+grant execute on function public.is_direct_trade_seller_visible(uuid) to anon, authenticated, service_role;
+
 drop policy if exists direct_trade_posts_select on public.direct_trade_posts;
 create policy direct_trade_posts_select on public.direct_trade_posts
   for select to anon, authenticated
-  using (true);
+  using (
+    public.is_admin_user()
+    or public.is_direct_trade_seller_visible(seller_id)
+  );
 
 drop policy if exists direct_trade_posts_insert on public.direct_trade_posts;
 create policy direct_trade_posts_insert on public.direct_trade_posts
@@ -3945,67 +3976,57 @@ grant select, insert, update, delete on public.admin_messages to authenticated;
 grant all on public.admin_messages to service_role;
 
 -- ---------------------------------------------------------------------------
--- direct_trade_blacklist (직거래 거래주의 업체 — 승인 회원 열람, 관리자만 등록)
+-- member_suspension_history (관리자 전용 이용정지 비공개 이력)
 -- ---------------------------------------------------------------------------
 
-create table if not exists public.direct_trade_blacklist (
+create table if not exists public.member_suspension_history (
   id uuid primary key default gen_random_uuid(),
   profile_id uuid references public.profiles (id) on delete set null,
-  company_name text not null,
-  person_name text not null default '',
-  region text not null default '',
-  phone text not null default '',
-  mask_phone boolean not null default true,
-  incident_date date,
+  phone text not null,
+  business_number text,
   reason text not null,
-  created_by uuid references public.profiles (id) on delete set null,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  constraint direct_trade_blacklist_company_len check (char_length(company_name) between 1 and 80),
-  constraint direct_trade_blacklist_person_len check (char_length(person_name) <= 40),
-  constraint direct_trade_blacklist_region_len check (char_length(region) <= 80),
-  constraint direct_trade_blacklist_phone_len check (char_length(phone) <= 30),
-  constraint direct_trade_blacklist_reason_len check (char_length(reason) between 2 and 2000)
+  suspended_by uuid references public.profiles (id) on delete set null,
+  suspended_at timestamptz not null default now(),
+  unsuspended_at timestamptz,
+  unsuspended_by uuid references public.profiles (id) on delete set null,
+  constraint member_suspension_history_phone_len check (char_length(phone) between 8 and 20),
+  constraint member_suspension_history_business_len check (
+    business_number is null or business_number ~ '^[0-9]{10}$'
+  ),
+  constraint member_suspension_history_reason_len check (char_length(reason) between 2 and 500)
 );
 
-create index if not exists direct_trade_blacklist_created_idx
-  on public.direct_trade_blacklist (created_at desc);
+create index if not exists member_suspension_history_phone_idx
+  on public.member_suspension_history (phone, suspended_at desc);
 
-create index if not exists direct_trade_blacklist_profile_idx
-  on public.direct_trade_blacklist (profile_id)
-  where profile_id is not null;
+create index if not exists member_suspension_history_business_idx
+  on public.member_suspension_history (business_number)
+  where business_number is not null;
 
-drop trigger if exists direct_trade_blacklist_touch on public.direct_trade_blacklist;
-create trigger direct_trade_blacklist_touch
-  before update on public.direct_trade_blacklist
-  for each row execute function public.touch_updated_at();
+create index if not exists member_suspension_history_profile_idx
+  on public.member_suspension_history (profile_id, suspended_at desc);
 
-alter table public.direct_trade_blacklist enable row level security;
+alter table public.member_suspension_history enable row level security;
 
-drop policy if exists direct_trade_blacklist_select on public.direct_trade_blacklist;
-create policy direct_trade_blacklist_select on public.direct_trade_blacklist
+drop policy if exists member_suspension_history_select on public.member_suspension_history;
+create policy member_suspension_history_select on public.member_suspension_history
   for select to authenticated
-  using (public.is_approved_member(auth.uid()));
+  using (public.is_admin_user());
 
-drop policy if exists direct_trade_blacklist_insert on public.direct_trade_blacklist;
-create policy direct_trade_blacklist_insert on public.direct_trade_blacklist
+drop policy if exists member_suspension_history_insert on public.member_suspension_history;
+create policy member_suspension_history_insert on public.member_suspension_history
   for insert to authenticated
   with check (public.is_admin_user());
 
-drop policy if exists direct_trade_blacklist_update on public.direct_trade_blacklist;
-create policy direct_trade_blacklist_update on public.direct_trade_blacklist
+drop policy if exists member_suspension_history_update on public.member_suspension_history;
+create policy member_suspension_history_update on public.member_suspension_history
   for update to authenticated
   using (public.is_admin_user())
   with check (public.is_admin_user());
 
-drop policy if exists direct_trade_blacklist_delete on public.direct_trade_blacklist;
-create policy direct_trade_blacklist_delete on public.direct_trade_blacklist
-  for delete to authenticated
-  using (public.is_admin_user());
-
-revoke all on public.direct_trade_blacklist from anon, public;
-grant select, insert, update, delete on public.direct_trade_blacklist to authenticated;
-grant all on public.direct_trade_blacklist to service_role;
+revoke all on public.member_suspension_history from anon, public;
+grant select, insert, update on public.member_suspension_history to authenticated;
+grant all on public.member_suspension_history to service_role;
 
 -- ---------------------------------------------------------------------------
 -- direct_trade_interests (직거래 구매희망 신청 — 본인·판매자·관리자만 조회)
@@ -4079,6 +4100,7 @@ create policy direct_trade_interests_insert on public.direct_trade_interests
       where p.id = post_id
         and p.status = 'selling'
         and p.seller_id <> auth.uid()
+        and public.is_direct_trade_seller_visible(p.seller_id)
     )
   );
 

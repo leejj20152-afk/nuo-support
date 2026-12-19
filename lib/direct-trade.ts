@@ -85,7 +85,6 @@ export type DirectTradeDetail = {
   sellerRatingCount: number;
   sellerRatingAverage: number;
   sellerCompletedCount: number;
-  sellerBlacklisted: boolean;
   title: string;
   category: DirectTradeCategory;
   itemCondition: DirectTradeCondition;

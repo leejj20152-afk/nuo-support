@@ -19,6 +19,7 @@ import {
   removeDirectTradeStorageFiles,
 } from "@/lib/direct-trade-data";
 import { displayLabel } from "@/lib/format";
+import { isServiceApproved } from "@/lib/member-access";
 import { isKnownRegion, isSido } from "@/lib/regions";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -91,7 +92,7 @@ export async function saveDirectTradePostRecord(
   }
 
   const isAdmin = session.profile.is_admin;
-  const approved = session.profile.status === "approved" || isAdmin;
+  const approved = isServiceApproved(session.profile);
   if (!approved) {
     return {
       ok: false,

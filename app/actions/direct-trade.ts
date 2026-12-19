@@ -11,6 +11,7 @@ import {
   saveDirectTradePostRecord,
   type SaveDirectTradePayload,
 } from "@/lib/direct-trade-mutations";
+import { isServiceApproved } from "@/lib/member-access";
 import { getSessionContext } from "@/lib/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -54,7 +55,7 @@ export async function updateDirectTradeStatus(input: { postId: string; status: s
   if (existing.seller_id !== session.user.id && !isAdmin) {
     return { ok: false as const, message: "판매자 본인만 거래 상태를 변경할 수 있습니다." };
   }
-  if (!isAdmin && session.profile.status !== "approved") {
+  if (!isAdmin && !isServiceApproved(session.profile)) {
     return { ok: false as const, message: "승인된 회원만 상태를 변경할 수 있습니다." };
   }
 
