@@ -229,6 +229,7 @@ export function triggerOpportunisticDirectTradePurge() {
 
 export async function listDirectTradePosts(options?: {
   limit?: number;
+  viewerUserId?: string | null;
 }): Promise<{
   posts: DirectTradeSummary[];
   schemaReady: boolean;
@@ -323,8 +324,27 @@ export async function listDirectTradePosts(options?: {
       status: normalizeDirectTradeStatus(row.status),
       completedAt: resolveSoldCompletedAt(row),
       createdAt: row.created_at,
+      interestCount: 0,
     };
   });
+
+  const viewerUserId = options?.viewerUserId ?? null;
+  if (viewerUserId) {
+    const ownPostIds = posts
+      .filter((post) => post.sellerId === viewerUserId)
+      .map((post) => post.id);
+    if (ownPostIds.length > 0) {
+      const { countDirectTradeInterestsForSellerPosts } = await import(
+        "@/lib/direct-trade-interests-data"
+      );
+      const counts = await countDirectTradeInterestsForSellerPosts(viewerUserId, ownPostIds);
+      for (const post of posts) {
+        if (post.sellerId === viewerUserId) {
+          post.interestCount = counts.get(post.id) ?? 0;
+        }
+      }
+    }
+  }
 
   return { posts, schemaReady: true, error: null };
 }

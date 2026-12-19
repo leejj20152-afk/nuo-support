@@ -379,6 +379,12 @@ function DirectTradeGridCard({
             <DirectTradeStatusPill status={post.status} compact overlay />
           </div>
 
+          {post.interestCount > 0 ? (
+            <span className="absolute top-2 right-2 z-10 rounded-md bg-[#c89516] px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none text-[#092044]">
+              희망 {post.interestCount}
+            </span>
+          ) : null}
+
           {post.imageCount > 1 ? (
             <span className="absolute right-1.5 bottom-1.5 z-10 rounded-md bg-[#092044]/80 px-1.5 py-0.5 text-[9.5px] font-bold leading-none tabular-nums text-white">
               +{post.imageCount - 1}

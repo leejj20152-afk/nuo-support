@@ -69,6 +69,7 @@ export type DirectTradeSummary = {
   status: DirectTradeStatus;
   completedAt: string | null;
   createdAt: string;
+  interestCount: number;
 };
 
 export type DirectTradeDetail = {

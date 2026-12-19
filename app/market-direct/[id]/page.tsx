@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DirectTradeManagePanel } from "@/app/market-direct/[id]/direct-trade-manage-panel";
 import { DirectTradePhotoGallery } from "@/app/market-direct/[id]/photo-gallery";
+import { DirectTradeBuyerInterests } from "@/components/direct-trade-buyer-interests";
+import { DirectTradeInterestActions } from "@/components/direct-trade-interest-actions";
 import { DirectTradeMethodBadges } from "@/components/direct-trade-method-badges";
 import { DirectTradeSellerAvatar } from "@/components/direct-trade-seller-avatar";
 import { DirectTradeStatusPill } from "@/components/direct-trade-status-pill";
@@ -13,6 +15,10 @@ import {
   formatDirectTradeRegion,
 } from "@/lib/direct-trade";
 import { getDirectTradeDetail } from "@/lib/direct-trade-data";
+import {
+  getViewerDirectTradeInterest,
+  listDirectTradeInterestsForSeller,
+} from "@/lib/direct-trade-interests-data";
 import { formatDateDot, formatJoinYearMonth, formatPhone } from "@/lib/format";
 import { formatScore10 } from "@/lib/rating-utils";
 import { getSessionContext } from "@/lib/session";
@@ -62,6 +68,18 @@ export default async function MarketDirectDetailPage({
       ? `누적 ${post.sellerRatingTotal}점 · 평균 ${formatScore10(post.sellerRatingAverage)}/10 (평가 ${post.sellerRatingCount}건)`
       : "평점 이력 없음";
   const joinedText = post.sellerJoinedAt ? formatJoinYearMonth(post.sellerJoinedAt) : "";
+  const canViewInterestList = isSeller || isAdmin;
+  const [viewerInterest, interestItems] = await Promise.all([
+    getViewerDirectTradeInterest(post.id, session.user?.id ?? null),
+    canViewInterestList
+      ? listDirectTradeInterestsForSeller({
+          postId: post.id,
+          sellerId: post.sellerId,
+          viewerId: session.user?.id ?? null,
+          isAdmin,
+        })
+      : Promise.resolve([]),
+  ]);
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8 text-[#122033]">
@@ -102,6 +120,8 @@ export default async function MarketDirectDetailPage({
             initialEditOpen={edit === "1"}
           />
         ) : null}
+
+        {canViewInterestList ? <DirectTradeBuyerInterests items={interestItems} /> : null}
 
         {/* 물품 핵심 정보 카드 */}
         <article className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
@@ -204,6 +224,17 @@ export default async function MarketDirectDetailPage({
           </div>
 
           <div className="border-t border-[#eef2f6] pt-3.5">
+            {!isSeller && !isSold ? (
+              <div className="mb-3">
+                <DirectTradeInterestActions
+                  postId={post.id}
+                  applied={viewerInterest.applied}
+                  isLoggedIn={isLoggedIn}
+                  approved={approved}
+                  memberStatus={memberStatus}
+                />
+              </div>
+            ) : null}
             {isSeller ? (
               <p className="text-xs leading-5 text-[#5c6d7e]">
                 본인이 등록한 물품입니다. 승인된 구매 희망 회원은 등록된 휴대전화·문자로 외부에서 직접 연락합니다.
@@ -241,7 +272,7 @@ export default async function MarketDirectDetailPage({
               <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-semibold text-slate-600">
                 거래가 완료된 물품으로 판매자 연락이 마감되었습니다.
               </div>
-            ) : sellerCleanPhone ? (
+            ) : (
               <div className="space-y-2">
                 <div className="rounded-xl border border-[#f0d48a] bg-[#fff8e8] px-3.5 py-3">
                   <p className="text-xs font-extrabold text-[#946c0a]">입금 전 확인하세요</p>
@@ -251,26 +282,30 @@ export default async function MarketDirectDetailPage({
                     <li>고가 장비는 대면 거래·택배 착불·은행 안전결제 권장</li>
                   </ul>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <a
-                    href={`tel:${sellerCleanPhone}`}
-                    className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-xs font-extrabold text-white shadow-[0_2px_8px_rgba(9,32,68,0.14)] active:bg-[#123163]"
-                  >
-                    전화 연락 · {formatPhone(sellerCleanPhone)}
-                  </a>
-                  <a
-                    href={`sms:${sellerCleanPhone}?body=${smsPrefill}`}
-                    className="flex h-11 items-center justify-center rounded-xl border border-[#092044] bg-white text-xs font-extrabold text-[#092044] active:bg-slate-50"
-                  >
-                    문자 메시지 보내기
-                  </a>
-                </div>
-                <p className="text-[11px] leading-4 text-[#64748b]">
-                  거래 문의 및 일정 조율은 외부 전화·문자 메시지로 직접 진행해 주세요.
-                </p>
+                {sellerCleanPhone ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <a
+                        href={`tel:${sellerCleanPhone}`}
+                        className="flex h-11 items-center justify-center rounded-xl border border-[#092044] bg-white text-xs font-extrabold text-[#092044] active:bg-slate-50"
+                      >
+                        전화하기 · {formatPhone(sellerCleanPhone)}
+                      </a>
+                      <a
+                        href={`sms:${sellerCleanPhone}?body=${smsPrefill}`}
+                        className="flex h-11 items-center justify-center rounded-xl border border-[#092044] bg-white text-xs font-extrabold text-[#092044] active:bg-slate-50"
+                      >
+                        문자 보내기
+                      </a>
+                    </div>
+                    <p className="text-[11px] leading-4 text-[#64748b]">
+                      거래 문의 및 일정 조율은 외부 전화·문자 메시지로 직접 진행해 주세요.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-[#64748b]">등록된 판매자 연락처가 없습니다.</p>
+                )}
               </div>
-            ) : (
-              <p className="text-xs text-[#64748b]">등록된 판매자 연락처가 없습니다.</p>
             )}
           </div>
 

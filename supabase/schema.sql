@@ -4007,3 +4007,90 @@ revoke all on public.direct_trade_blacklist from anon, public;
 grant select, insert, update, delete on public.direct_trade_blacklist to authenticated;
 grant all on public.direct_trade_blacklist to service_role;
 
+-- ---------------------------------------------------------------------------
+-- direct_trade_interests (직거래 구매희망 신청 — 본인·판매자·관리자만 조회)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.direct_trade_interests (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.direct_trade_posts (id) on delete cascade,
+  buyer_id uuid not null references public.profiles (id) on delete cascade,
+  note text,
+  created_at timestamptz not null default now(),
+  constraint direct_trade_interests_note_len check (
+    note is null or char_length(note) <= 120
+  ),
+  constraint direct_trade_interests_post_buyer_unique unique (post_id, buyer_id)
+);
+
+create index if not exists direct_trade_interests_post_created_idx
+  on public.direct_trade_interests (post_id, created_at desc);
+
+create index if not exists direct_trade_interests_buyer_idx
+  on public.direct_trade_interests (buyer_id, created_at desc);
+
+create or replace function public.prevent_direct_trade_interest_self()
+returns trigger
+language plpgsql
+as $$
+begin
+  if exists (
+    select 1
+    from public.direct_trade_posts p
+    where p.id = new.post_id
+      and p.seller_id = new.buyer_id
+  ) then
+    raise exception 'own post interest is not allowed';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists direct_trade_interests_prevent_self on public.direct_trade_interests;
+create trigger direct_trade_interests_prevent_self
+  before insert on public.direct_trade_interests
+  for each row execute function public.prevent_direct_trade_interest_self();
+
+alter table public.direct_trade_interests enable row level security;
+
+drop policy if exists direct_trade_interests_select on public.direct_trade_interests;
+create policy direct_trade_interests_select on public.direct_trade_interests
+  for select to authenticated
+  using (
+    buyer_id = auth.uid()
+    or public.is_admin_user()
+    or exists (
+      select 1
+      from public.direct_trade_posts p
+      where p.id = post_id
+        and p.seller_id = auth.uid()
+    )
+  );
+
+drop policy if exists direct_trade_interests_insert on public.direct_trade_interests;
+create policy direct_trade_interests_insert on public.direct_trade_interests
+  for insert to authenticated
+  with check (
+    buyer_id = auth.uid()
+    and public.is_approved_member(auth.uid())
+    and exists (
+      select 1
+      from public.direct_trade_posts p
+      where p.id = post_id
+        and p.status = 'selling'
+        and p.seller_id <> auth.uid()
+    )
+  );
+
+drop policy if exists direct_trade_interests_delete on public.direct_trade_interests;
+create policy direct_trade_interests_delete on public.direct_trade_interests
+  for delete to authenticated
+  using (
+    buyer_id = auth.uid()
+    or public.is_admin_user()
+  );
+
+revoke all on public.direct_trade_interests from anon, public;
+grant select, insert, delete on public.direct_trade_interests to authenticated;
+grant all on public.direct_trade_interests to service_role;
+

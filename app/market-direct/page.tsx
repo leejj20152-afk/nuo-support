@@ -12,11 +12,14 @@ export default async function MarketDirectPage({
 }: {
   searchParams: Promise<{ compose?: string }>;
 }) {
-  const [{ compose }, session, listResult] = await Promise.all([
+  const [{ compose }, session] = await Promise.all([
     searchParams,
     getSessionContext({ includeRegions: true }),
-    listDirectTradePosts({ limit: 300 }),
   ]);
+  const listResult = await listDirectTradePosts({
+    limit: 300,
+    viewerUserId: session.user?.id ?? null,
+  });
 
   if (!session.configured) return <SetupGuide />;
 

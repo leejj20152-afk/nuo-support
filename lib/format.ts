@@ -129,6 +129,14 @@ export function formatJoinYearMonth(iso: string) {
   return formatted.slice(0, 7);
 }
 
+export function formatInterestDateTime(iso: string) {
+  const formatted = formatKstDateTime(iso);
+  if (!formatted || formatted === "-") return "";
+  const match = formatted.match(/^\d{4}\.(\d{2})\.(\d{2}) (\d{2}:\d{2})$/);
+  if (!match) return formatted;
+  return `${match[1]}.${match[2]} ${match[3]}`;
+}
+
 export function normalizePhone(input: string) {
   let digits = input.replace(/\D/g, "");
   if (digits.startsWith("82")) digits = `0${digits.slice(2)}`;
