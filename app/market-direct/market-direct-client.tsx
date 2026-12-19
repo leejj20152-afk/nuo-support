@@ -11,11 +11,12 @@ import {
   DIRECT_TRADE_CATEGORIES,
   formatDirectTradePrice,
   formatDirectTradeRegion,
+  normalizeDirectTradeCategory,
   type DirectTradeCategory,
   type DirectTradeStatus,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
-import { formatDateDot, shortSido } from "@/lib/format";
+import { shortSido } from "@/lib/format";
 import { SIDO_ORDER } from "@/lib/regions";
 import type { MemberStatus } from "@/lib/types";
 
@@ -24,6 +25,7 @@ type StatusFilter = "all" | DirectTradeStatus;
 export function MarketDirectClient({
   posts,
   currentUserId,
+  isAdmin = false,
   isLoggedIn,
   approved,
   memberStatus,
@@ -34,6 +36,7 @@ export function MarketDirectClient({
 }: {
   posts: DirectTradeSummary[];
   currentUserId: string | null;
+  isAdmin?: boolean;
   isLoggedIn: boolean;
   approved: boolean;
   memberStatus: MemberStatus | null;
@@ -48,12 +51,21 @@ export function MarketDirectClient({
   const [selectedCategory, setSelectedCategory] = useState<DirectTradeCategory | "전체">("전체");
   const [mineOnly, setMineOnly] = useState(false);
 
-  const baseFiltered = useMemo(() => {
+  const normalizedPosts = useMemo(
+    () =>
+      posts.map((post) => ({
+        ...post,
+        category: normalizeDirectTradeCategory(post.category),
+      })),
+    [posts],
+  );
+
+  // 검색어 · 지역 · 내 물품 조건만 적용한 집합 (카테고리/상태 셀렉트 카운트 기준)
+  const commonFiltered = useMemo(() => {
     const q = keyword.trim().toLowerCase();
-    return posts.filter((post) => {
+    return normalizedPosts.filter((post) => {
       if (mineOnly && currentUserId && post.sellerId !== currentUserId) return false;
       if (selectedSido && post.sido !== selectedSido) return false;
-      if (selectedCategory !== "전체" && post.category !== selectedCategory) return false;
       if (q) {
         const haystack =
           `${post.title} ${post.sellerLabel} ${post.category} ${post.sido} ${post.sigungu}`.toLowerCase();
@@ -61,29 +73,52 @@ export function MarketDirectClient({
       }
       return true;
     });
-  }, [posts, keyword, selectedSido, selectedCategory, mineOnly, currentUserId]);
+  }, [normalizedPosts, keyword, selectedSido, mineOnly, currentUserId]);
 
-  const counts = useMemo(() => {
+  const categoryCounts = useMemo(() => {
+    const map: Record<DirectTradeCategory, number> = {
+      POS: 0,
+      키오스크: 0,
+      카드단말기: 0,
+      프린터: 0,
+      소모품: 0,
+      기타: 0,
+    };
+    let all = 0;
+    for (const post of commonFiltered) {
+      if (statusFilter !== "all" && post.status !== statusFilter) continue;
+      all += 1;
+      map[post.category] += 1;
+    }
+    return { all, byCategory: map };
+  }, [commonFiltered, statusFilter]);
+
+  const statusFilteredBase = useMemo(() => {
+    if (selectedCategory === "전체") return commonFiltered;
+    return commonFiltered.filter((post) => post.category === selectedCategory);
+  }, [commonFiltered, selectedCategory]);
+
+  const statusCounts = useMemo(() => {
     let selling = 0;
     let reserved = 0;
     let sold = 0;
-    for (const post of baseFiltered) {
+    for (const post of statusFilteredBase) {
       if (post.status === "selling") selling += 1;
       else if (post.status === "reserved") reserved += 1;
       else if (post.status === "sold") sold += 1;
     }
     return {
-      all: baseFiltered.length,
+      all: statusFilteredBase.length,
       selling,
       reserved,
       sold,
     };
-  }, [baseFiltered]);
+  }, [statusFilteredBase]);
 
   const visiblePosts = useMemo(() => {
-    if (statusFilter === "all") return baseFiltered;
-    return baseFiltered.filter((post) => post.status === statusFilter);
-  }, [baseFiltered, statusFilter]);
+    if (statusFilter === "all") return statusFilteredBase;
+    return statusFilteredBase.filter((post) => post.status === statusFilter);
+  }, [statusFilteredBase, statusFilter]);
 
   const hasActiveFilter =
     Boolean(keyword.trim()) ||
@@ -93,7 +128,7 @@ export function MarketDirectClient({
     mineOnly;
 
   return (
-    <div className="min-h-full bg-[#f8fafc] pb-20">
+    <div className="min-h-full bg-[#f8fafc]">
       {/* 상단 1줄 컴팩트 헤더 (타이틀 + 한 줄 설명 인라인 배치) */}
       <header className="border-b border-[#e5ebf1] bg-white px-4 py-3">
         <div className="flex items-center gap-2.5">
@@ -106,7 +141,7 @@ export function MarketDirectClient({
         </div>
       </header>
 
-      <div className="space-y-3 px-4 pt-3">
+      <div className="space-y-3 px-4 pt-3 pb-28">
         {topNotices}
 
         {/* 통합 검색 + 지역·품목·상태 셀렉트 필터 카드 */}
@@ -193,10 +228,10 @@ export function MarketDirectClient({
               }
               className="h-9 w-full min-w-0 cursor-pointer truncate rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-2 text-[11.5px] font-bold text-[#092044] outline-none focus:border-[#092044] focus:bg-white"
             >
-              <option value="전체">전체 품목</option>
+              <option value="전체">전체 품목 ({categoryCounts.all})</option>
               {DIRECT_TRADE_CATEGORIES.map((cat) => (
                 <option key={cat} value={cat}>
-                  {cat}
+                  {cat} ({categoryCounts.byCategory[cat]})
                 </option>
               ))}
             </select>
@@ -207,15 +242,15 @@ export function MarketDirectClient({
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
               className="h-9 w-full min-w-0 cursor-pointer truncate rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-2 text-[11.5px] font-bold text-[#092044] outline-none focus:border-[#092044] focus:bg-white"
             >
-              <option value="all">전체 ({counts.all})</option>
-              <option value="selling">판매중 ({counts.selling})</option>
-              <option value="reserved">예약중 ({counts.reserved})</option>
-              <option value="sold">거래완료 ({counts.sold})</option>
+              <option value="all">전체 ({statusCounts.all})</option>
+              <option value="selling">판매중 ({statusCounts.selling})</option>
+              <option value="reserved">예약중 ({statusCounts.reserved})</option>
+              <option value="sold">거래완료 ({statusCounts.sold})</option>
             </select>
           </div>
         </section>
 
-        {/* 목록 */}
+        {/* 2열 썸네일 그리드 목록 */}
         {visiblePosts.length === 0 ? (
           <section className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-10 text-center shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <p className="text-sm font-extrabold text-[#092044]">
@@ -226,14 +261,23 @@ export function MarketDirectClient({
             <p className="mt-1.5 break-keep text-xs leading-5 text-[#5c6d7e]">
               {hasActiveFilter
                 ? "검색어나 지역·품목·상태 필터를 변경해 보세요."
-                : "우측 하단의 '+ 물건 등록' 버튼으로 중고 POS·단말기·프린터·부품이나 나눔 물품을 등록해 보세요."}
+                : "우측 하단의 '+ 물건 등록' 버튼으로 중고 POS·키오스크·카드단말기·프린터·소모품이나 나눔 물품을 등록해 보세요."}
             </p>
           </section>
         ) : (
-          <div className="space-y-2.5">
-            {visiblePosts.map((post) => (
-              <DirectTradeCard key={post.id} post={post} />
-            ))}
+          <div className="grid grid-cols-2 gap-3">
+            {visiblePosts.map((post) => {
+              const canEdit = Boolean(
+                currentUserId && (post.sellerId === currentUserId || isAdmin),
+              );
+              return (
+                <DirectTradeGridCard
+                  key={post.id}
+                  post={post}
+                  showEditAction={mineOnly && canEdit}
+                />
+              );
+            })}
           </div>
         )}
       </div>
@@ -254,82 +298,99 @@ export function MarketDirectClient({
   );
 }
 
-function DirectTradeCard({ post }: { post: DirectTradeSummary }) {
+function DirectTradeGridCard({
+  post,
+  showEditAction,
+}: {
+  post: DirectTradeSummary;
+  showEditAction: boolean;
+}) {
   const priceText = formatDirectTradePrice(post.price, post.isFree);
   const regionText = formatDirectTradeRegion(post.sido, post.sigungu);
   const isSold = post.status === "sold";
 
   return (
-    <Link
-      href={`/market-direct/${post.id}`}
-      prefetch
-      className={`group flex gap-3 rounded-2xl border border-[#e3eaf0] bg-white p-3 shadow-[0_1px_4px_rgba(9,32,68,0.03)] transition hover:border-[#c89516]/55 active:scale-[0.995] ${
-        isSold ? "opacity-80" : ""
+    <article
+      className={`group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white shadow-[0_1px_5px_rgba(9,32,68,0.04)] transition hover:border-[#c89516]/60 ${
+        isSold ? "opacity-85" : ""
       }`}
     >
-      {/* 좌측 썸네일 */}
-      <div className="relative h-22 w-22 shrink-0 overflow-hidden rounded-xl border border-[#e8eef3] bg-[#f8fafc]">
-        {post.thumbnailUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={post.thumbnailUrl}
-            alt={post.title}
-            loading="lazy"
-            className="h-full w-full object-cover"
-          />
-        ) : (
-          <DirectTradePlaceholderThumb category={post.category} size="sm" />
-        )}
-
-        {isSold ? (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#092044]/60">
-            <span className="rounded-md bg-white/95 px-1.5 py-0.5 text-[10px] font-extrabold text-[#092044]">
-              거래완료
-            </span>
-          </div>
-        ) : null}
-
-        {post.imageCount > 1 ? (
-          <span className="absolute right-1 bottom-1 rounded bg-[#092044]/85 px-1.5 py-0.5 text-[9.5px] font-bold tabular-nums text-white">
-            +{post.imageCount - 1}
-          </span>
-        ) : null}
-      </div>
-
-      {/* 우측 본문 */}
-      <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <DirectTradeStatusPill status={post.status} compact />
-            <span className="inline-flex items-center rounded-md border border-[#c89516]/35 bg-[#fdf8ed] px-1.5 py-0.5 text-[10.5px] font-bold leading-none text-[#092044]">
-              {post.category}
-            </span>
-            <span className="text-[10.5px] font-semibold text-[#64748b]">
-              상태 {post.itemCondition} · {post.tradeMethod}
-            </span>
-          </div>
-
-          <h2 className="line-clamp-2 break-keep text-[14px] font-extrabold leading-snug text-[#092044] group-hover:text-[#123163]">
-            {post.title}
-          </h2>
-        </div>
-
-        <div className="mt-1.5 flex items-end justify-between gap-2">
-          {post.isFree ? (
-            <span className="inline-flex items-center rounded-lg border border-[#c89516]/60 bg-[#fdf8ed] px-2 py-0.5 text-xs font-extrabold text-[#946c0a]">
-              무료 나눔
-            </span>
+      <Link
+        href={`/market-direct/${post.id}`}
+        prefetch
+        className="flex min-w-0 flex-1 flex-col active:opacity-95"
+      >
+        {/* 상단 대표 썸네일 (aspect-square 꽉 채움 + 좌측 상단 상태 배지) */}
+        <div className="relative aspect-square w-full overflow-hidden bg-[#f1f5f9]">
+          {post.thumbnailUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={post.thumbnailUrl}
+              alt={post.title}
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
           ) : (
-            <p className="text-[15px] font-extrabold tracking-tight tabular-nums text-[#092044]">
-              {priceText}
-            </p>
+            <DirectTradePlaceholderThumb category={post.category} size="sm" />
           )}
 
-          <p className="min-w-0 truncate text-[11px] font-medium text-[#64748b]">
-            {regionText} · {formatDateDot(post.createdAt)}
-          </p>
+          {isSold ? (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[#092044]/30"
+            />
+          ) : null}
+
+          <div className="absolute top-2 left-2 z-10">
+            <DirectTradeStatusPill status={post.status} compact overlay />
+          </div>
+
+          {post.imageCount > 1 ? (
+            <span className="absolute right-1.5 bottom-1.5 z-10 rounded-md bg-[#092044]/80 px-1.5 py-0.5 text-[9.5px] font-bold leading-none tabular-nums text-white">
+              +{post.imageCount - 1}
+            </span>
+          ) : null}
         </div>
-      </div>
-    </Link>
+
+        {/* 하단 정보 (카테고리/지역 1줄 · 제목 최대 2줄 · 가격/무료나눔) */}
+        <div className="flex min-w-0 flex-1 flex-col p-2.5">
+          <p className="truncate text-[11px] font-semibold leading-tight text-[#64748b]">
+            <span className="font-bold text-[#946c0a]">{post.category}</span>
+            <span className="mx-1 text-[#cbd5e1]" aria-hidden="true">
+              ·
+            </span>
+            <span>{regionText}</span>
+          </p>
+
+          <h2 className="mt-1 line-clamp-2 break-keep text-[13px] font-extrabold leading-[1.35] text-[#092044] group-hover:text-[#123163]">
+            {post.title}
+          </h2>
+
+          <div className="mt-auto flex items-center justify-between gap-1.5 pt-2">
+            {post.isFree ? (
+              <span className="inline-flex max-w-full items-center truncate rounded-md border border-[#c89516]/60 bg-[#fdf8ed] px-1.5 py-0.5 text-[11.5px] font-extrabold leading-none text-[#946c0a]">
+                무료 나눔
+              </span>
+            ) : (
+              <p className="min-w-0 truncate text-[14px] font-extrabold leading-none tracking-tight tabular-nums text-[#092044]">
+                {priceText}
+              </p>
+            )}
+          </div>
+        </div>
+      </Link>
+
+      {showEditAction ? (
+        <div className="border-t border-[#eef2f6] bg-[#f8fafc] px-2.5 py-1.5">
+          <Link
+            href={`/market-direct/${post.id}?edit=1`}
+            prefetch
+            className="flex h-7 w-full items-center justify-center rounded-lg border border-[#092044]/25 bg-white text-[11px] font-extrabold text-[#092044] transition hover:border-[#092044] active:bg-slate-100"
+          >
+            수정
+          </Link>
+        </div>
+      ) : null}
+    </article>
   );
 }

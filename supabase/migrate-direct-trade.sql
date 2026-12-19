@@ -51,7 +51,7 @@ create table if not exists public.direct_trade_posts (
   constraint direct_trade_posts_title_len check (char_length(title) between 2 and 100),
   constraint direct_trade_posts_seller_label_len check (char_length(seller_label) <= 80),
   constraint direct_trade_posts_category_valid check (
-    category in ('POS', '단말기', '프린터·스캐너', '케이블·부품', '기타')
+    category in ('POS', '키오스크', '카드단말기', '프린터', '소모품', '기타')
   ),
   constraint direct_trade_posts_condition_valid check (
     item_condition in ('상', '중', '하')
@@ -84,6 +84,28 @@ alter table public.direct_trade_posts
 alter table public.direct_trade_posts
   add constraint direct_trade_posts_images_max check (
     coalesce(array_length(image_urls, 1), 0) <= 4
+  );
+
+alter table public.direct_trade_posts
+  drop constraint if exists direct_trade_posts_category_valid;
+
+update public.direct_trade_posts
+set category = case category
+  when '단말기' then '카드단말기'
+  when '프린터·스캐너' then '프린터'
+  when '케이블·부품' then '소모품'
+  when 'POS' then 'POS'
+  when '키오스크' then '키오스크'
+  when '카드단말기' then '카드단말기'
+  when '프린터' then '프린터'
+  when '소모품' then '소모품'
+  else '기타'
+end
+where category not in ('POS', '키오스크', '카드단말기', '프린터', '소모품', '기타');
+
+alter table public.direct_trade_posts
+  add constraint direct_trade_posts_category_valid check (
+    category in ('POS', '키오스크', '카드단말기', '프린터', '소모품', '기타')
   );
 
 create index if not exists direct_trade_posts_created_idx

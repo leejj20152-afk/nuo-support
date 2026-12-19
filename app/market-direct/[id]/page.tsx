@@ -19,11 +19,14 @@ export const metadata = { title: "직거래 상세" };
 
 export default async function MarketDirectDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ edit?: string }>;
 }) {
-  const [{ id }, session] = await Promise.all([
+  const [{ id }, { edit }, session] = await Promise.all([
     params,
+    searchParams,
     getSessionContext({ includeRegions: false }),
   ]);
 
@@ -73,7 +76,11 @@ export default async function MarketDirectDetailPage({
 
         {/* 판매자/관리자 상태 변경 및 수정·삭제 패널 */}
         {canManage ? (
-          <DirectTradeManagePanel post={post} isSeller={isSeller} />
+          <DirectTradeManagePanel
+            post={post}
+            isSeller={isSeller}
+            initialEditOpen={edit === "1"}
+          />
         ) : null}
 
         {/* 물품 핵심 정보 카드 */}

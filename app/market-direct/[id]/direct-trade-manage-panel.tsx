@@ -22,12 +22,14 @@ import { formatDateDot } from "@/lib/format";
 export function DirectTradeManagePanel({
   post,
   isSeller,
+  initialEditOpen = false,
 }: {
   post: DirectTradeDetail;
   isSeller: boolean;
+  initialEditOpen?: boolean;
 }) {
   const router = useRouter();
-  const [editOpen, setEditOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(initialEditOpen);
   const [confirmSoldOpen, setConfirmSoldOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [alertModal, setAlertModal] = useState<string | null>(null);
@@ -102,15 +104,15 @@ export function DirectTradeManagePanel({
             <button
               type="button"
               onClick={() => setEditOpen(true)}
-              className="inline-flex h-8 items-center rounded-lg border border-[#dfe6ee] bg-[#f8fafc] px-2.5 text-xs font-bold text-[#092044] active:bg-slate-100"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#092044]/30 bg-white px-3 text-xs font-extrabold text-[#092044] transition hover:border-[#092044] active:bg-slate-100"
             >
-              내용 수정
+              수정
             </button>
             <button
               type="button"
               disabled={pendingDelete}
               onClick={() => setConfirmDeleteOpen(true)}
-              className="inline-flex h-8 items-center rounded-lg border border-[#f1c4c0] bg-[#fef5f4] px-2.5 text-xs font-bold text-[#b42318] active:bg-[#fde8e6] disabled:opacity-50"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#f1c4c0] bg-[#fef5f4] px-2.5 text-xs font-bold text-[#b42318] active:bg-[#fde8e6] disabled:opacity-50"
             >
               삭제
             </button>
@@ -215,7 +217,10 @@ export function DirectTradeManagePanel({
                     description: post.description,
                     imageUrls: post.imageUrls,
                   }}
-                  onSubmitted={() => setEditOpen(false)}
+                  onSubmitted={() => {
+                    setEditOpen(false);
+                    router.refresh();
+                  }}
                 />
               </div>
             </div>

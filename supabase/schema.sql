@@ -3505,7 +3505,7 @@ create table if not exists public.direct_trade_posts (
   constraint direct_trade_posts_title_len check (char_length(title) between 2 and 100),
   constraint direct_trade_posts_seller_label_len check (char_length(seller_label) <= 80),
   constraint direct_trade_posts_category_valid check (
-    category in ('POS', '단말기', '프린터·스캐너', '케이블·부품', '기타')
+    category in ('POS', '키오스크', '카드단말기', '프린터', '소모품', '기타')
   ),
   constraint direct_trade_posts_condition_valid check (
     item_condition in ('상', '중', '하')

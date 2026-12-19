@@ -3,17 +3,16 @@ import "server-only";
 import { after } from "next/server";
 import {
   DIRECT_TRADE_BUCKET,
-  DIRECT_TRADE_CATEGORIES,
   DIRECT_TRADE_CONDITIONS,
   DIRECT_TRADE_METHODS,
   DIRECT_TRADE_SOLD_RETENTION_DAYS,
   DIRECT_TRADE_STATUSES,
   extractDirectTradeStoragePath,
-  isDirectTradeCategory,
   isDirectTradeCondition,
   isDirectTradeMethod,
   isDirectTradeStatus,
   MAX_DIRECT_TRADE_IMAGES,
+  normalizeDirectTradeCategory,
   type DirectTradeDetail,
   type DirectTradeInquiry,
   type DirectTradeSummary,
@@ -305,9 +304,7 @@ export async function listDirectTradePosts(options?: {
       sellerId: row.seller_id,
       sellerLabel: sellerMap.get(row.seller_id) || row.seller_label?.trim() || "회원",
       title: row.title,
-      category: isDirectTradeCategory(row.category)
-        ? row.category
-        : DIRECT_TRADE_CATEGORIES[4],
+      category: normalizeDirectTradeCategory(row.category),
       itemCondition: isDirectTradeCondition(row.item_condition)
         ? row.item_condition
         : DIRECT_TRADE_CONDITIONS[1],
@@ -460,9 +457,7 @@ export async function getDirectTradeDetail(
     sellerRegionSummary,
     sellerPhone,
     title: row.title,
-    category: isDirectTradeCategory(row.category)
-      ? row.category
-      : DIRECT_TRADE_CATEGORIES[4],
+    category: normalizeDirectTradeCategory(row.category),
     itemCondition: isDirectTradeCondition(row.item_condition)
       ? row.item_condition
       : DIRECT_TRADE_CONDITIONS[1],

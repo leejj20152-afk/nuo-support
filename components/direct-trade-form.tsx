@@ -10,6 +10,8 @@ import {
   DIRECT_TRADE_METHODS,
   MAX_DIRECT_TRADE_IMAGES,
   directTradeConditionHint,
+  isDirectTradeCategory,
+  normalizeDirectTradeCategory,
   type DirectTradeCategory,
   type DirectTradeCondition,
   type DirectTradeMethod,
@@ -45,7 +47,9 @@ export function DirectTradeForm({
 }) {
   const router = useRouter();
   const fileInputId = useId();
+  const categorySelectId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const categorySelectRef = useRef<HTMLSelectElement | null>(null);
   const isEditing = Boolean(initial?.id);
 
   const resolvedDefaultSido =
@@ -56,9 +60,10 @@ export function DirectTradeForm({
         : "서울특별시";
 
   const [title, setTitle] = useState(initial?.title ?? "");
-  const [category, setCategory] = useState<DirectTradeCategory>(
-    initial?.category ?? "POS",
+  const [category, setCategory] = useState<DirectTradeCategory | "">(
+    initial?.category ? normalizeDirectTradeCategory(initial.category) : "",
   );
+  const [categoryError, setCategoryError] = useState<string | null>(null);
   const [itemCondition, setItemCondition] = useState<DirectTradeCondition>(
     initial?.itemCondition ?? "중",
   );
@@ -147,13 +152,71 @@ export function DirectTradeForm({
     setImageUrls((prev) => prev.filter((_, idx) => idx !== index));
   }
 
+  function makePrimaryImage(index: number) {
+    if (index <= 0) return;
+    setImageUrls((prev) => {
+      if (index >= prev.length) return prev;
+      const target = prev[index];
+      return [target, ...prev.filter((_, idx) => idx !== index)];
+    });
+  }
+
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (uploading || pending) return;
     setErrorMessage(null);
 
+    if (!isDirectTradeCategory(category)) {
+      const msg = "카테고리를 선택해 주세요.";
+      setCategoryError(msg);
+      setErrorMessage(msg);
+      categorySelectRef.current?.focus();
+      return;
+    }
+    setCategoryError(null);
+
     const price = isFree ? 0 : Number(priceDigits || "0");
     startTransition(async () => {
+      if (isEditing && initial?.id) {
+        try {
+          const res = await fetch(`/api/market-direct/${initial.id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title,
+              category,
+              itemCondition,
+              isFree,
+              price,
+              sido,
+              sigungu,
+              tradeMethod,
+              description,
+              imageUrls,
+            }),
+          });
+          const json = (await res.json()) as {
+            ok?: boolean;
+            id?: string;
+            message?: string;
+          };
+          if (!res.ok || !json.ok || !json.id) {
+            setErrorMessage(json.message ?? "게시글을 수정하지 못했습니다.");
+            return;
+          }
+          if (onSubmitted) {
+            onSubmitted(json.id);
+          } else {
+            router.push(`/market-direct/${json.id}`);
+          }
+          router.refresh();
+          return;
+        } catch {
+          setErrorMessage("수정 요청 중 네트워크 오류가 발생했습니다.");
+          return;
+        }
+      }
+
       const result = await saveDirectTradePost({
         id: initial?.id,
         title,
@@ -256,7 +319,16 @@ export function DirectTradeForm({
                 <span className="absolute inset-x-1 bottom-1 rounded bg-[#092044]/90 px-1 py-0.5 text-center text-[9px] font-extrabold leading-tight whitespace-nowrap text-[#f5d47a]">
                   대표(썸네일)
                 </span>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => makePrimaryImage(index)}
+                  aria-label={`사진 ${index + 1}을 대표 썸네일로 설정`}
+                  className="absolute inset-x-1 bottom-1 cursor-pointer rounded bg-[#092044]/75 px-1 py-0.5 text-center text-[9px] font-bold leading-tight whitespace-nowrap text-white transition hover:bg-[#092044]"
+                >
+                  대표로 설정
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => removeImage(index)}
@@ -283,29 +355,48 @@ export function DirectTradeForm({
         />
       </Field>
 
-      {/* 3. 카테고리 */}
+      {/* 3. 카테고리 (필수 셀렉트) */}
       <div>
-        <span className="mb-1.5 block text-sm font-bold text-[#092044]">카테고리</span>
-        <div className="flex flex-wrap gap-1.5">
-          {DIRECT_TRADE_CATEGORIES.map((item) => {
-            const active = category === item;
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setCategory(item)}
-                className={`h-9 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
-                  active
-                    ? "border-[#092044] bg-[#092044] text-white"
-                    : "border-[#dfe6ee] bg-white text-[#475569] hover:border-[#cbd5e1]"
-                }`}
-              >
-                {item}
-              </button>
-            );
-          })}
-        </div>
+        <label
+          htmlFor={categorySelectId}
+          className="mb-1.5 flex items-center gap-1 text-sm font-bold text-[#092044]"
+        >
+          <span>카테고리</span>
+          <span className="text-xs font-extrabold text-[#b42318]" aria-hidden="true">
+            *
+          </span>
+        </label>
+        <select
+          id={categorySelectId}
+          ref={categorySelectRef}
+          name="category"
+          required
+          aria-required="true"
+          aria-invalid={Boolean(categoryError)}
+          value={category}
+          onChange={(e) => {
+            const next = e.target.value;
+            setCategory(isDirectTradeCategory(next) ? next : "");
+            if (isDirectTradeCategory(next)) {
+              setCategoryError(null);
+            }
+          }}
+          className={`${inputClass} cursor-pointer ${
+            category === "" ? "text-[#64748b]" : "font-bold text-[#092044]"
+          } ${categoryError ? "border-[#b42318] focus:border-[#b42318]" : ""}`}
+        >
+          <option value="">카테고리를 선택해 주세요</option>
+          {DIRECT_TRADE_CATEGORIES.map((item) => (
+            <option key={item} value={item}>
+              {item}
+            </option>
+          ))}
+        </select>
+        {categoryError ? (
+          <p role="alert" className="mt-1 text-xs font-semibold text-[#b42318]">
+            {categoryError}
+          </p>
+        ) : null}
       </div>
 
       {/* 4. 물품 상태 */}
@@ -338,10 +429,10 @@ export function DirectTradeForm({
         </div>
       </div>
 
-      {/* 5. 희망 가격 / 나눔 */}
+      {/* 5. 가격 / 나눔 */}
       <div>
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="text-sm font-bold text-[#092044]">희망 가격</span>
+          <span className="text-sm font-bold text-[#092044]">가격</span>
           <div className="inline-flex rounded-lg border border-[#dfe6ee] bg-white p-0.5">
             <button
               type="button"
@@ -378,12 +469,13 @@ export function DirectTradeForm({
               type="text"
               inputMode="numeric"
               required={!isFree}
+              aria-label="가격"
               value={priceDigits ? formatWon(Number(priceDigits)) : ""}
               onChange={(e) => {
                 const digits = e.target.value.replace(/\D/g, "").slice(0, 9);
                 setPriceDigits(digits.replace(/^0+/, ""));
               }}
-              placeholder="희망 가격 입력"
+              placeholder="가격 입력"
               className={`${inputClass} pr-9 text-right font-bold tabular-nums`}
             />
             <span className="pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-sm font-bold text-[#5c6d7e]">

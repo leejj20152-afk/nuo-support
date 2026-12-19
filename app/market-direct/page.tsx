@@ -40,6 +40,7 @@ export default async function MarketDirectPage({
     <MarketDirectClient
       posts={listResult.posts}
       currentUserId={session.user?.id ?? null}
+      isAdmin={isAdmin}
       isLoggedIn={Boolean(session.user)}
       approved={approved}
       memberStatus={session.profile?.status ?? null}

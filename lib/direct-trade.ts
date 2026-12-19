@@ -3,13 +3,28 @@ import type { MemberType } from "@/lib/types";
 
 export const DIRECT_TRADE_CATEGORIES = [
   "POS",
-  "단말기",
-  "프린터·스캐너",
-  "케이블·부품",
+  "키오스크",
+  "카드단말기",
+  "프린터",
+  "소모품",
   "기타",
 ] as const;
 
 export type DirectTradeCategory = (typeof DIRECT_TRADE_CATEGORIES)[number];
+
+/** 기존 DB에 저장된 구(레거시) 카테고리 값을 현재 6종 카테고리로 호환 매핑 */
+export const LEGACY_DIRECT_TRADE_CATEGORY_MAP: Record<string, DirectTradeCategory> = {
+  단말기: "카드단말기",
+  "프린터·스캐너": "프린터",
+  "케이블·부품": "소모품",
+};
+
+/** DB 체크 제약이 아직 구 스키마인 환경에서 저장 호환이 필요한 경우의 역매핑 */
+export const LEGACY_DB_CATEGORY_FALLBACK_MAP: Partial<Record<DirectTradeCategory, string>> = {
+  카드단말기: "단말기",
+  프린터: "프린터·스캐너",
+  소모품: "케이블·부품",
+};
 
 export const DIRECT_TRADE_CONDITIONS = ["상", "중", "하"] as const;
 
@@ -85,6 +100,16 @@ export function isDirectTradeCategory(value: unknown): value is DirectTradeCateg
     typeof value === "string" &&
     (DIRECT_TRADE_CATEGORIES as readonly string[]).includes(value)
   );
+}
+
+export function normalizeDirectTradeCategory(value: unknown): DirectTradeCategory {
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (isDirectTradeCategory(trimmed)) return trimmed;
+    const mapped = LEGACY_DIRECT_TRADE_CATEGORY_MAP[trimmed];
+    if (mapped) return mapped;
+  }
+  return "기타";
 }
 
 export function isDirectTradeCondition(value: unknown): value is DirectTradeCondition {
