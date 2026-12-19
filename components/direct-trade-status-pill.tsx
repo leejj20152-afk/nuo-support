@@ -17,14 +17,10 @@ export function DirectTradeStatusPill({
   const tone = overlay
     ? status === "selling"
       ? "border border-[#bfe3dc] bg-[#f2fbf9]/95 text-[#0f6b63] shadow-xs backdrop-blur-[2px]"
-      : status === "reserved"
-        ? "border border-[#c89516]/60 bg-[#fdf8ed]/95 text-[#946c0a] shadow-xs backdrop-blur-[2px]"
-        : "border border-slate-500/40 bg-[#092044]/85 text-white shadow-xs backdrop-blur-[2px]"
+      : "border border-slate-500/40 bg-[#092044]/85 text-white shadow-xs backdrop-blur-[2px]"
     : status === "selling"
       ? "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]"
-      : status === "reserved"
-        ? "border border-[#c89516]/50 bg-[#fdf8ed] text-[#946c0a]"
-        : "border border-slate-300 bg-slate-100 text-slate-500";
+      : "border border-slate-300 bg-slate-100 text-slate-500";
   const sizeClass = compact
     ? "px-2 py-0.5 text-[10px] leading-none"
     : "px-2.5 py-1 text-xs leading-none";

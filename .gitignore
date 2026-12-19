@@ -46,3 +46,8 @@ supabase/.temp
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# local generated previews and artifacts
+/output/
+/.venv-sfx/
+/scripts/__pycache__/

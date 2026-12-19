@@ -3564,7 +3564,7 @@ create table if not exists public.direct_trade_posts (
     coalesce(array_length(image_urls, 1), 0) <= 4
   ),
   constraint direct_trade_posts_status_valid check (
-    status in ('selling', 'reserved', 'sold')
+    status in ('selling', 'sold')
   )
 );
 

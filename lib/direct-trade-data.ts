@@ -6,13 +6,12 @@ import {
   DIRECT_TRADE_CONDITIONS,
   DIRECT_TRADE_METHODS,
   DIRECT_TRADE_SOLD_RETENTION_DAYS,
-  DIRECT_TRADE_STATUSES,
   extractDirectTradeStoragePath,
   isDirectTradeCondition,
   isDirectTradeMethod,
-  isDirectTradeStatus,
   MAX_DIRECT_TRADE_IMAGES,
   normalizeDirectTradeCategory,
+  normalizeDirectTradeStatus,
   type DirectTradeDetail,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
@@ -305,7 +304,7 @@ export async function listDirectTradePosts(options?: {
         : DIRECT_TRADE_METHODS[0],
       thumbnailUrl: images[0] ?? null,
       imageCount: images.length,
-      status: isDirectTradeStatus(row.status) ? row.status : DIRECT_TRADE_STATUSES[0],
+      status: normalizeDirectTradeStatus(row.status),
       completedAt: resolveSoldCompletedAt(row),
       createdAt: row.created_at,
     };
@@ -433,7 +432,7 @@ export async function getDirectTradeDetail(
   const images = Array.isArray(row.image_urls)
     ? row.image_urls.filter(Boolean).slice(0, MAX_DIRECT_TRADE_IMAGES)
     : [];
-  const status = isDirectTradeStatus(row.status) ? row.status : DIRECT_TRADE_STATUSES[0];
+  const status = normalizeDirectTradeStatus(row.status);
 
   const post: DirectTradeDetail = {
     id: row.id,

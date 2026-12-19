@@ -34,7 +34,7 @@ export const DIRECT_TRADE_METHODS = ["직거래", "택배 가능"] as const;
 
 export type DirectTradeMethod = (typeof DIRECT_TRADE_METHODS)[number];
 
-export const DIRECT_TRADE_STATUSES = ["selling", "reserved", "sold"] as const;
+export const DIRECT_TRADE_STATUSES = ["selling", "sold"] as const;
 
 export type DirectTradeStatus = (typeof DIRECT_TRADE_STATUSES)[number];
 
@@ -122,8 +122,13 @@ export function isDirectTradeStatus(value: unknown): value is DirectTradeStatus 
   );
 }
 
+/** 레거시 `reserved` 값은 판매중으로 정규화한다. */
+export function normalizeDirectTradeStatus(value: unknown): DirectTradeStatus {
+  if (value === "sold") return "sold";
+  return "selling";
+}
+
 export function directTradeStatusLabel(status: DirectTradeStatus) {
-  if (status === "reserved") return "예약중";
   if (status === "sold") return "거래완료";
   return "판매중";
 }

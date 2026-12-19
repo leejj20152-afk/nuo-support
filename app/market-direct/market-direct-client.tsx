@@ -100,17 +100,14 @@ export function MarketDirectClient({
 
   const statusCounts = useMemo(() => {
     let selling = 0;
-    let reserved = 0;
     let sold = 0;
     for (const post of statusFilteredBase) {
       if (post.status === "selling") selling += 1;
-      else if (post.status === "reserved") reserved += 1;
       else if (post.status === "sold") sold += 1;
     }
     return {
       all: statusFilteredBase.length,
       selling,
-      reserved,
       sold,
     };
   }, [statusFilteredBase]);
@@ -244,7 +241,6 @@ export function MarketDirectClient({
             >
               <option value="all">전체 ({statusCounts.all})</option>
               <option value="selling">판매중 ({statusCounts.selling})</option>
-              <option value="reserved">예약중 ({statusCounts.reserved})</option>
               <option value="sold">거래완료 ({statusCounts.sold})</option>
             </select>
           </div>

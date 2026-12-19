@@ -123,7 +123,7 @@ export function DirectTradeManagePanel({
           <p className="mb-1.5 text-[11.5px] font-semibold text-[#5c6d7e]">
             거래 상태 변경
           </p>
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-2 gap-1.5">
             {DIRECT_TRADE_STATUSES.map((statusOption) => {
               const active = post.status === statusOption;
               return (
@@ -137,9 +137,7 @@ export function DirectTradeManagePanel({
                     active
                       ? statusOption === "selling"
                         ? "border-[#092044] bg-[#092044] text-white"
-                        : statusOption === "reserved"
-                          ? "border-[#c89516] bg-[#c89516] text-[#092044]"
-                          : "border-slate-600 bg-slate-600 text-white"
+                        : "border-slate-600 bg-slate-600 text-white"
                       : "border-[#dfe6ee] bg-[#f8fafc] text-[#475569] hover:border-[#cbd5e1]"
                   }`}
                 >
