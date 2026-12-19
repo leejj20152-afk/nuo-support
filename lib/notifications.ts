@@ -11,7 +11,7 @@ import {
   COMPLETION_REMINDER_REPEAT_INTERVAL_MS,
   getCompletionReminderTwoHourSlot,
 } from "@/lib/completion-reminder-schedule";
-import { displayLabel, formatBusinessNumber, formatPhone, formatVisit, shortSido } from "@/lib/format";
+import { displayLabel, formatBusinessNumber, formatPhone, formatVisit, shortSido, subjectParticle } from "@/lib/format";
 import { nowKstIso } from "@/lib/kst";
 import { sendPushToProfile, sendPushToProfiles, type PushBroadcastResult } from "@/lib/push";
 import { getJobRatingsByJobIds } from "@/lib/ratings";
@@ -188,7 +188,8 @@ export const COMPLETION_REMINDER_CONTACT_NOTICE =
 
 const RATING_REMINDER_DELAY_HOURS = 24;
 const RATING_REMINDER_DELAY_MS = RATING_REMINDER_DELAY_HOURS * 60 * 60 * 1000;
-const RATING_REMINDER_LOOKBACK_HOURS = 168;
+/** 완료 후 최근 14일 이내 건만 별점 독촉 대상으로 잡아 과거 건 폭탄 발송을 막습니다. */
+const RATING_REMINDER_MAX_AGE_HOURS = 14 * 24;
 const RATING_FALLBACK_REASON_PREFIX = "rating_24h_reminder:";
 
 // 동일 서버 인스턴스 내 동일 의뢰·동일 2시간 슬롯 중복 발송 차단 캐시 (3중 중복 방지 중 2차 계층)
@@ -570,24 +571,37 @@ type RatingReminderTarget = {
  * 작업자가 작업완료 버튼을 누른 시점(completed_at)으로부터 24시간이 경과한 미평가 의뢰의 의뢰자에게
  * 별점 채점 독촉 푸시를 1회 보냅니다.
  * - 이미 별점을 남긴 건(job_ratings 및 폴백 평가 포함)과 이미 독촉 알림을 보낸 건(rating_reminder_sent_at)은 제외됩니다.
+ * - 의뢰자가 관리자여도 의뢰자 본인에게 발송합니다.
+ * - KST 21:00 이상 ~ 익일 09:00 미만에는 선점·발송을 건너뛰고, 야간에 24시간이 지난 건은 09:00 이후 첫 실행에서 발송합니다.
+ * - 최근 14일 이내 완료 건만 대상으로 합니다.
  */
 export async function sendRatingOpenReminders() {
+  const nowMs = Date.now();
+  const windowStatus = checkCompletionReminderWindowKst(nowMs);
+  if (!windowStatus.allowed) {
+    return {
+      ok: true as const,
+      skipped: true as const,
+      skipReason: windowStatus.reason,
+      kstHour: windowStatus.kstHour,
+      claimed: 0,
+      sent: 0,
+    };
+  }
+
   const admin = createAdminClient();
   if (!admin) return { ok: false as const, message: "서비스 롤 키가 설정되지 않았습니다." };
 
-  const nowMs = Date.now();
   const nowIso = nowKstIso();
   const dueBeforeIso = new Date(nowMs - RATING_REMINDER_DELAY_MS).toISOString();
-  const lookbackAfterIso = new Date(
-    nowMs - RATING_REMINDER_DELAY_MS - RATING_REMINDER_LOOKBACK_HOURS * 60 * 60 * 1000,
-  ).toISOString();
+  const lookbackAfterIso = new Date(nowMs - RATING_REMINDER_MAX_AGE_HOURS * 60 * 60 * 1000).toISOString();
 
   let targets: RatingReminderTarget[] = [];
 
   const { data: rpcRows, error: rpcError } = await admin.rpc("claim_rating_24h_reminders", {
     p_delay_hours: RATING_REMINDER_DELAY_HOURS,
     p_limit: 200,
-    p_lookback_hours: RATING_REMINDER_LOOKBACK_HOURS,
+    p_lookback_hours: RATING_REMINDER_MAX_AGE_HOURS,
   });
 
   if (!rpcError) {
@@ -638,6 +652,13 @@ export async function sendRatingOpenReminders() {
         }
 
         for (const candidate of unrated) {
+          const { data: reqProfile } = await admin
+            .from("profiles")
+            .select("withdrawn_at, base_location")
+            .eq("id", candidate.requester_id)
+            .maybeSingle();
+          if (!reqProfile || reqProfile.withdrawn_at || reqProfile.base_location === "탈퇴회원") continue;
+
           const { data: claimed, error: claimErr } = await admin
             .from("jobs")
             .update({ rating_reminder_sent_at: nowIso })
@@ -759,7 +780,64 @@ export async function sendRatingOpenReminders() {
       console.error(`[push:rating24h] 푸시 발송 실패 job=${target.job_id}:`, err);
     }
   }
-  return { ok: true as const, claimed: targets.length, sent };
+  return {
+    ok: true as const,
+    skipped: false as const,
+    kstHour: windowStatus.kstHour,
+    claimed: targets.length,
+    sent,
+  };
+}
+
+/**
+ * 의뢰자가 별점 평가를 저장하면 해당 작업자에게 웹 푸시를 보냅니다.
+ * 실패해도 예외를 던지지 않으므로 별점 저장 결과에는 영향을 주지 않습니다.
+ */
+export async function notifyWorkerOfRatingReceived(jobId: string) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:ratingReceived] 서비스 롤 키가 없어 평점 부여 푸시를 건너뜁니다. job=${jobId}`);
+      return;
+    }
+
+    const { data: job, error: jobError } = await admin
+      .from("jobs")
+      .select("id, requester_id, matched_profile_id, completed_at, status")
+      .eq("id", jobId)
+      .maybeSingle();
+    if (jobError || !job?.matched_profile_id || !job.requester_id) {
+      console.error(`[push:ratingReceived] 대상 의뢰를 찾지 못했습니다. ${jobError?.message ?? jobId}`);
+      return;
+    }
+    if (job.matched_profile_id === job.requester_id) return;
+
+    const { data: requester } = await admin
+      .from("profiles")
+      .select("member_type, company_name, contact_name")
+      .eq("id", job.requester_id)
+      .maybeSingle();
+    const requesterLabel = requester
+      ? displayLabel(
+          requester.member_type as MemberType,
+          requester.company_name ?? "",
+          requester.contact_name ?? "",
+        )
+      : "의뢰자";
+    const particle = subjectParticle(requesterLabel);
+
+    const push = await sendPushToProfile(job.matched_profile_id, {
+      title: "별점 평가가 등록되었습니다",
+      body: `${clip(requesterLabel, 40)}${particle} 평점을 부여했습니다.`,
+      url: `/jobs/${jobId}#job-rating`,
+      tag: `job-rating-received-${jobId}`,
+    });
+    console.info(
+      `[push:ratingReceived] job=${jobId} worker=${job.matched_profile_id} mode=${push.mode} sent=${push.sentCount}`,
+    );
+  } catch (error) {
+    console.error(`[push:ratingReceived] 푸시 발송 실패 job=${jobId}:`, error);
+  }
 }
 
 /**

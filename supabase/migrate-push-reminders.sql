@@ -156,7 +156,7 @@ grant execute on function public.claim_completion_reminders(integer, integer, in
 create or replace function public.claim_rating_24h_reminders(
   p_delay_hours integer default 24,
   p_limit integer default 200,
-  p_lookback_hours integer default 720
+  p_lookback_hours integer default 336
 )
 returns table (
   job_id uuid,
@@ -172,8 +172,14 @@ set search_path = public
 as $$
 declare
   v_delay interval := make_interval(hours => greatest(coalesce(p_delay_hours, 24), 1));
-  v_window interval := make_interval(hours => greatest(coalesce(p_delay_hours, 24) + coalesce(p_lookback_hours, 720), 25));
+  v_max_age interval := make_interval(hours => greatest(coalesce(p_lookback_hours, 336), 24));
+  v_kst_hour integer := extract(hour from (now() at time zone 'Asia/Seoul'))::integer;
 begin
+  -- 별점 독촉 전용 시간대 가드: KST 21:00 이상 ~ 익일 09:00 미만 스킵
+  if v_kst_hour >= 21 or v_kst_hour < 9 then
+    return;
+  end if;
+
   return query
   with candidates as (
     select j.id
@@ -182,9 +188,23 @@ begin
       and j.status <> 'cancelled'
       and j.rating_reminder_sent_at is null
       and j.matched_profile_id is not null
+      and j.requester_id is not null
       and j.completed_at <= now() - v_delay
-      and j.completed_at >= now() - v_window
+      and j.completed_at >= now() - v_max_age
       and not exists (select 1 from public.job_ratings r where r.job_id = j.id)
+      and not exists (
+        select 1
+        from public.point_transactions t
+        where t.job_id = j.id
+          and t.reason like 'worker_rating:%'
+      )
+      and exists (
+        select 1
+        from public.profiles rp
+        where rp.id = j.requester_id
+          and rp.withdrawn_at is null
+          and coalesce(rp.base_location, '') <> '탈퇴회원'
+      )
     order by j.completed_at asc
     limit greatest(least(coalesce(p_limit, 200), 500), 1)
     for update of j skip locked
@@ -194,6 +214,7 @@ begin
     set rating_reminder_sent_at = now()
     from candidates c
     where j.id = c.id
+      and j.rating_reminder_sent_at is null
     returning j.id, j.requester_id, j.sido, j.sigungu, j.work_type, j.matched_profile_id
   )
   select c.id,
@@ -201,14 +222,7 @@ begin
          c.sido::text,
          c.sigungu::text,
          c.work_type::text,
-         coalesce(
-           case
-             when p.member_type = 'freelancer' then '개인 프리랜서' || coalesce('(' || nullif(trim(p.contact_name), '') || ')', '')
-             when p.company_name is not null and trim(p.company_name) <> '' then trim(p.company_name) || coalesce('(' || nullif(trim(p.contact_name), '') || ')', '')
-             else nullif(trim(p.contact_name), '')
-           end,
-           '작업자'
-         )
+         coalesce(public.profile_label(p.member_type, p.company_name, p.contact_name), '작업자')
   from claimed c
   left join public.profiles p on p.id = c.matched_profile_id;
 end;
@@ -218,9 +232,11 @@ revoke all on function public.claim_rating_24h_reminders(integer, integer, integ
 grant execute on function public.claim_rating_24h_reminders(integer, integer, integer) to service_role;
 
 -- 기존 호환 함수(claim_rating_reminders)도 동일하게 completed_at + 24시간 기준으로 통일
+drop function if exists public.claim_rating_reminders(integer, integer);
+
 create or replace function public.claim_rating_reminders(
   p_limit integer default 200,
-  p_lookback_hours integer default 720
+  p_lookback_hours integer default 336
 )
 returns table (
   job_id uuid,

@@ -11,6 +11,7 @@ import {
   notifyJobCancelled,
   notifyJobCompleted,
   notifyJobMatched,
+  notifyWorkerOfRatingReceived,
   notifyJobNotSelected,
   notifyJobOpened,
   type JobOpenedReason,
@@ -227,6 +228,35 @@ async function insertJobRow(
   return { ok: false as const, error: error?.message };
 }
 
+async function ensureJobCompletedAt(jobId: string, workerId: string) {
+  const admin = createAdminClient();
+  const reader = admin ?? (await createClient());
+  const { data: job } = await reader
+    .from("jobs")
+    .select("id, completed_at, status, matched_profile_id")
+    .eq("id", jobId)
+    .maybeSingle();
+
+  if (job?.completed_at) return true;
+  if (!admin) return false;
+  if (!job || job.status !== "matched" || job.matched_profile_id !== workerId) return false;
+
+  const { data: updatedRows, error } = await admin
+    .from("jobs")
+    .update({ completed_at: nowKstIso() })
+    .eq("id", jobId)
+    .eq("status", "matched")
+    .eq("matched_profile_id", workerId)
+    .is("completed_at", null)
+    .select("id, completed_at");
+
+  if (error) {
+    console.error(`[jobs:completeJob] completed_at 보정 실패 job=${jobId}:`, error);
+    return false;
+  }
+  return Boolean(updatedRows?.[0]?.completed_at);
+}
+
 export async function completeJob(jobId: string) {
   const session = await getSessionContext({ includeRegions: false });
   if (!session.user) {
@@ -261,6 +291,11 @@ export async function completeJob(jobId: string) {
     if (!body.ok) {
       return { ok: false as const, message: "수락한 본인만 진행 중인 작업을 완료할 수 있습니다." };
     }
+  }
+
+  const completedAtRecorded = await ensureJobCompletedAt(jobId, session.user.id);
+  if (!completedAtRecorded) {
+    return { ok: false as const, message: "완료 시각을 기록하지 못했습니다. 잠시 후 다시 시도해 주세요." };
   }
 
   try {
@@ -1337,6 +1372,18 @@ export async function submitJobRating(jobId: string, rawScore: number) {
   revalidatePath("/me");
   revalidatePath(`/jobs/${jobId}`);
   revalidatePath(`/jobs/${jobId}/worker`);
+
+  try {
+    after(async () => {
+      try {
+        await notifyWorkerOfRatingReceived(jobId);
+      } catch (notifyError) {
+        console.error(`[jobs:submitJobRating] 평점 부여 푸시 실패 job=${jobId}:`, notifyError);
+      }
+    });
+  } catch (notifyError) {
+    console.error(`[jobs:submitJobRating] 평점 부여 푸시 예약 실패 job=${jobId}:`, notifyError);
+  }
 
   return {
     ok: true as const,

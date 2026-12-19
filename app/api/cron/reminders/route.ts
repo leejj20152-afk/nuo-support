@@ -15,6 +15,7 @@ export const dynamic = "force-dynamic";
  * - type=completion: 예정 일시(visit_at) + 1시간 최초 발송 후 2시간 간격 작업자 완료 독촉 푸시 실행
  *   (Asia/Seoul 기준 21:00 이상 ~ 익일 09:00 미만 야간 스킵, 09:00 이후 20분 주기 크론에서 자동 재개)
  * - type=rating: 작업완료 버튼 클릭 24시간 경과 후 의뢰자 별점 채점 독촉 푸시만 실행
+ *   (Asia/Seoul 기준 21:00 이상 ~ 익일 09:00 미만 야간 스킵, 최근 14일 이내 완료 건만 대상)
  * - 기본(미지정 또는 type=all): 두 리마인더 + 직거래 거래완료 3개월(90일) 경과분 순차 영구 삭제를 함께 실행
  *
  * 인증: CRON_SECRET(Bearer 또는 x-cron-secret 헤더) 또는 관리자 세션
