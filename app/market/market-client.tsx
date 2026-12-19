@@ -33,61 +33,55 @@ export function MarketClient({
   }, [slides, selectedCategory]);
 
   return (
-    <div className="space-y-4 px-4 pt-4">
-      {/* 상단 5대 카테고리 필터 탭 */}
-      <nav
+    <div className="space-y-3.5 px-4 pt-3.5">
+      {/* 상단 카테고리 셀렉트 박스 필터 */}
+      <section
         aria-label="마켓 제휴 배너 카테고리"
-        className="rounded-2xl border border-[#e3eaf0] bg-white p-2.5 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
+        className="rounded-2xl border border-[#e3eaf0] bg-white p-2.5 shadow-[0_1px_6px_rgba(9,32,68,0.03)]"
       >
-        <div className="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory("전체")}
-            className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
-              selectedCategory === "전체"
-                ? "border-[#092044] bg-[#092044] text-white"
-                : "border-[#dfe6ee] bg-[#f8fafc] text-[#475569] hover:border-[#cbd5e1] hover:text-[#092044]"
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="market-category-select"
+            className="shrink-0 border-l-2 border-[#c89516] pl-2 text-xs font-extrabold whitespace-nowrap text-[#092044]"
+          >
+            카테고리
+          </label>
+
+          <select
+            id="market-category-select"
+            aria-label="마켓 제휴 배너 카테고리 선택"
+            value={selectedCategory}
+            onChange={(e) =>
+              setSelectedCategory(e.target.value as AdMarketCategory | "전체")
+            }
+            className={`h-9.5 min-w-0 flex-1 cursor-pointer truncate rounded-xl border px-3 text-[12.5px] font-bold text-[#092044] outline-none transition focus:border-[#c89516] focus:bg-white focus:ring-2 focus:ring-[#c89516]/20 ${
+              selectedCategory !== "전체"
+                ? "border-[#c89516]/75 bg-[#fdf8ed]/60"
+                : "border-[#dfe6ee] bg-[#f8fafc]"
             }`}
           >
-            전체
-            <span
-              className={`text-[10px] font-bold tabular-nums ${
-                selectedCategory === "전체" ? "text-[#f2cc70]" : "text-[#64748b]"
-              }`}
-            >
-              {slides.length}
-            </span>
-          </button>
+            <option value="전체">전체 카테고리 ({slides.length})</option>
+            {AD_MARKET_CATEGORIES.map((category) => {
+              const count = counts.get(category) ?? 0;
+              return (
+                <option key={category} value={category}>
+                  {category} ({count})
+                </option>
+              );
+            })}
+          </select>
 
-          {AD_MARKET_CATEGORIES.map((category) => {
-            const active = selectedCategory === category;
-            const count = counts.get(category) ?? 0;
-            return (
-              <button
-                key={category}
-                type="button"
-                onClick={() => setSelectedCategory(category)}
-                className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border px-3 text-xs font-extrabold transition-colors ${
-                  active
-                    ? "border-[#092044] bg-[#092044] text-white"
-                    : "border-[#dfe6ee] bg-[#f8fafc] text-[#475569] hover:border-[#cbd5e1] hover:text-[#092044]"
-                }`}
-              >
-                {category}
-                {count > 0 ? (
-                  <span
-                    className={`text-[10px] font-bold tabular-nums ${
-                      active ? "text-[#f2cc70]" : "text-[#64748b]"
-                    }`}
-                  >
-                    {count}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+          {selectedCategory !== "전체" ? (
+            <button
+              type="button"
+              onClick={() => setSelectedCategory("전체")}
+              className="inline-flex h-9.5 shrink-0 items-center rounded-xl border border-[#dfe6ee] bg-white px-2.5 text-[11px] font-bold whitespace-nowrap text-[#5c6d7e] transition hover:border-[#c89516]/55 hover:text-[#092044]"
+            >
+              초기화
+            </button>
+          ) : null}
         </div>
-      </nav>
+      </section>
 
       {/* 제휴 업체 홍보 배너 목록 */}
       {filteredSlides.length === 0 ? (

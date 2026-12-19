@@ -71,32 +71,27 @@ export default async function JobsPage({
 
   const headerDescription =
     activeTab === "requested"
-      ? "본인이 등록한 의뢰 목록입니다. 요청중 상태 의뢰는 취소하여 앱에서 완전히 삭제할 수 있습니다."
+      ? "본인이 등록한 의뢰 목록 · 요청중 취소 가능"
       : activeTab === "worked"
-        ? "본인이 작업희망 신청했거나 매칭되어 진행·완료한 작업 목록입니다."
-        : "활동 지역 의뢰 확인·작업희망 신청 및 새 현장 의뢰등록을 진행할 수 있습니다.";
+        ? "작업희망 지원 및 매칭·진행·완료 작업 내역"
+        : "활동 지역 의뢰 확인·지원 및 새 현장 의뢰등록";
 
   return (
-    <div className="min-h-full bg-[#f8fafc] pb-6">
-      <header className="border-b border-[#e5ebf1] bg-white px-5 pt-6 pb-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-xl font-extrabold tracking-tight text-[#092044]">내 의뢰</h1>
-            <p className="mt-1.5 text-sm leading-5 text-[#5c6d7e]">{headerDescription}</p>
-          </div>
-          <JobCreateTrigger
-            isLoggedIn={Boolean(session.user)}
-            approved={approved}
-            isAdmin={Boolean(session.profile?.is_admin)}
-            submissionLocked={submissionLocked}
-            memberStatus={session.profile?.status ?? null}
-            initialOpen={compose === "1"}
-          />
+    <div className="min-h-full bg-[#f8fafc] pb-28">
+      {/* 상단 1줄 컴팩트 헤더 (타이틀 + 한 줄 설명 인라인 배치) */}
+      <header className="border-b border-[#e5ebf1] bg-white px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <h1 className="shrink-0 border-l-2 border-[#c89516] pl-2 text-[17px] font-extrabold leading-none tracking-tight whitespace-nowrap text-[#092044] sm:text-lg">
+            내 의뢰
+          </h1>
+          <p className="min-w-0 truncate whitespace-nowrap text-[11.5px] font-medium leading-none tracking-tight text-[#5c6d7e] sm:text-xs">
+            {headerDescription}
+          </p>
         </div>
       </header>
 
       {showJobsBanner ? (
-        <div className="my-4">
+        <div className="my-3">
           <AdHeroCarousel
             slides={jobsAds.slides}
             canManageAds={canManageAds}
@@ -109,7 +104,7 @@ export default async function JobsPage({
         </div>
       ) : null}
 
-      <div className={showJobsBanner ? "px-4" : "px-4 pt-4"}>
+      <div className={showJobsBanner ? "px-4" : "px-4 pt-3"}>
         <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#dfe6ee] bg-white p-1 shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
           <Tab href="/jobs" active={activeTab === "region"} label="내 지역 의뢰" />
           <Tab
@@ -125,7 +120,7 @@ export default async function JobsPage({
         </div>
       </div>
 
-      <div className="mt-3.5 space-y-3 px-4">
+      <div className="mt-3 space-y-3 px-4">
         {!session.user ? <ApprovalGate status={null} /> : null}
         {session.user && !approved && !isMyActivityTab ? (
           <ApprovalGate status={session.profile?.status ?? "pending"} />
@@ -139,6 +134,19 @@ export default async function JobsPage({
             currentUserId={session.user.id}
           />
         ) : null}
+      </div>
+
+      {/* 하단 5탭 바 위 우하단 고정 '+ 의뢰등록' 액션 버튼 (transform 미사용으로 내부 모달 전체화면 유지) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[calc(4.65rem+env(safe-area-inset-bottom))] mx-auto flex w-full max-w-md justify-end px-4">
+        <JobCreateTrigger
+          isLoggedIn={Boolean(session.user)}
+          approved={approved}
+          isAdmin={Boolean(session.profile?.is_admin)}
+          submissionLocked={submissionLocked}
+          memberStatus={session.profile?.status ?? null}
+          initialOpen={compose === "1"}
+          floating
+        />
       </div>
     </div>
   );
