@@ -33,7 +33,7 @@ export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = [
       {
         href: "/admin/messages",
         title: "관리자 쪽지 · 건의 게시판",
-        description: "회원의 건의·제안·이용문의를 한 줄 게시판으로 확인·답장하고, 특정 승인 회원에게 먼저 쪽지를 발송합니다.",
+        description: "회원의 건의·제안·이용문의를 한 줄 게시판으로 확인·답장하고, 특정 승인 회원 개별 쪽지 및 승인 회원 전체 공지 쪽지를 발송합니다.",
       },
       {
         href: "/admin",

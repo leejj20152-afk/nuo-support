@@ -14,7 +14,6 @@ import {
   MAX_DIRECT_TRADE_IMAGES,
   normalizeDirectTradeCategory,
   type DirectTradeDetail,
-  type DirectTradeInquiry,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
 import { displayLabel, shortSido } from "@/lib/format";
@@ -57,22 +56,11 @@ type RawDirectTradeRow = {
   updated_at?: string;
 };
 
-type RawInquiryRow = {
-  id: string;
-  post_id: string;
-  buyer_id: string;
-  buyer_label: string | null;
-  message: string;
-  offer_price: number | null;
-  created_at: string;
-};
-
 export function isDirectTradeTableMissing(message: string, code?: string) {
   return (
     code === "42P01" ||
     code === "PGRST205" ||
-    message.includes("direct_trade_posts") ||
-    message.includes("direct_trade_inquiries")
+    message.includes("direct_trade_posts")
   );
 }
 
@@ -335,12 +323,11 @@ export async function getDirectTradeDetail(
   },
 ): Promise<{
   post: DirectTradeDetail | null;
-  inquiries: DirectTradeInquiry[];
   schemaReady: boolean;
   error: string | null;
 }> {
   if (!UUID_RE.test(id)) {
-    return { post: null, inquiries: [], schemaReady: true, error: null };
+    return { post: null, schemaReady: true, error: null };
   }
 
   const admin = createAdminClient();
@@ -369,25 +356,24 @@ export async function getDirectTradeDetail(
 
   if (error) {
     if (isDirectTradeTableMissing(error.message, error.code)) {
-      return { post: null, inquiries: [], schemaReady: false, error: null };
+      return { post: null, schemaReady: false, error: null };
     }
     console.error(`[direct-trade] 상세 조회 실패 (${error.message})`);
     return {
       post: null,
-      inquiries: [],
       schemaReady: true,
       error: "직거래 게시글을 불러오지 못했습니다.",
     };
   }
 
   if (!rowData) {
-    return { post: null, inquiries: [], schemaReady: true, error: null };
+    return { post: null, schemaReady: true, error: null };
   }
 
   const row = rowData;
   if (isExpiredSoldRow(row)) {
     triggerOpportunisticDirectTradePurge();
-    return { post: null, inquiries: [], schemaReady: true, error: null };
+    return { post: null, schemaReady: true, error: null };
   }
 
   const isSeller = Boolean(viewer.userId && viewer.userId === row.seller_id);
@@ -476,61 +462,5 @@ export async function getDirectTradeDetail(
     updatedAt: row.updated_at ?? row.created_at,
   };
 
-  let inquiries: DirectTradeInquiry[] = [];
-  if (viewer.userId && (isSeller || viewer.isAdmin || viewer.approved)) {
-    let query = readClient
-      .from("direct_trade_inquiries")
-      .select("id, post_id, buyer_id, buyer_label, message, offer_price, created_at")
-      .eq("post_id", row.id)
-      .order("created_at", { ascending: false })
-      .limit(100);
-
-    if (!isSeller && !viewer.isAdmin) {
-      query = query.eq("buyer_id", viewer.userId);
-    }
-
-    const { data: inquiryRows, error: inquiryError } = await query;
-    if (!inquiryError && Array.isArray(inquiryRows) && inquiryRows.length > 0) {
-      const typedRows = inquiryRows as RawInquiryRow[];
-      const buyerMap = new Map<string, { label: string; phone: string | null }>();
-
-      if (admin) {
-        const buyerIds = Array.from(new Set(typedRows.map((r) => r.buyer_id).filter(Boolean)));
-        if (buyerIds.length > 0) {
-          const { data: buyerProfiles } = await admin
-            .from("profiles")
-            .select("id, member_type, company_name, contact_name, phone")
-            .in("id", buyerIds);
-          for (const bp of (buyerProfiles ?? []) as Array<{
-            id: string;
-            member_type: MemberType;
-            company_name: string;
-            contact_name: string;
-            phone: string;
-          }>) {
-            buyerMap.set(bp.id, {
-              label: displayLabel(bp.member_type, bp.company_name, bp.contact_name),
-              phone: isSeller || viewer.isAdmin ? bp.phone || null : null,
-            });
-          }
-        }
-      }
-
-      inquiries = typedRows.map((ir) => {
-        const enriched = buyerMap.get(ir.buyer_id);
-        return {
-          id: ir.id,
-          postId: ir.post_id,
-          buyerId: ir.buyer_id,
-          buyerLabel: enriched?.label || ir.buyer_label?.trim() || "회원",
-          buyerPhone: enriched?.phone ?? null,
-          message: ir.message,
-          offerPrice: typeof ir.offer_price === "number" ? ir.offer_price : null,
-          createdAt: ir.created_at,
-        };
-      });
-    }
-  }
-
-  return { post, inquiries, schemaReady: true, error: null };
+  return { post, schemaReady: true, error: null };
 }

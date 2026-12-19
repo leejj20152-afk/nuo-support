@@ -12,6 +12,7 @@ export const ADMIN_MESSAGE_CATEGORIES = [
   "제안사항",
   "이용문의",
   "관리자안내",
+  "전체공지",
   "기타",
 ] as const;
 
@@ -37,6 +38,9 @@ export type AdminMessageItem = {
   title: string;
   body: string;
   parentId: string | null;
+  broadcastBatchId: string | null;
+  broadcastRecipientCount?: number | null;
+  broadcastReadCount?: number | null;
   readAt: string | null;
   repliedAt: string | null;
   createdAt: string;
@@ -77,13 +81,19 @@ export function isAdminMessageSenderRole(value: unknown): value is AdminMessageS
 /**
  * 쪽지 상태 판별:
  * - 회원 발송 건(senderRole === 'member'): repliedAt이 있으면 '답변완료', readAt이 있으면 '확인', 없으면 '미확인'
- * - 관리자 발송/답장 건(senderRole === 'admin'): 회원이 읽었으면(readAt) '확인', 아직 안 읽었으면 '미확인'
+ * - 관리자 발송/답장/전체공지 건(senderRole === 'admin'): 회원이 읽었으면(readAt) '확인', 아직 안 읽었으면 '미확인'
  */
 export function resolveAdminMessageStatus(
-  msg: Pick<AdminMessageItem, "senderRole" | "readAt" | "repliedAt">,
+  msg: Pick<
+    AdminMessageItem,
+    "senderRole" | "readAt" | "repliedAt" | "broadcastBatchId" | "broadcastReadCount"
+  >,
 ): AdminMessageStatusBadgeKind {
   if (msg.senderRole === "member" && msg.repliedAt) {
     return "replied";
+  }
+  if (msg.broadcastBatchId && typeof msg.broadcastReadCount === "number") {
+    return msg.broadcastReadCount > 0 ? "read" : "unread";
   }
   if (msg.readAt) {
     return "read";

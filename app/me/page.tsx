@@ -170,7 +170,7 @@ export default async function MePage() {
                 )}
               </div>
               <p className="mt-2 break-keep text-xs leading-5 text-[#5c6d7e]">
-                회원이 보낸 건의·제안·이용문의를 한 줄 게시판으로 확인·답장하고, 승인 회원을 검색해 새 쪽지를 발송합니다.
+                회원이 보낸 건의·제안·이용문의를 한 줄 게시판으로 확인·답장하고, 특정 승인 회원 개별 발송 및 승인 회원 전체 공지 쪽지를 발송합니다.
               </p>
               <div className="mt-3.5 grid grid-cols-2 gap-2">
                 <Link
@@ -185,7 +185,7 @@ export default async function MePage() {
                   prefetch
                   className="flex h-11 items-center justify-center rounded-xl border border-[#c89516]/60 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] active:bg-[#f8edd4]"
                 >
-                  + 회원에게 쪽지 보내기
+                  + 쪽지·전체공지 발송
                 </Link>
               </div>
             </section>

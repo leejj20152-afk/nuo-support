@@ -84,17 +84,6 @@ export type DirectTradeDetail = {
   updatedAt: string;
 };
 
-export type DirectTradeInquiry = {
-  id: string;
-  postId: string;
-  buyerId: string;
-  buyerLabel: string;
-  buyerPhone: string | null;
-  message: string;
-  offerPrice: number | null;
-  createdAt: string;
-};
-
 export function isDirectTradeCategory(value: unknown): value is DirectTradeCategory {
   return (
     typeof value === "string" &&

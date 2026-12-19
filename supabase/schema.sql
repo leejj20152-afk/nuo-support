@@ -3753,6 +3753,7 @@ create table if not exists public.admin_messages (
   title text not null,
   body text not null,
   parent_id uuid references public.admin_messages (id) on delete set null,
+  broadcast_batch_id uuid,
   read_at timestamptz,
   replied_at timestamptz,
   created_at timestamptz not null default now(),
@@ -3760,12 +3761,13 @@ create table if not exists public.admin_messages (
     sender_role in ('member', 'admin')
   ),
   constraint admin_messages_category_valid check (
-    category in ('건의사항', '제안사항', '이용문의', '관리자안내', '기타')
+    category in ('건의사항', '제안사항', '이용문의', '관리자안내', '전체공지', '기타')
   ),
   constraint admin_messages_member_sender_match check (
     (
       sender_role = 'member'
       and sender_profile_id = member_profile_id
+      and broadcast_batch_id is null
       and category in ('건의사항', '제안사항', '이용문의', '기타')
     )
     or (
@@ -3793,6 +3795,10 @@ create index if not exists admin_messages_unread_idx
 create index if not exists admin_messages_parent_idx
   on public.admin_messages (parent_id)
   where parent_id is not null;
+
+create index if not exists admin_messages_broadcast_batch_idx
+  on public.admin_messages (broadcast_batch_id, created_at desc)
+  where broadcast_batch_id is not null;
 
 create or replace function public.mark_admin_message_read(p_message_id uuid)
 returns boolean
@@ -3856,6 +3862,7 @@ create policy admin_messages_insert on public.admin_messages
       and sender_role = 'member'
       and member_profile_id = auth.uid()
       and sender_profile_id = auth.uid()
+      and broadcast_batch_id is null
       and category in ('건의사항', '제안사항', '이용문의', '기타')
       and exists (
         select 1

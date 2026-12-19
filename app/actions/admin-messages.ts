@@ -1,5 +1,6 @@
 "use server";
 
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import {
@@ -8,10 +9,14 @@ import {
   isAdminMessageCategory,
   isMemberMessageCategory,
 } from "@/lib/admin-messages";
-import { isAdminMessagesTableMissing } from "@/lib/admin-messages-data";
+import {
+  isAdminMessagesTableMissing,
+  isMissingBroadcastColumn,
+} from "@/lib/admin-messages-data";
 import { displayLabel } from "@/lib/format";
 import {
   notifyAdminsOfMemberMessage,
+  notifyApprovedMembersOfBroadcastMessage,
   notifyMemberOfAdminMessage,
 } from "@/lib/notifications";
 import { getSessionContext } from "@/lib/session";
@@ -19,6 +24,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 const UUID_RE = /^[0-9a-f-]{36}$/i;
+const BROADCAST_INSERT_CHUNK = 200;
 
 function normalizeTitle(raw: unknown): string {
   if (typeof raw !== "string") return "";
@@ -150,7 +156,7 @@ export async function sendMemberAdminMessage(input: {
 }
 
 /**
- * 관리자 → 특정 회원 신규 쪽지 발송 또는 건의·제안 답장 발송
+ * 관리자 → 특정 회원 1명 개별 신규 쪽지 발송 또는 건의·제안 답장 발송
  * - 오직 관리자(session.profile.is_admin === true)만 호출 가능하며 일반 회원은 원천 차단됩니다.
  */
 export async function sendAdminMessageToMember(input: {
@@ -225,19 +231,40 @@ export async function sendAdminMessageToMember(input: {
   }
 
   const nowIso = new Date().toISOString();
-  const { data: inserted, error } = await supabase
+  let insertCategory = category;
+  let { data: inserted, error } = await supabase
     .from("admin_messages")
     .insert({
       member_profile_id: input.memberProfileId,
       sender_profile_id: session.user.id,
       sender_role: "admin",
-      category,
+      category: insertCategory,
       title,
       body,
       parent_id: parentId,
     })
     .select("id")
     .single();
+
+  // DB 체크 제약이 아직 구 5종(전체공지 미포함)일 경우 관리자안내로 안전 폴백
+  if (error && error.code === "23514" && insertCategory === "전체공지") {
+    insertCategory = "관리자안내";
+    const retry = await supabase
+      .from("admin_messages")
+      .insert({
+        member_profile_id: input.memberProfileId,
+        sender_profile_id: session.user.id,
+        sender_role: "admin",
+        category: insertCategory,
+        title,
+        body,
+        parent_id: parentId,
+      })
+      .select("id")
+      .single();
+    inserted = retry.data;
+    error = retry.error;
+  }
 
   if (error || !inserted) {
     if (error && isAdminMessagesTableMissing(error.message, error.code)) {
@@ -286,6 +313,141 @@ export async function sendAdminMessageToMember(input: {
   revalidatePath("/me");
   revalidatePath("/me/messages");
   return { ok: true as const, id: messageId };
+}
+
+/**
+ * 관리자 → 승인 회원 전체 일괄 공지 쪽지 발송
+ * - 오직 관리자(session.profile.is_admin === true)만 실행 가능합니다.
+ * - 승인 완료(status = 'approved')이고 탈퇴하지 않은 일반 회원 전원에게 동일 broadcast_batch_id로 쪽지를 생성하고,
+ *   전체 대상에게 웹 푸시 알림을 발송합니다.
+ */
+export async function sendAdminBroadcastMessage(input: {
+  category: string;
+  title: string;
+  body: string;
+}) {
+  const session = await getSessionContext({ includeRegions: false });
+  if (!session.user || !session.profile?.is_admin) {
+    return { ok: false as const, message: "관리자만 전체 공지 쪽지를 발송할 수 있습니다." };
+  }
+
+  const category = typeof input.category === "string" ? input.category.trim() : "";
+  if (!isAdminMessageCategory(category)) {
+    return { ok: false as const, message: "분류를 선택해 주세요." };
+  }
+
+  const title = normalizeTitle(input.title);
+  if (title.length < 2 || title.length > ADMIN_MESSAGE_TITLE_MAX) {
+    return {
+      ok: false as const,
+      message: `제목은 2자 이상 ${ADMIN_MESSAGE_TITLE_MAX}자 이하로 입력해 주세요.`,
+    };
+  }
+
+  const body = normalizeBody(input.body);
+  if (body.length < 2 || body.length > ADMIN_MESSAGE_BODY_MAX) {
+    return {
+      ok: false as const,
+      message: `내용은 2자 이상 ${ADMIN_MESSAGE_BODY_MAX.toLocaleString("ko-KR")}자 이하로 입력해 주세요.`,
+    };
+  }
+
+  const supabase = await createClient();
+  const admin = createAdminClient();
+  const queryClient = admin ?? supabase;
+
+  const { data: approvedRows, error: membersError } = await queryClient
+    .from("profiles")
+    .select("id, base_location")
+    .eq("status", "approved")
+    .eq("is_admin", false)
+    .is("withdrawn_at", null);
+
+  if (membersError) {
+    console.error(`[admin-messages] 전체 공지 대상 조회 실패 (${membersError.message})`);
+    return { ok: false as const, message: "승인 회원 목록을 조회하지 못했습니다." };
+  }
+
+  const recipientIds = (approvedRows ?? [])
+    .filter((r) => r.id && r.base_location !== "탈퇴회원")
+    .map((r) => r.id as string);
+
+  if (recipientIds.length === 0) {
+    return { ok: false as const, message: "발송할 승인 회원이 없습니다." };
+  }
+
+  const batchId = randomUUID();
+  const senderId = session.user.id;
+  let effectiveCategory = category;
+  let useBroadcastColumn = true;
+  let insertedCount = 0;
+
+  for (let i = 0; i < recipientIds.length; i += BROADCAST_INSERT_CHUNK) {
+    const chunkIds = recipientIds.slice(i, i + BROADCAST_INSERT_CHUNK);
+    const buildPayload = (cat: string, withBatch: boolean) =>
+      chunkIds.map((memberId) => ({
+        member_profile_id: memberId,
+        sender_profile_id: senderId,
+        sender_role: "admin" as const,
+        category: cat,
+        title,
+        body,
+        ...(withBatch ? { broadcast_batch_id: batchId } : {}),
+      }));
+
+    let { error: chunkErr } = await supabase
+      .from("admin_messages")
+      .insert(buildPayload(effectiveCategory, useBroadcastColumn));
+
+    if (chunkErr && isMissingBroadcastColumn(chunkErr.message, chunkErr.code)) {
+      useBroadcastColumn = false;
+      const retryCol = await supabase
+        .from("admin_messages")
+        .insert(buildPayload(effectiveCategory, false));
+      chunkErr = retryCol.error;
+    }
+
+    if (chunkErr && chunkErr.code === "23514" && effectiveCategory === "전체공지") {
+      effectiveCategory = "관리자안내";
+      const retryCat = await supabase
+        .from("admin_messages")
+        .insert(buildPayload(effectiveCategory, useBroadcastColumn));
+      chunkErr = retryCat.error;
+    }
+
+    if (chunkErr) {
+      if (isAdminMessagesTableMissing(chunkErr.message, chunkErr.code)) {
+        return {
+          ok: false as const,
+          message:
+            "쪽지 테이블이 아직 준비되지 않았습니다. Supabase SQL Editor에서 supabase/migrate-admin-messages.sql을 실행해 주세요.",
+        };
+      }
+      console.error(`[admin-messages] 전체 공지 일괄 발송 실패 (${chunkErr.message})`);
+      return { ok: false as const, message: "전체 공지 쪽지 발송 중 오류가 발생했습니다." };
+    }
+
+    insertedCount += chunkIds.length;
+  }
+
+  after(async () => {
+    await notifyApprovedMembersOfBroadcastMessage({
+      batchId,
+      recipientIds,
+      category,
+      title,
+      body,
+    });
+  });
+
+  revalidatePath("/admin/messages");
+  revalidatePath("/me");
+  revalidatePath("/me/messages");
+  return {
+    ok: true as const,
+    batchId,
+    sentCount: insertedCount,
+  };
 }
 
 /**

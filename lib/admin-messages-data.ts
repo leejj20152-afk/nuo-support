@@ -21,12 +21,15 @@ type RawAdminMessageRow = {
   title: string;
   body: string;
   parent_id: string | null;
+  broadcast_batch_id?: string | null;
   read_at: string | null;
   replied_at: string | null;
   created_at: string;
 };
 
 const MESSAGE_COLUMNS =
+  "id, member_profile_id, sender_profile_id, sender_role, category, title, body, parent_id, broadcast_batch_id, read_at, replied_at, created_at";
+const MESSAGE_COLUMNS_LEGACY =
   "id, member_profile_id, sender_profile_id, sender_role, category, title, body, parent_id, read_at, replied_at, created_at";
 
 export function isAdminMessagesTableMissing(message: string, code?: string) {
@@ -34,6 +37,13 @@ export function isAdminMessagesTableMissing(message: string, code?: string) {
     code === "42P01" ||
     code === "PGRST205" ||
     message.includes("admin_messages")
+  );
+}
+
+export function isMissingBroadcastColumn(message: string, code?: string) {
+  return (
+    (code === "42703" || code === "PGRST204" || message.includes("broadcast_batch_id")) &&
+    message.includes("broadcast_batch_id")
   );
 }
 
@@ -80,6 +90,7 @@ function mapRowToItem(
     title: row.title,
     body: row.body,
     parentId: row.parent_id,
+    broadcastBatchId: row.broadcast_batch_id ?? null,
     readAt: row.read_at,
     repliedAt: row.replied_at,
     createdAt: row.created_at,
@@ -101,12 +112,26 @@ export async function listMemberAdminMessages(
   const supabase = await createClient();
   const safeLimit = Math.min(Math.max(limit, 1), 300);
 
-  const { data, error } = await supabase
+  const primary = await supabase
     .from("admin_messages")
     .select(MESSAGE_COLUMNS)
     .eq("member_profile_id", memberId)
     .order("created_at", { ascending: false })
     .limit(safeLimit);
+
+  let rawData = (primary.data as unknown as RawAdminMessageRow[] | null) ?? null;
+  let error = primary.error;
+
+  if (error && isMissingBroadcastColumn(error.message, error.code)) {
+    const legacy = await supabase
+      .from("admin_messages")
+      .select(MESSAGE_COLUMNS_LEGACY)
+      .eq("member_profile_id", memberId)
+      .order("created_at", { ascending: false })
+      .limit(safeLimit);
+    rawData = (legacy.data as unknown as RawAdminMessageRow[] | null) ?? null;
+    error = legacy.error;
+  }
 
   if (error) {
     if (isAdminMessagesTableMissing(error.message, error.code)) {
@@ -121,7 +146,7 @@ export async function listMemberAdminMessages(
     };
   }
 
-  const rows = (data ?? []) as RawAdminMessageRow[];
+  const rows = rawData ?? [];
   const profileMap = new Map<string, ProfileLite>();
   const messages = rows.map((row) => mapRowToItem(row, profileMap));
   const unreadReceivedCount = messages.filter(
@@ -203,8 +228,9 @@ export async function getAdminMessageUnreadSummary(viewer: {
 
 /**
  * 관리자 전용 전체 쪽지·건의 게시판 목록 및 승인 회원 검색 대상 조회
+ * - 전체 공지 일괄 발송 건(broadcast_batch_id가 같은 행들)은 게시판에서 1줄 대표 항목('승인회원 전체 (N명)')으로 묶어 가독성을 유지합니다.
  */
-export async function listAllAdminMessagesForBoard(limit = 400): Promise<{
+export async function listAllAdminMessagesForBoard(limit = 500): Promise<{
   messages: AdminMessageItem[];
   recipients: AdminRecipientMember[];
   schemaReady: boolean;
@@ -213,9 +239,9 @@ export async function listAllAdminMessagesForBoard(limit = 400): Promise<{
   const admin = createAdminClient();
   const userClient = await createClient();
   const client = admin ?? userClient;
-  const safeLimit = Math.min(Math.max(limit, 1), 500);
+  const safeLimit = Math.min(Math.max(limit, 1), 1500);
 
-  const [msgRes, membersRes] = await Promise.all([
+  const [primaryMsgRes, membersRes] = await Promise.all([
     client
       .from("admin_messages")
       .select(MESSAGE_COLUMNS)
@@ -229,11 +255,24 @@ export async function listAllAdminMessagesForBoard(limit = 400): Promise<{
       .limit(1000),
   ]);
 
-  if (msgRes.error) {
-    if (isAdminMessagesTableMissing(msgRes.error.message, msgRes.error.code)) {
+  let rawData = (primaryMsgRes.data as unknown as RawAdminMessageRow[] | null) ?? null;
+  let msgError = primaryMsgRes.error;
+
+  if (msgError && isMissingBroadcastColumn(msgError.message, msgError.code)) {
+    const legacyMsgRes = await client
+      .from("admin_messages")
+      .select(MESSAGE_COLUMNS_LEGACY)
+      .order("created_at", { ascending: false })
+      .limit(safeLimit);
+    rawData = (legacyMsgRes.data as unknown as RawAdminMessageRow[] | null) ?? null;
+    msgError = legacyMsgRes.error;
+  }
+
+  if (msgError) {
+    if (isAdminMessagesTableMissing(msgError.message, msgError.code)) {
       return { messages: [], recipients: [], schemaReady: false, error: null };
     }
-    console.error(`[admin-messages] 관리자 게시판 조회 실패 (${msgRes.error.message})`);
+    console.error(`[admin-messages] 관리자 게시판 조회 실패 (${msgError.message})`);
     return {
       messages: [],
       recipients: [],
@@ -242,7 +281,7 @@ export async function listAllAdminMessagesForBoard(limit = 400): Promise<{
     };
   }
 
-  const rawRows = (msgRes.data ?? []) as RawAdminMessageRow[];
+  const rawRows = rawData ?? [];
   const profileMap = new Map<string, ProfileLite>();
   const recipients: AdminRecipientMember[] = [];
 
@@ -303,6 +342,37 @@ export async function listAllAdminMessagesForBoard(limit = 400): Promise<{
     }
   }
 
-  const messages = rawRows.map((row) => mapRowToItem(row, profileMap));
+  // broadcast_batch_id 집계 후 동일 일괄 공지는 1줄 대표 행으로 병합
+  const batchStats = new Map<string, { total: number; read: number }>();
+  for (const row of rawRows) {
+    const bId = row.broadcast_batch_id;
+    if (!bId) continue;
+    const prev = batchStats.get(bId) ?? { total: 0, read: 0 };
+    prev.total += 1;
+    if (row.read_at) prev.read += 1;
+    batchStats.set(bId, prev);
+  }
+
+  const seenBatches = new Set<string>();
+  const messages: AdminMessageItem[] = [];
+
+  for (const row of rawRows) {
+    const bId = row.broadcast_batch_id ?? null;
+    if (bId) {
+      if (seenBatches.has(bId)) continue;
+      seenBatches.add(bId);
+      const stats = batchStats.get(bId) ?? { total: 1, read: row.read_at ? 1 : 0 };
+      const mapped = mapRowToItem(row, profileMap);
+      messages.push({
+        ...mapped,
+        memberLabel: `승인회원 전체 (${stats.total}명)`,
+        broadcastRecipientCount: stats.total,
+        broadcastReadCount: stats.read,
+      });
+    } else {
+      messages.push(mapRowToItem(row, profileMap));
+    }
+  }
+
   return { messages, recipients, schemaReady: true, error: null };
 }

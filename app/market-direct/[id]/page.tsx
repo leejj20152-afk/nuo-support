@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { DirectTradeInquiryPanel } from "@/app/market-direct/[id]/direct-trade-inquiry-panel";
 import { DirectTradeManagePanel } from "@/app/market-direct/[id]/direct-trade-manage-panel";
 import { DirectTradePhotoGallery } from "@/app/market-direct/[id]/photo-gallery";
 import { DirectTradeStatusPill } from "@/components/direct-trade-status-pill";
@@ -12,7 +11,7 @@ import {
   formatDirectTradeRegion,
 } from "@/lib/direct-trade";
 import { getDirectTradeDetail } from "@/lib/direct-trade-data";
-import { formatDateDot } from "@/lib/format";
+import { formatDateDot, formatPhone } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "직거래 상세" };
@@ -43,11 +42,16 @@ export default async function MarketDirectDetailPage({
 
   if (!detail.post) notFound();
 
-  const { post, inquiries } = detail;
+  const { post } = detail;
+  const isLoggedIn = Boolean(session.user);
+  const memberStatus = session.profile?.status ?? null;
   const isSeller = Boolean(session.user && session.user.id === post.sellerId);
   const canManage = isSeller || isAdmin;
+  const isSold = post.status === "sold";
   const priceText = formatDirectTradePrice(post.price, post.isFree);
   const regionText = formatDirectTradeRegion(post.sido, post.sigungu);
+  const sellerCleanPhone = post.sellerPhone ? post.sellerPhone.replace(/\D/g, "") : "";
+  const smsPrefill = encodeURIComponent(`[누오서포트 직거래] '${post.title}' 보고 연락드립니다.`);
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8 text-[#122033]">
@@ -71,7 +75,7 @@ export default async function MarketDirectDetailPage({
           imageUrls={post.imageUrls}
           title={post.title}
           category={post.category}
-          isSold={post.status === "sold"}
+          isSold={isSold}
         />
 
         {/* 판매자/관리자 상태 변경 및 수정·삭제 패널 */}
@@ -94,7 +98,7 @@ export default async function MarketDirectDetailPage({
             </div>
             <span className="text-xs font-medium text-[#64748b]">
               등록일 {formatDateDot(post.createdAt)}
-              {post.status === "sold" && post.completedAt
+              {isSold && post.completedAt
                 ? ` · 완료일 ${formatDateDot(post.completedAt)}`
                 : ""}
             </span>
@@ -143,12 +147,13 @@ export default async function MarketDirectDetailPage({
           </div>
         </article>
 
-        {/* 판매자 정보 카드 (기본 노출 범위만 제공) */}
-        <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+        {/* 판매자 정보 및 외부 연락(전화·문자) 전용 카드 (앱 내 회원 간 채팅·문의 없음) */}
+        <section className="space-y-3.5 rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
           <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-            판매자 정보
+            판매자 정보 · 연락하기
           </p>
-          <div className="mt-3 flex items-center justify-between gap-3">
+
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="truncate text-base font-extrabold text-[#092044]">
@@ -165,18 +170,70 @@ export default async function MarketDirectDetailPage({
               </p>
             </div>
           </div>
-        </section>
 
-        {/* 문의 및 거래 제안 패널 */}
-        <DirectTradeInquiryPanel
-          post={post}
-          inquiries={inquiries}
-          isLoggedIn={Boolean(session.user)}
-          approved={approved}
-          memberStatus={session.profile?.status ?? null}
-          isSeller={isSeller}
-          isAdmin={isAdmin}
-        />
+          <div className="border-t border-[#eef2f6] pt-3.5">
+            {isSeller ? (
+              <p className="text-xs leading-5 text-[#5c6d7e]">
+                본인이 등록한 물품입니다. 승인된 구매 희망 회원은 등록된 휴대전화·문자로 외부에서 직접 연락합니다.
+              </p>
+            ) : !isLoggedIn ? (
+              <div>
+                <p className="break-keep text-sm leading-6 text-[#5c6d7e]">
+                  판매자 연락처(전화·문자) 확인은{" "}
+                  <strong className="font-extrabold text-[#092044]">로그인한 승인 회원</strong>만 이용할 수 있습니다.
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <Link
+                    href={`/login?next=/market-direct/${post.id}`}
+                    prefetch
+                    className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
+                  >
+                    로그인
+                  </Link>
+                  <Link
+                    href="/signup"
+                    prefetch
+                    className="flex h-11 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#092044] active:bg-[#f8fafc]"
+                  >
+                    회원가입
+                  </Link>
+                </div>
+              </div>
+            ) : !approved ? (
+              <p className="break-keep text-sm leading-6 text-[#5c6d7e]">
+                {memberStatus === "rejected"
+                  ? "가입 신청이 거절된 계정입니다. 승인된 회원만 판매자 연락처를 확인할 수 있습니다."
+                  : "현재 가입 승인 대기 중입니다. 관리자 승인 완료 후 판매자 전화·문자 연락을 이용할 수 있습니다."}
+              </p>
+            ) : isSold ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs font-semibold text-slate-600">
+                거래가 완료된 물품으로 판매자 연락이 마감되었습니다.
+              </div>
+            ) : sellerCleanPhone ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={`tel:${sellerCleanPhone}`}
+                    className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-xs font-extrabold text-white shadow-[0_2px_8px_rgba(9,32,68,0.14)] active:bg-[#123163]"
+                  >
+                    전화 연락 · {formatPhone(sellerCleanPhone)}
+                  </a>
+                  <a
+                    href={`sms:${sellerCleanPhone}?body=${smsPrefill}`}
+                    className="flex h-11 items-center justify-center rounded-xl border border-[#092044] bg-white text-xs font-extrabold text-[#092044] active:bg-slate-50"
+                  >
+                    문자 메시지 보내기
+                  </a>
+                </div>
+                <p className="text-[11px] leading-4 text-[#64748b]">
+                  거래 문의 및 일정 조율은 외부 전화·문자 메시지로 직접 진행해 주세요.
+                </p>
+              </div>
+            ) : (
+              <p className="text-xs text-[#64748b]">등록된 판매자 연락처가 없습니다.</p>
+            )}
+          </div>
+        </section>
 
         {/* 직거래 유의 안내 */}
         <p className="break-keep rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-2.5 text-[11.5px] leading-5 text-[#5c6d7e]">

@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import {
   markAdminMessageAsRead,
+  sendAdminBroadcastMessage,
   sendAdminMessageToMember,
 } from "@/app/actions/admin-messages";
 import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
-import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
+import { ConfirmModal, Field, Modal, Notice, PrimaryButton, inputClass } from "@/components/ui";
 import {
   ADMIN_MESSAGE_BODY_MAX,
   ADMIN_MESSAGE_CATEGORIES,
@@ -24,6 +25,7 @@ import { formatBusinessNumber, formatDateTime } from "@/lib/format";
 
 type DirectionFilter = "all" | "received" | "sent";
 type StatusFilter = "all" | "unread" | "replied";
+type ComposeTargetMode = "single" | "broadcast";
 
 function compactDateTime(iso: string) {
   const formatted = formatDateTime(iso);
@@ -89,29 +91,35 @@ export function AdminMessagesClient({
   const [replySuccess, setReplySuccess] = useState<string | null>(null);
   const [pendingReply, startReplyTransition] = useTransition();
 
-  // 신규 쪽지 발송 모달 상태 (+ 회원에게 쪽지 보내기)
+  // 신규 쪽지 발송 모달 상태 (특정 승인 회원 1명 개별 발송 / 승인 회원 전체 일괄 공지 발송)
   const [composeOpen, setComposeOpen] = useState(initialComposeOpen);
+  const [targetMode, setTargetMode] = useState<ComposeTargetMode>("single");
   const [memberSearch, setMemberSearch] = useState("");
   const [selectedMemberId, setSelectedMemberId] = useState("");
   const [composeCategory, setComposeCategory] = useState<AdminMessageCategory>("관리자안내");
   const [composeTitle, setComposeTitle] = useState("");
   const [composeBody, setComposeBody] = useState("");
   const [composeError, setComposeError] = useState<string | null>(null);
+  const [broadcastConfirmOpen, setBroadcastConfirmOpen] = useState(false);
+  const [resultNotice, setResultNotice] = useState<{ title: string; body: string } | null>(null);
   const [pendingCompose, startComposeTransition] = useTransition();
 
-  useBodyScrollLock(Boolean(activeId) || composeOpen);
+  useBodyScrollLock(
+    Boolean(activeId) || composeOpen || broadcastConfirmOpen || Boolean(resultNotice),
+  );
 
   useEffect(() => {
     if (!activeId && !composeOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        if (composeOpen) setComposeOpen(false);
+        if (broadcastConfirmOpen) setBroadcastConfirmOpen(false);
+        else if (composeOpen) setComposeOpen(false);
         else setActiveId(null);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeId, composeOpen]);
+  }, [activeId, composeOpen, broadcastConfirmOpen]);
 
   const messages = useMemo(
     () =>
@@ -255,14 +263,25 @@ export function AdminMessagesClient({
     }
   }
 
-  function handleOpenNewCompose(prefillMemberId?: string) {
+  function handleOpenNewCompose(mode: ComposeTargetMode = "single", prefillMemberId?: string) {
     setComposeError(null);
+    setTargetMode(mode);
     setMemberSearch("");
     setSelectedMemberId(prefillMemberId ?? "");
-    setComposeCategory("관리자안내");
+    setComposeCategory(mode === "broadcast" ? "전체공지" : "관리자안내");
     setComposeTitle("");
     setComposeBody("");
     setComposeOpen(true);
+  }
+
+  function handleSwitchTargetMode(nextMode: ComposeTargetMode) {
+    setTargetMode(nextMode);
+    setComposeError(null);
+    if (nextMode === "broadcast" && composeCategory === "관리자안내") {
+      setComposeCategory("전체공지");
+    } else if (nextMode === "single" && composeCategory === "전체공지") {
+      setComposeCategory("관리자안내");
+    }
   }
 
   function handleReplySubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -296,10 +315,44 @@ export function AdminMessagesClient({
     });
   }
 
+  function executeBroadcastSend() {
+    setBroadcastConfirmOpen(false);
+    startComposeTransition(async () => {
+      const res = await sendAdminBroadcastMessage({
+        category: composeCategory,
+        title: composeTitle,
+        body: composeBody,
+      });
+
+      if (!res.ok) {
+        setComposeError(res.message);
+        return;
+      }
+
+      setComposeOpen(false);
+      setComposeTitle("");
+      setComposeBody("");
+      setResultNotice({
+        title: "전체 공지 쪽지 발송 완료",
+        body: `승인 회원 전체 ${res.sentCount}명에게 공지 쪽지와 웹 푸시 알림을 발송했습니다.`,
+      });
+      router.refresh();
+    });
+  }
+
   function handleComposeSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pendingCompose) return;
     setComposeError(null);
+
+    if (targetMode === "broadcast") {
+      if (recipients.length === 0) {
+        setComposeError("현재 발송 가능한 승인 회원이 없습니다.");
+        return;
+      }
+      setBroadcastConfirmOpen(true);
+      return;
+    }
 
     if (!selectedMemberId) {
       setComposeError("쪽지를 받을 승인 회원을 검색해 선택해 주세요.");
@@ -327,6 +380,8 @@ export function AdminMessagesClient({
     });
   }
 
+  const isActiveBroadcast = Boolean(activeMessage?.broadcastBatchId);
+
   return (
     <div>
       {/* 상단 고정 헤더 */}
@@ -352,10 +407,10 @@ export function AdminMessagesClient({
 
           <button
             type="button"
-            onClick={() => handleOpenNewCompose()}
+            onClick={() => handleOpenNewCompose("single")}
             className="inline-flex h-8.5 shrink-0 cursor-pointer items-center rounded-xl bg-[#092044] px-3 text-xs font-extrabold whitespace-nowrap text-white shadow-xs transition hover:bg-[#123163] active:scale-[0.99]"
           >
-            + 회원에게 쪽지 보내기
+            + 쪽지·전체공지 발송
           </button>
         </div>
       </header>
@@ -423,14 +478,14 @@ export function AdminMessagesClient({
           </div>
         </section>
 
-        {/* 컴팩트 1줄 게시판 목록 */}
+        {/* 컴팩트 1줄 게시판 목록: [상태] · [분류] · [업체명/이름] · [제목 1줄] · [일시] */}
         {visibleMessages.length === 0 ? (
           <section className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-10 text-center shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
             <p className="text-sm font-extrabold text-[#092044]">
               조건에 맞는 쪽지·건의 내역이 없습니다.
             </p>
             <p className="mt-1.5 text-xs leading-5 text-[#5c6d7e]">
-              회원이 건의·제안을 보내거나 관리자가 쪽지를 발송하면 이 게시판에 한 줄씩 기록됩니다.
+              회원이 건의·제안을 보내거나 관리자가 개별·전체 공지 쪽지를 발송하면 이 게시판에 한 줄씩 기록됩니다.
             </p>
           </section>
         ) : (
@@ -439,16 +494,22 @@ export function AdminMessagesClient({
               {visibleMessages.map((msg) => {
                 const status = resolveAdminMessageStatus(msg);
                 const isIncoming = msg.senderRole === "member";
+                const isBroadcast = Boolean(msg.broadcastBatchId);
                 const isUnreadIncoming = isIncoming && status === "unread";
 
-                const badgeClass =
-                  status === "replied"
+                const badgeClass = isBroadcast
+                  ? "border border-[#092044]/25 bg-[#092044] text-[#f5d47a]"
+                  : status === "replied"
                     ? "border border-[#bfe3dc] bg-[#f2fbf9] text-[#0f6b63]"
                     : status === "read"
                       ? "border border-slate-300 bg-slate-100 text-slate-600"
                       : isIncoming
                         ? "border border-[#b42318]/30 bg-[#fef5f4] text-[#b42318]"
                         : "border border-[#c89516]/45 bg-[#fdf8ed] text-[#946c0a]";
+
+                const badgeText = isBroadcast
+                  ? `전체공지 ${msg.broadcastReadCount ?? 0}/${msg.broadcastRecipientCount ?? 1}`
+                  : `${isIncoming ? "" : "발신·"}${adminMessageStatusLabel(status)}`;
 
                 return (
                   <li key={msg.id}>
@@ -459,12 +520,11 @@ export function AdminMessagesClient({
                         isUnreadIncoming ? "bg-[#fdf8ed]/60" : ""
                       }`}
                     >
-                      {/* 1. 상태 배지 (미확인/확인/답변완료) */}
+                      {/* 1. 상태 배지 */}
                       <span
                         className={`inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-extrabold leading-none whitespace-nowrap ${badgeClass}`}
                       >
-                        {isIncoming ? "" : "발신·"}
-                        {adminMessageStatusLabel(status)}
+                        {badgeText}
                       </span>
 
                       {/* 2. 분류 */}
@@ -473,7 +533,7 @@ export function AdminMessagesClient({
                       </span>
 
                       {/* 3. 회원 업체명/이름 */}
-                      <span className="max-w-[78px] shrink-0 truncate text-[11px] font-extrabold text-[#092044] sm:max-w-[100px]">
+                      <span className="max-w-[84px] shrink-0 truncate text-[11px] font-extrabold text-[#092044] sm:max-w-[110px]">
                         {msg.memberLabel}
                       </span>
 
@@ -523,7 +583,11 @@ export function AdminMessagesClient({
                 <div className="min-w-0 pr-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-[#092044] px-2 py-0.5 text-[10.5px] font-extrabold text-[#f5d47a]">
-                      {activeMessage.senderRole === "member" ? "회원 수신" : "관리자 발신"}
+                      {isActiveBroadcast
+                        ? "전체 공지 발송"
+                        : activeMessage.senderRole === "member"
+                          ? "회원 수신"
+                          : "관리자 발신"}
                     </span>
                     <span className="rounded-md border border-[#dfe6ee] bg-[#f8fafc] px-2 py-0.5 text-[10.5px] font-bold text-[#475569]">
                       {activeMessage.category}
@@ -540,9 +604,11 @@ export function AdminMessagesClient({
                   </h2>
                   <p className="mt-0.5 text-[11px] font-medium text-[#64748b]">
                     발송일시 {formatDateTime(activeMessage.createdAt)}
-                    {activeMessage.readAt
-                      ? ` · 열람 ${formatDateTime(activeMessage.readAt)}`
-                      : " · 미열람"}
+                    {isActiveBroadcast
+                      ? ` · 열람 ${activeMessage.broadcastReadCount ?? 0}/${activeMessage.broadcastRecipientCount ?? 1}명`
+                      : activeMessage.readAt
+                        ? ` · 열람 ${formatDateTime(activeMessage.readAt)}`
+                        : " · 미열람"}
                     {activeMessage.repliedAt
                       ? ` · 답변완료 ${formatDateTime(activeMessage.repliedAt)}`
                       : ""}
@@ -604,90 +670,100 @@ export function AdminMessagesClient({
                   </div>
                 ) : null}
 
-                {/* 해당 회원에게 즉시 답장 폼 */}
-                <form
-                  onSubmit={handleReplySubmit}
-                  className="space-y-3 rounded-2xl border border-[#c89516]/45 bg-white p-4"
-                >
-                  <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
-                    {activeMessage.memberLabel} 님에게 답장 보내기
-                  </p>
-
-                  {replyError ? <Notice tone="danger">{replyError}</Notice> : null}
-                  {replySuccess ? <Notice tone="ok">{replySuccess}</Notice> : null}
-
-                  <div>
-                    <label
-                      htmlFor={replyCategoryId}
-                      className="mb-1 block text-xs font-bold text-[#092044]"
-                    >
-                      분류
-                    </label>
-                    <select
-                      id={replyCategoryId}
-                      value={replyCategory}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (isAdminMessageCategory(val)) setReplyCategory(val);
-                      }}
-                      className="h-10 w-full cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 text-sm font-bold text-[#092044] outline-none focus:border-[#092044] focus:bg-white"
-                    >
-                      {ADMIN_MESSAGE_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
+                {/* 개별 쪽지인 경우에만 해당 회원 1:1 즉시 답장 폼 노출 */}
+                {isActiveBroadcast ? (
+                  <div className="rounded-2xl border border-[#dfe6ee] bg-white p-4 text-xs leading-5 text-[#5c6d7e]">
+                    승인 회원 전체({activeMessage.broadcastRecipientCount ?? 0}명)에게 일괄 발송된 공지 쪽지입니다. 현재{" "}
+                    <strong className="font-extrabold text-[#092044]">
+                      {activeMessage.broadcastReadCount ?? 0}명
+                    </strong>
+                    이 열람했습니다.
                   </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-[#092044]">
-                      답장 제목 (최대 {ADMIN_MESSAGE_TITLE_MAX}자)
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      minLength={2}
-                      maxLength={ADMIN_MESSAGE_TITLE_MAX}
-                      value={replyTitle}
-                      onChange={(e) => setReplyTitle(e.target.value)}
-                      placeholder="답장 제목 입력"
-                      className="h-10 w-full rounded-xl border border-[#dfe6ee] bg-white px-3 text-sm text-[#122033] outline-none focus:border-[#092044]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-[#092044]">
-                      답장 내용 ({replyBody.length.toLocaleString("ko-KR")}/
-                      {ADMIN_MESSAGE_BODY_MAX.toLocaleString("ko-KR")}자)
-                    </label>
-                    <textarea
-                      required
-                      rows={4}
-                      minLength={2}
-                      maxLength={ADMIN_MESSAGE_BODY_MAX}
-                      value={replyBody}
-                      onChange={(e) => setReplyBody(e.target.value)}
-                      placeholder="회원에게 전달할 답변 내용을 입력해 주세요."
-                      className="w-full resize-y rounded-xl border border-[#dfe6ee] bg-white px-3 py-2.5 text-sm leading-6 text-[#122033] outline-none focus:border-[#092044]"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={pendingReply}
-                    className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white transition hover:bg-[#123163] disabled:opacity-50"
+                ) : (
+                  <form
+                    onSubmit={handleReplySubmit}
+                    className="space-y-3 rounded-2xl border border-[#c89516]/45 bg-white p-4"
                   >
-                    {pendingReply ? "답장 발송 중..." : "답장 쪽지 전송"}
-                  </button>
-                </form>
+                    <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                      {activeMessage.memberLabel} 님에게 답장 보내기
+                    </p>
+
+                    {replyError ? <Notice tone="danger">{replyError}</Notice> : null}
+                    {replySuccess ? <Notice tone="ok">{replySuccess}</Notice> : null}
+
+                    <div>
+                      <label
+                        htmlFor={replyCategoryId}
+                        className="mb-1 block text-xs font-bold text-[#092044]"
+                      >
+                        분류
+                      </label>
+                      <select
+                        id={replyCategoryId}
+                        value={replyCategory}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (isAdminMessageCategory(val)) setReplyCategory(val);
+                        }}
+                        className="h-10 w-full cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 text-sm font-bold text-[#092044] outline-none focus:border-[#092044] focus:bg-white"
+                      >
+                        {ADMIN_MESSAGE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#092044]">
+                        답장 제목 (최대 {ADMIN_MESSAGE_TITLE_MAX}자)
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        maxLength={ADMIN_MESSAGE_TITLE_MAX}
+                        value={replyTitle}
+                        onChange={(e) => setReplyTitle(e.target.value)}
+                        placeholder="답장 제목 입력"
+                        className="h-10 w-full rounded-xl border border-[#dfe6ee] bg-white px-3 text-sm text-[#122033] outline-none focus:border-[#092044]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#092044]">
+                        답장 내용 ({replyBody.length.toLocaleString("ko-KR")}/
+                        {ADMIN_MESSAGE_BODY_MAX.toLocaleString("ko-KR")}자)
+                      </label>
+                      <textarea
+                        required
+                        rows={4}
+                        minLength={2}
+                        maxLength={ADMIN_MESSAGE_BODY_MAX}
+                        value={replyBody}
+                        onChange={(e) => setReplyBody(e.target.value)}
+                        placeholder="회원에게 전달할 답변 내용을 입력해 주세요."
+                        className="w-full resize-y rounded-xl border border-[#dfe6ee] bg-white px-3 py-2.5 text-sm leading-6 text-[#122033] outline-none focus:border-[#092044]"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={pendingReply}
+                      className="flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white transition hover:bg-[#123163] disabled:opacity-50"
+                    >
+                      {pendingReply ? "답장 발송 중..." : "답장 쪽지 전송"}
+                    </button>
+                  </form>
+                )}
               </div>
             </div>
           </div>
         </ModalPortal>
       ) : null}
 
-      {/* + 회원에게 쪽지 보내기 모달 (ModalPortal, 승인 회원 검색·선택) */}
+      {/* + 쪽지·전체공지 발송 모달 (특정 승인 회원 1명 개별 발송 / 승인 회원 전체 일괄 공지 발송) */}
       {composeOpen ? (
         <ModalPortal>
           <div className="pointer-events-auto fixed inset-0 z-[110] flex items-end justify-center sm:items-center sm:p-4">
@@ -708,13 +784,15 @@ export function AdminMessagesClient({
               <div className="flex shrink-0 items-center justify-between border-b border-[#e3eaf0] bg-white px-5 py-4">
                 <div>
                   <p className="text-[11px] font-extrabold tracking-tight text-[#c89516]">
-                    NUO SUPPORT · 관리자 발송
+                    NUO SUPPORT · 관리자 쪽지 발송
                   </p>
                   <h2
                     id="admin-msg-compose-title"
                     className="mt-0.5 text-base font-extrabold text-[#092044]"
                   >
-                    회원에게 쪽지 보내기
+                    {targetMode === "broadcast"
+                      ? "승인 회원 전체 공지 쪽지 발송"
+                      : "특정 회원 개별 쪽지 발송"}
                   </h2>
                 </div>
 
@@ -734,71 +812,113 @@ export function AdminMessagesClient({
               >
                 {composeError ? <Notice tone="danger">{composeError}</Notice> : null}
 
-                {/* 1. 승인 회원 검색 및 선택 */}
-                <div className="space-y-2">
-                  <span className="block text-sm font-bold text-[#092044]">
-                    수신 회원 검색·선택 <span className="text-xs text-[#b42318]">*</span>
+                {/* 0. 발송 대상 모드 선택 (개별 회원 1명 / 승인 회원 전체 공지) */}
+                <div>
+                  <span className="mb-1.5 block text-sm font-bold text-[#092044]">
+                    발송 대상 선택
                   </span>
-
-                  {selectedRecipient ? (
-                    <div className="flex items-center justify-between gap-2 rounded-xl border border-[#092044] bg-[#fdf8ed] px-3.5 py-2.5">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-extrabold text-[#092044]">
-                          {selectedRecipient.label}
-                        </p>
-                        {selectedRecipient.businessNumber ? (
-                          <p className="text-[11px] text-[#7a5608]">
-                            사업자번호 {formatBusinessNumber(selectedRecipient.businessNumber)}
-                          </p>
-                        ) : null}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMemberId("")}
-                        className="shrink-0 cursor-pointer rounded-lg border border-[#c89516]/50 bg-white px-2.5 py-1 text-xs font-bold text-[#092044]"
-                      >
-                        변경
-                      </button>
-                    </div>
-                  ) : (
-                    <>
-                      <input
-                        type="search"
-                        value={memberSearch}
-                        onChange={(e) => setMemberSearch(e.target.value)}
-                        placeholder="업체명·담당자 이름·사업자번호 검색"
-                        aria-label="수신 회원 검색"
-                        className={inputClass}
-                      />
-
-                      <div className="max-h-40 overflow-y-auto rounded-xl border border-[#dfe6ee] bg-white divide-y divide-[#eef2f6]">
-                        {filteredRecipients.length === 0 ? (
-                          <p className="px-3.5 py-3 text-xs text-[#64748b]">
-                            검색 조건에 맞는 승인 회원이 없습니다.
-                          </p>
-                        ) : (
-                          filteredRecipients.map((r) => (
-                            <button
-                              key={r.id}
-                              type="button"
-                              onClick={() => setSelectedMemberId(r.id)}
-                              className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition hover:bg-[#f8fafc] active:bg-slate-100"
-                            >
-                              <span className="truncate font-extrabold text-[#092044]">
-                                {r.label}
-                              </span>
-                              {r.businessNumber ? (
-                                <span className="shrink-0 text-[11px] tabular-nums text-[#64748b]">
-                                  {formatBusinessNumber(r.businessNumber)}
-                                </span>
-                              ) : null}
-                            </button>
-                          ))
-                        )}
-                      </div>
-                    </>
-                  )}
+                  <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#dfe6ee] bg-white p-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchTargetMode("single")}
+                      className={`flex h-10 cursor-pointer items-center justify-center rounded-lg text-xs font-extrabold transition ${
+                        targetMode === "single"
+                          ? "bg-[#092044] text-white shadow-xs"
+                          : "text-[#5c6d7e] hover:text-[#092044]"
+                      }`}
+                    >
+                      특정 회원 1명 개별 발송
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSwitchTargetMode("broadcast")}
+                      className={`flex h-10 cursor-pointer items-center justify-center rounded-lg text-xs font-extrabold transition ${
+                        targetMode === "broadcast"
+                          ? "bg-[#c89516] text-white shadow-xs"
+                          : "text-[#5c6d7e] hover:text-[#092044]"
+                      }`}
+                    >
+                      승인 회원 전체 공지 ({recipients.length}명)
+                    </button>
+                  </div>
                 </div>
+
+                {/* 1. 수신 대상 설정 */}
+                {targetMode === "broadcast" ? (
+                  <div className="rounded-2xl border border-[#c89516]/50 bg-[#fdf8ed] p-3.5 text-xs leading-5 text-[#7a5608]">
+                    <p className="font-extrabold text-[#092044]">
+                      수신 대상: 승인 완료 일반 회원 전체 ({recipients.length}명)
+                    </p>
+                    <p className="mt-1 break-keep">
+                      각 회원의 &lsquo;내 정보 → 관리자 쪽지함&rsquo;으로 공지 쪽지가 일괄 발송되며, 알림을 허용한 모든 승인 회원 기기로 웹 푸시가 전달됩니다.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    <span className="block text-sm font-bold text-[#092044]">
+                      수신 회원 검색·선택 <span className="text-xs text-[#b42318]">*</span>
+                    </span>
+
+                    {selectedRecipient ? (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-[#092044] bg-[#fdf8ed] px-3.5 py-2.5">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-extrabold text-[#092044]">
+                            {selectedRecipient.label}
+                          </p>
+                          {selectedRecipient.businessNumber ? (
+                            <p className="text-[11px] text-[#7a5608]">
+                              사업자번호 {formatBusinessNumber(selectedRecipient.businessNumber)}
+                            </p>
+                          ) : null}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedMemberId("")}
+                          className="shrink-0 cursor-pointer rounded-lg border border-[#c89516]/50 bg-white px-2.5 py-1 text-xs font-bold text-[#092044]"
+                        >
+                          변경
+                        </button>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          type="search"
+                          value={memberSearch}
+                          onChange={(e) => setMemberSearch(e.target.value)}
+                          placeholder="업체명·담당자 이름·사업자번호 검색"
+                          aria-label="수신 회원 검색"
+                          className={inputClass}
+                        />
+
+                        <div className="max-h-40 overflow-y-auto divide-y divide-[#eef2f6] rounded-xl border border-[#dfe6ee] bg-white">
+                          {filteredRecipients.length === 0 ? (
+                            <p className="px-3.5 py-3 text-xs text-[#64748b]">
+                              검색 조건에 맞는 승인 회원이 없습니다.
+                            </p>
+                          ) : (
+                            filteredRecipients.map((r) => (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => setSelectedMemberId(r.id)}
+                                className="flex w-full cursor-pointer items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition hover:bg-[#f8fafc] active:bg-slate-100"
+                              >
+                                <span className="truncate font-extrabold text-[#092044]">
+                                  {r.label}
+                                </span>
+                                {r.businessNumber ? (
+                                  <span className="shrink-0 text-[11px] tabular-nums text-[#64748b]">
+                                    {formatBusinessNumber(r.businessNumber)}
+                                  </span>
+                                ) : null}
+                              </button>
+                            ))
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )}
 
                 {/* 2. 분류 */}
                 <div>
@@ -835,7 +955,11 @@ export function AdminMessagesClient({
                     maxLength={ADMIN_MESSAGE_TITLE_MAX}
                     value={composeTitle}
                     onChange={(e) => setComposeTitle(e.target.value)}
-                    placeholder="제목을 입력해 주세요"
+                    placeholder={
+                      targetMode === "broadcast"
+                        ? "전체 공지 제목을 입력해 주세요"
+                        : "제목을 입력해 주세요"
+                    }
                     className={inputClass}
                   />
                 </Field>
@@ -843,7 +967,11 @@ export function AdminMessagesClient({
                 {/* 4. 본문 */}
                 <Field
                   label={`내용 (${composeBody.length.toLocaleString("ko-KR")}/${ADMIN_MESSAGE_BODY_MAX.toLocaleString("ko-KR")}자)`}
-                  hint="해당 회원에게만 비공개 쪽지로 전달되며 웹 푸시 알림이 발송됩니다."
+                  hint={
+                    targetMode === "broadcast"
+                      ? `승인 완료 일반 회원 전체(${recipients.length}명)에게 일괄 발송되며 웹 푸시 알림이 함께 전달됩니다.`
+                      : "선택한 회원 1명에게만 비공개 쪽지로 전달되며 웹 푸시 알림이 발송됩니다."
+                  }
                 >
                   <textarea
                     required
@@ -858,12 +986,36 @@ export function AdminMessagesClient({
                 </Field>
 
                 <PrimaryButton type="submit" pending={pendingCompose}>
-                  회원에게 쪽지 발송하기
+                  {targetMode === "broadcast"
+                    ? `승인 회원 전체(${recipients.length}명)에게 공지 발송`
+                    : "선택한 회원에게 쪽지 발송"}
                 </PrimaryButton>
               </form>
             </div>
           </div>
         </ModalPortal>
+      ) : null}
+
+      {/* 전체 공지 발송 최종 확인 모달 */}
+      {broadcastConfirmOpen ? (
+        <ConfirmModal
+          title="승인 회원 전체 공지 쪽지 발송"
+          body={`현재 승인 완료된 일반 회원 전체(${recipients.length}명)에게 '${composeTitle.trim()}' 공지 쪽지와 웹 푸시 알림을 일괄 발송하시겠습니까?`}
+          confirmLabel={`${recipients.length}명 일괄 발송`}
+          cancelLabel="취소"
+          pending={pendingCompose}
+          onConfirm={executeBroadcastSend}
+          onCancel={() => setBroadcastConfirmOpen(false)}
+        />
+      ) : null}
+
+      {resultNotice ? (
+        <Modal
+          title={resultNotice.title}
+          body={resultNotice.body}
+          actionLabel="확인"
+          onClose={() => setResultNotice(null)}
+        />
       ) : null}
     </div>
   );

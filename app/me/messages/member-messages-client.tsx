@@ -322,8 +322,12 @@ export function MemberMessagesClient({
                       >
                         {isFromAdmin
                           ? isUnreadIncoming
-                            ? "관리자·미확인"
-                            : "관리자 쪽지"
+                            ? msg.broadcastBatchId
+                              ? "공지·미확인"
+                              : "관리자·미확인"
+                            : msg.broadcastBatchId
+                              ? "관리자 공지"
+                              : "관리자 쪽지"
                           : adminMessageStatusLabel(status)}
                       </span>
 
@@ -376,7 +380,11 @@ export function MemberMessagesClient({
                 <div className="min-w-0 pr-2">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-[#092044] px-2 py-0.5 text-[10.5px] font-extrabold text-[#f5d47a]">
-                      {activeMessage.senderRole === "admin" ? "관리자 발송" : "내가 보낸 쪽지"}
+                      {activeMessage.senderRole === "admin"
+                        ? activeMessage.broadcastBatchId
+                          ? "관리자 전체 공지"
+                          : "관리자 발송"
+                        : "내가 보낸 쪽지"}
                     </span>
                     <span className="rounded-md border border-[#dfe6ee] bg-[#f8fafc] px-2 py-0.5 text-[10.5px] font-bold text-[#475569]">
                       {activeMessage.category}

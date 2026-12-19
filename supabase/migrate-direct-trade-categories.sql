@@ -37,4 +37,18 @@ create policy direct_trade_posts_update on public.direct_trade_posts
     or (seller_id = auth.uid() and public.is_approved_member(auth.uid()))
   );
 
+-- 기존 직거래 회원 간 앱 내 문의·가격제안(direct_trade_inquiries) 기능 비활성화:
+-- 판매자 연락은 외부 전화·문자만 유지하고 회원 간 앱 내 소통 경로를 차단합니다.
+do $$
+begin
+  if to_regclass('public.direct_trade_inquiries') is not null then
+    alter table public.direct_trade_inquiries enable row level security;
+    drop policy if exists direct_trade_inquiries_select on public.direct_trade_inquiries;
+    drop policy if exists direct_trade_inquiries_insert on public.direct_trade_inquiries;
+    drop policy if exists direct_trade_inquiries_delete on public.direct_trade_inquiries;
+    revoke all on public.direct_trade_inquiries from anon, authenticated;
+  end if;
+end;
+$$;
+
 notify pgrst, 'reload schema';

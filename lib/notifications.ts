@@ -1226,3 +1226,39 @@ export async function notifyMemberOfAdminMessage(input: {
     console.error(`[push:memberAdminMsg] 회원 푸시 발송 실패 msg=${input.messageId}:`, error);
   }
 }
+
+/**
+ * 관리자가 승인 회원 전체에게 일괄 공지 쪽지를 보내면 수신 대상 승인 회원 전원에게 웹 푸시를 발송합니다.
+ * 클릭 시 내 정보의 관리자 쪽지함(/me/messages)으로 이동합니다.
+ */
+export async function notifyApprovedMembersOfBroadcastMessage(input: {
+  batchId: string;
+  recipientIds: string[];
+  category: string;
+  title: string;
+  body: string;
+}) {
+  try {
+    if (input.recipientIds.length === 0) return;
+    const cleanTitle = clip(input.title, 60);
+    const cleanBody = clip(input.body, 70);
+    const result = await sendPushToProfiles(
+      input.recipientIds,
+      {
+        title: `관리자 전체 공지 · ${input.category}`,
+        body: `${cleanTitle}\n${cleanBody}`,
+        url: "/me/messages",
+        tag: `admin-msg-broadcast-${input.batchId}`,
+      },
+      {
+        dedupeKey: `admin-msg-broadcast:${input.batchId}`,
+        logLabel: `adminMsgBroadcast:${input.batchId}`,
+      },
+    );
+    console.info(
+      `[push:adminBroadcastMsg] batch=${input.batchId} target=${result.targetCount} sent=${result.sentCount}`,
+    );
+  } catch (error) {
+    console.error(`[push:adminBroadcastMsg] 전체 공지 푸시 발송 실패 batch=${input.batchId}:`, error);
+  }
+}
