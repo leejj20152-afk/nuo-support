@@ -21,6 +21,7 @@ function isActive(href: string, pathname: string) {
     return pathname === "/market-direct" || pathname.startsWith("/market-direct/");
   }
   if (href === "/market") return pathname === "/market" || pathname.startsWith("/ads/");
+  if (href === "/me") return pathname === "/me" || pathname.startsWith("/me/");
   return pathname === href;
 }
 

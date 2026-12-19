@@ -12,6 +12,7 @@ import { SetupGuide } from "@/components/setup-guide";
 import { WorkerRatingBadge } from "@/components/star-rating";
 import { Notice, PageHeader, StatusPill } from "@/components/ui";
 import { ADMIN_MENU_GROUPS } from "@/lib/admin-menu";
+import { getAdminMessageUnreadSummary } from "@/lib/admin-messages-data";
 import { getMyAdPermission } from "@/lib/ads";
 import {
   getProfileActivitySchedule,
@@ -73,8 +74,16 @@ export default async function MePage() {
   }
 
   const profile = session.profile;
-  const [adPerm, requestedResult, workedResult, myRatingStats, activitySchedule, ownedCrew, myCrew] =
-    await Promise.all([
+  const [
+    adPerm,
+    requestedResult,
+    workedResult,
+    myRatingStats,
+    activitySchedule,
+    ownedCrew,
+    myCrew,
+    messageSummary,
+  ] = await Promise.all([
     profile && !profile.is_admin ? getMyAdPermission(session.user.id) : Promise.resolve(null),
     listMyRequestedJobs(session.user.id, 100),
     listMyWorkedJobs(session.user.id, 100),
@@ -82,6 +91,12 @@ export default async function MePage() {
     getProfileActivitySchedule(session.user.id),
     profile?.business_number ? listCrewForOwner(session.user.id) : Promise.resolve([]),
     listCrewForMember(session.user.id),
+    profile
+      ? getAdminMessageUnreadSummary({
+          userId: session.user.id,
+          isAdmin: profile.is_admin,
+        })
+      : Promise.resolve({ unreadCount: 0, totalCount: 0, schemaReady: true }),
   ]);
 
   return (
@@ -136,6 +151,82 @@ export default async function MePage() {
 
           {/* 새 의뢰·작업희망·매칭 알림은 모두 앱 푸시로 전달되므로 알림 허용을 가장 먼저 확인하도록 상단에 배치 */}
           <PushNotificationCard />
+
+          {/* 건의·제안 / 관리자 쪽지함 (일반 회원) 또는 관리자 쪽지·건의 게시판 (관리자) */}
+          {profile.is_admin ? (
+            <section className="rounded-2xl border border-[#c89516]/45 bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                  관리자 쪽지 · 건의 게시판
+                </h3>
+                {messageSummary.unreadCount > 0 ? (
+                  <span className="inline-flex items-center rounded-full bg-[#b42318] px-2.5 py-0.5 text-xs font-extrabold text-white">
+                    미확인 {messageSummary.unreadCount}건
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-0.5 text-xs font-bold text-[#5c6d7e]">
+                    누적 {messageSummary.totalCount}건
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 break-keep text-xs leading-5 text-[#5c6d7e]">
+                회원이 보낸 건의·제안·이용문의를 한 줄 게시판으로 확인·답장하고, 승인 회원을 검색해 새 쪽지를 발송합니다.
+              </p>
+              <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <Link
+                  href="/admin/messages"
+                  prefetch
+                  className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-xs font-extrabold text-white active:bg-[#123163]"
+                >
+                  관리자 쪽지·건의 게시판
+                </Link>
+                <Link
+                  href="/admin/messages?compose=1"
+                  prefetch
+                  className="flex h-11 items-center justify-center rounded-xl border border-[#c89516]/60 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] active:bg-[#f8edd4]"
+                >
+                  + 회원에게 쪽지 보내기
+                </Link>
+              </div>
+            </section>
+          ) : (
+            <section className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">
+                  건의·제안 / 관리자 쪽지함
+                </h3>
+                {messageSummary.unreadCount > 0 ? (
+                  <span className="inline-flex items-center rounded-full bg-[#b42318] px-2.5 py-0.5 text-xs font-extrabold text-white">
+                    미확인 {messageSummary.unreadCount}건
+                  </span>
+                ) : (
+                  <span className="rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-0.5 text-xs font-bold text-[#5c6d7e]">
+                    쪽지 {messageSummary.totalCount}건
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 break-keep text-xs leading-5 text-[#5c6d7e]">
+                서비스 개선 건의, 제안사항, 이용 문의를 관리자에게 1:1 텍스트 쪽지로 보내고 답변을 확인할 수 있습니다.
+              </p>
+              <div className="mt-3.5 grid grid-cols-2 gap-2">
+                <Link
+                  href="/me/messages"
+                  prefetch
+                  className="flex h-11 items-center justify-center rounded-xl bg-[#092044] text-xs font-extrabold text-white active:bg-[#123163]"
+                >
+                  관리자 쪽지함 열기
+                  {messageSummary.unreadCount > 0 ? ` (${messageSummary.unreadCount})` : ""}
+                </Link>
+                <Link
+                  href="/me/messages?compose=1"
+                  prefetch
+                  className="flex h-11 items-center justify-center rounded-xl border border-[#c89516]/60 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] active:bg-[#f8edd4]"
+                >
+                  + 건의·제안 보내기
+                </Link>
+              </div>
+            </section>
+          )}
 
           <CrewManager owned={ownedCrew} mine={myCrew} />
 

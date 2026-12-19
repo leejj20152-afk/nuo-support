@@ -3740,3 +3740,143 @@ create policy direct_trade_media_auth_delete on storage.objects
     )
   );
 
+-- ---------------------------------------------------------------------------
+-- 건의·제안 및 관리자 쪽지 (public.admin_messages)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.admin_messages (
+  id uuid primary key default gen_random_uuid(),
+  member_profile_id uuid not null references public.profiles (id) on delete cascade,
+  sender_profile_id uuid not null references public.profiles (id) on delete cascade,
+  sender_role text not null,
+  category text not null,
+  title text not null,
+  body text not null,
+  parent_id uuid references public.admin_messages (id) on delete set null,
+  read_at timestamptz,
+  replied_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint admin_messages_sender_role_valid check (
+    sender_role in ('member', 'admin')
+  ),
+  constraint admin_messages_category_valid check (
+    category in ('건의사항', '제안사항', '이용문의', '관리자안내', '기타')
+  ),
+  constraint admin_messages_member_sender_match check (
+    (
+      sender_role = 'member'
+      and sender_profile_id = member_profile_id
+      and category in ('건의사항', '제안사항', '이용문의', '기타')
+    )
+    or (
+      sender_role = 'admin'
+    )
+  ),
+  constraint admin_messages_title_len check (
+    char_length(btrim(title)) between 2 and 100
+  ),
+  constraint admin_messages_body_len check (
+    char_length(btrim(body)) between 2 and 2000
+  )
+);
+
+create index if not exists admin_messages_member_created_idx
+  on public.admin_messages (member_profile_id, created_at desc);
+
+create index if not exists admin_messages_role_created_idx
+  on public.admin_messages (sender_role, created_at desc);
+
+create index if not exists admin_messages_unread_idx
+  on public.admin_messages (member_profile_id, sender_role)
+  where read_at is null;
+
+create index if not exists admin_messages_parent_idx
+  on public.admin_messages (parent_id)
+  where parent_id is not null;
+
+create or replace function public.mark_admin_message_read(p_message_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_is_admin boolean := public.is_admin_user();
+  v_updated integer := 0;
+begin
+  if v_uid is null then
+    return false;
+  end if;
+
+  if v_is_admin then
+    update public.admin_messages
+    set read_at = coalesce(read_at, now())
+    where id = p_message_id
+      and sender_role = 'member'
+      and read_at is null;
+    get diagnostics v_updated = row_count;
+    return v_updated > 0;
+  else
+    update public.admin_messages
+    set read_at = coalesce(read_at, now())
+    where id = p_message_id
+      and member_profile_id = v_uid
+      and sender_role = 'admin'
+      and read_at is null;
+    get diagnostics v_updated = row_count;
+    return v_updated > 0;
+  end if;
+end;
+$$;
+
+grant execute on function public.mark_admin_message_read(uuid) to authenticated, service_role;
+
+alter table public.admin_messages enable row level security;
+
+drop policy if exists admin_messages_select on public.admin_messages;
+create policy admin_messages_select on public.admin_messages
+  for select to authenticated
+  using (
+    public.is_admin_user()
+    or member_profile_id = auth.uid()
+  );
+
+drop policy if exists admin_messages_insert on public.admin_messages;
+create policy admin_messages_insert on public.admin_messages
+  for insert to authenticated
+  with check (
+    (
+      public.is_admin_user()
+      and sender_role = 'admin'
+      and sender_profile_id = auth.uid()
+    )
+    or (
+      not public.is_admin_user()
+      and sender_role = 'member'
+      and member_profile_id = auth.uid()
+      and sender_profile_id = auth.uid()
+      and category in ('건의사항', '제안사항', '이용문의', '기타')
+      and exists (
+        select 1
+        from public.profiles p
+        where p.id = auth.uid()
+          and p.withdrawn_at is null
+      )
+    )
+  );
+
+drop policy if exists admin_messages_update on public.admin_messages;
+create policy admin_messages_update on public.admin_messages
+  for update to authenticated
+  using (public.is_admin_user())
+  with check (public.is_admin_user());
+
+drop policy if exists admin_messages_delete on public.admin_messages;
+create policy admin_messages_delete on public.admin_messages
+  for delete to authenticated
+  using (public.is_admin_user());
+
+grant select, insert, update, delete on public.admin_messages to authenticated;
+grant all on public.admin_messages to service_role;
+

@@ -31,6 +31,11 @@ export const ADMIN_MENU_GROUPS: AdminMenuGroup[] = [
     title: "회원 · 광고",
     items: [
       {
+        href: "/admin/messages",
+        title: "관리자 쪽지 · 건의 게시판",
+        description: "회원의 건의·제안·이용문의를 한 줄 게시판으로 확인·답장하고, 특정 승인 회원에게 먼저 쪽지를 발송합니다.",
+      },
+      {
         href: "/admin",
         title: "가입 승인 · 광고 권한",
         description: "가입 신청 승인·거절, 일반회원 광고 권한(1~6개월) 부여, 보조 텍스트 배너를 관리합니다.",

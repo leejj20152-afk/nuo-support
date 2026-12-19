@@ -1139,3 +1139,90 @@ export async function notifyAdminsOfMemberReport(input: {
     console.error(`[push:memberReport] 관리자 푸시 처리 실패 report=${input.reportId}:`, error);
   }
 }
+
+/**
+ * 일반 회원이 관리자에게 건의·제안·이용문의 쪽지를 보내면 관리자 프로필(is_admin = true) 전원에게 웹 푸시를 발송합니다.
+ * 클릭 시 관리자 쪽지·건의 게시판(/admin/messages?id=...)으로 이동합니다.
+ */
+export async function notifyAdminsOfMemberMessage(input: {
+  messageId: string;
+  senderId: string;
+  senderLabel: string;
+  category: string;
+  title: string;
+  body: string;
+}) {
+  try {
+    const admin = createAdminClient();
+    if (!admin) {
+      console.info(`[push:adminMessage] 서비스 롤 키가 없어 관리자 쪽지 푸시를 건너뜁니다. msg=${input.messageId}`);
+      return;
+    }
+
+    const { data: admins, error } = await admin
+      .from("profiles")
+      .select("id")
+      .eq("is_admin", true)
+      .neq("id", input.senderId);
+    if (error) {
+      console.error(`[push:adminMessage] 관리자 조회 실패 (${error.message}) msg=${input.messageId}`);
+      return;
+    }
+
+    const adminIds = [...new Set((admins ?? []).map((row) => row.id).filter((id): id is string => Boolean(id)))];
+    if (adminIds.length === 0) {
+      console.info(`[push:adminMessage] 관리자 계정이 없습니다. msg=${input.messageId}`);
+      return;
+    }
+
+    const cleanTitle = clip(input.title, 60);
+    const cleanBody = clip(input.body, 70);
+    const result = await sendPushToProfiles(
+      adminIds,
+      {
+        title: `새 ${input.category} 접수 · ${clip(input.senderLabel, 30)}`,
+        body: `${cleanTitle}\n${cleanBody}`,
+        url: `/admin/messages?id=${input.messageId}`,
+        tag: `admin-msg-in-${input.messageId}`,
+      },
+      {
+        dedupeKey: `admin-msg-in:${input.messageId}`,
+        logLabel: `adminMsgIn:${input.messageId}`,
+      },
+    );
+    console.info(
+      `[push:adminMessage] msg=${input.messageId} target=${result.targetCount} sent=${result.sentCount}`,
+    );
+  } catch (error) {
+    console.error(`[push:adminMessage] 관리자 푸시 처리 실패 msg=${input.messageId}:`, error);
+  }
+}
+
+/**
+ * 관리자가 특정 회원에게 답장 또는 신규 안내 쪽지를 보내면 해당 회원에게만 1:1 웹 푸시를 발송합니다.
+ * 클릭 시 내 정보의 관리자 쪽지함(/me/messages?id=...)으로 이동합니다.
+ */
+export async function notifyMemberOfAdminMessage(input: {
+  messageId: string;
+  memberProfileId: string;
+  category: string;
+  title: string;
+  body: string;
+  isReply: boolean;
+}) {
+  try {
+    const cleanTitle = clip(input.title, 60);
+    const cleanBody = clip(input.body, 70);
+    const push = await sendPushToProfile(input.memberProfileId, {
+      title: input.isReply ? "관리자 답변이 도착했습니다" : `관리자 쪽지 · ${input.category}`,
+      body: `${cleanTitle}\n${cleanBody}`,
+      url: `/me/messages?id=${input.messageId}`,
+      tag: `admin-msg-out-${input.messageId}`,
+    });
+    console.info(
+      `[push:memberAdminMsg] msg=${input.messageId} member=${input.memberProfileId} reply=${input.isReply} mode=${push.mode} sent=${push.sentCount}`,
+    );
+  } catch (error) {
+    console.error(`[push:memberAdminMsg] 회원 푸시 발송 실패 msg=${input.messageId}:`, error);
+  }
+}
