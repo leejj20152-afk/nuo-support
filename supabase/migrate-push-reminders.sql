@@ -2,7 +2,7 @@
 -- Supabase SQL Editor에서 이 파일 전체를 실행해 주세요. 다시 실행해도 안전합니다.
 --
 -- 포함 내용:
--- 1) 작업완료 미입력 2시간 간격 독촉 푸시 선점 컬럼(completion_reminder_sent_at, completion_reminder_count) 및 RPC(claim_completion_reminders)
+-- 1) 작업완료 미입력 독촉 푸시(예정 일시 visit_at + 1시간 최초 발송, 이후 2시간 간격 반복, KST 21:00~09:00 야간 스킵) 선점 컬럼 및 RPC(claim_completion_reminders)
 -- 2) 작업완료 버튼 클릭 시점(completed_at) 기준 정확히 24시간 경과 후 의뢰자 별점 채점 독촉 선점 RPC(claim_rating_24h_reminders)
 --    및 별점 오픈 시각 함수(kst_rating_open_at / rating_open_at) 보완 (완료 후 24시간 도달 시 즉시 별점 등록 허용)
 -- 3) 매칭 확정(select_job_applicant) 시 미선정자 목록(rejected_applicant_ids) 원자적 반환 및 완료 독촉 카운터 초기화
@@ -11,6 +11,7 @@
 
 -- 1. jobs 테이블 리마인더 추적 컬럼 및 인덱스
 alter table public.jobs
+  add column if not exists archived_at timestamptz,
   add column if not exists rating_reminder_sent_at timestamptz,
   add column if not exists completion_reminder_sent_at timestamptz,
   add column if not exists completion_reminder_count integer not null default 0;
@@ -46,12 +47,15 @@ as $$
   select p_completed_at + interval '24 hours';
 $$;
 
--- 3. 작업완료 미입력 2시간 간격 독촉 푸시 선점 RPC (FOR UPDATE SKIP LOCKED, 서비스 롤 전용)
---    - status = 'matched' 이고 completed_at IS NULL 인 진행중 미완료 건만 대상
---    - 기준 시각 GREATEST(COALESCE(matched_at, created_at), visit_at) 으로부터 2시간 이상 경과(미래 방문예정 건 제외)
---    - 마지막 독촉 시각(completion_reminder_sent_at)이 없거나 2시간 이상 경과한 건만 선점
+-- 3. 작업완료 미입력 독촉 푸시 선점 RPC (FOR UPDATE SKIP LOCKED, 서비스 롤 전용)
+--    - status = 'matched', matched_profile_id IS NOT NULL, completed_at IS NULL, archived_at IS NULL 인 미완료 건만 대상
+--    - 예정 일시(visit_at, 당일긴급 epoch 0은 매칭/생성 시각 폴백)로부터 1시간 경과 시 최초 독촉, 이후 2시간 간격 반복 발송
+--    - Asia/Seoul(KST) 기준 21:00 이상 ~ 익일 09:00 미만 야간 시간대에는 선점·발송을 모두 스킵하고 09:00 이후 자동 재개
+drop function if exists public.claim_completion_reminders(integer, integer, integer);
+
 create or replace function public.claim_completion_reminders(
-  p_interval_hours integer default 2,
+  p_first_delay_hours integer default 1,
+  p_repeat_interval_hours integer default 2,
   p_limit integer default 200,
   p_max_age_days integer default 14
 )
@@ -68,23 +72,54 @@ security definer
 set search_path = public
 as $$
 declare
-  v_interval interval := make_interval(hours => greatest(coalesce(p_interval_hours, 2), 1));
+  v_first_delay interval := make_interval(hours => greatest(coalesce(p_first_delay_hours, 1), 1));
+  v_repeat_interval interval := make_interval(hours => greatest(coalesce(p_repeat_interval_hours, 2), 1));
   v_max_age interval := make_interval(days => greatest(coalesce(p_max_age_days, 14), 1));
+  v_kst_hour integer := extract(hour from (now() at time zone 'Asia/Seoul'))::integer;
 begin
+  -- 완료 독촉 전용 시간대 가드: KST 21:00 이상 ~ 익일 09:00 미만 스킵
+  if v_kst_hour >= 21 or v_kst_hour < 9 then
+    return;
+  end if;
+
   return query
   with candidates as (
     select j.id
     from public.jobs j
     where j.status = 'matched'
       and j.completed_at is null
+      and j.archived_at is null
       and j.matched_profile_id is not null
-      and greatest(coalesce(j.matched_at, j.created_at), j.visit_at) <= now() - v_interval
-      and greatest(coalesce(j.matched_at, j.created_at), j.visit_at) >= now() - v_max_age
+      and exists (
+        select 1
+        from public.profiles p
+        where p.id = j.matched_profile_id
+          and p.withdrawn_at is null
+          and coalesce(p.base_location, '') <> '탈퇴회원'
+      )
+      and (
+        case
+          when j.visit_at > '1970-01-02T00:00:00Z'::timestamptz then j.visit_at
+          else coalesce(j.matched_at, j.created_at)
+        end
+      ) <= now() - v_first_delay
+      and (
+        case
+          when j.visit_at > '1970-01-02T00:00:00Z'::timestamptz then j.visit_at
+          else coalesce(j.matched_at, j.created_at)
+        end
+      ) >= now() - v_max_age
       and (
         j.completion_reminder_sent_at is null
-        or j.completion_reminder_sent_at <= now() - v_interval
+        or j.completion_reminder_sent_at <= now() - v_repeat_interval
       )
-    order by coalesce(j.completion_reminder_sent_at, greatest(coalesce(j.matched_at, j.created_at), j.visit_at)) asc
+    order by coalesce(
+      j.completion_reminder_sent_at,
+      case
+        when j.visit_at > '1970-01-02T00:00:00Z'::timestamptz then j.visit_at
+        else coalesce(j.matched_at, j.created_at)
+      end
+    ) asc
     limit greatest(least(coalesce(p_limit, 200), 500), 1)
     for update of j skip locked
   ),
@@ -94,6 +129,13 @@ begin
         completion_reminder_count = coalesce(j.completion_reminder_count, 0) + 1
     from candidates c
     where j.id = c.id
+      and j.status = 'matched'
+      and j.completed_at is null
+      and j.matched_profile_id is not null
+      and (
+        j.completion_reminder_sent_at is null
+        or j.completion_reminder_sent_at <= now() - v_repeat_interval
+      )
     returning j.id, j.matched_profile_id, j.sido, j.sigungu, j.work_type, j.completion_reminder_count
   )
   select c.id,
@@ -106,8 +148,8 @@ begin
 end;
 $$;
 
-revoke all on function public.claim_completion_reminders(integer, integer, integer) from public, anon, authenticated;
-grant execute on function public.claim_completion_reminders(integer, integer, integer) to service_role;
+revoke all on function public.claim_completion_reminders(integer, integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.claim_completion_reminders(integer, integer, integer, integer) to service_role;
 
 -- 4. 작업완료 버튼 클릭 시점(completed_at)으로부터 24시간 경과 후 의뢰자 별점 채점 독촉 선점 RPC
 --    - 이미 별점을 남긴 건(job_ratings 존재) 및 이미 독촉 발송한 건(rating_reminder_sent_at IS NOT NULL) 제외

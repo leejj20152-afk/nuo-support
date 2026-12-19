@@ -3295,8 +3295,11 @@ $$;
 
 grant execute on function public.kst_rating_open_at(timestamptz) to anon, authenticated, service_role;
 
+drop function if exists public.claim_completion_reminders(integer, integer, integer);
+
 create or replace function public.claim_completion_reminders(
-  p_interval_hours integer default 2,
+  p_first_delay_hours integer default 1,
+  p_repeat_interval_hours integer default 2,
   p_limit integer default 200,
   p_max_age_days integer default 14
 )
@@ -3313,23 +3316,53 @@ security definer
 set search_path = public
 as $$
 declare
-  v_interval interval := make_interval(hours => greatest(coalesce(p_interval_hours, 2), 1));
+  v_first_delay interval := make_interval(hours => greatest(coalesce(p_first_delay_hours, 1), 1));
+  v_repeat_interval interval := make_interval(hours => greatest(coalesce(p_repeat_interval_hours, 2), 1));
   v_max_age interval := make_interval(days => greatest(coalesce(p_max_age_days, 14), 1));
+  v_kst_hour integer := extract(hour from (now() at time zone 'Asia/Seoul'))::integer;
 begin
+  if v_kst_hour >= 21 or v_kst_hour < 9 then
+    return;
+  end if;
+
   return query
   with candidates as (
     select j.id
     from public.jobs j
     where j.status = 'matched'
       and j.completed_at is null
+      and j.archived_at is null
       and j.matched_profile_id is not null
-      and greatest(coalesce(j.matched_at, j.created_at), j.visit_at) <= now() - v_interval
-      and greatest(coalesce(j.matched_at, j.created_at), j.visit_at) >= now() - v_max_age
+      and exists (
+        select 1
+        from public.profiles p
+        where p.id = j.matched_profile_id
+          and p.withdrawn_at is null
+          and coalesce(p.base_location, '') <> '탈퇴회원'
+      )
+      and (
+        case
+          when j.visit_at > '1970-01-02T00:00:00Z'::timestamptz then j.visit_at
+          else coalesce(j.matched_at, j.created_at)
+        end
+      ) <= now() - v_first_delay
+      and (
+        case
+          when j.visit_at > '1970-01-02T00:00:00Z'::timestamptz then j.visit_at
+          else coalesce(j.matched_at, j.created_at)
+        end
+      ) >= now() - v_max_age
       and (
         j.completion_reminder_sent_at is null
-        or j.completion_reminder_sent_at <= now() - v_interval
+        or j.completion_reminder_sent_at <= now() - v_repeat_interval
       )
-    order by coalesce(j.completion_reminder_sent_at, greatest(coalesce(j.matched_at, j.created_at), j.visit_at)) asc
+    order by coalesce(
+      j.completion_reminder_sent_at,
+      case
+        when j.visit_at > '1970-01-02T00:00:00Z'::timestamptz then j.visit_at
+        else coalesce(j.matched_at, j.created_at)
+      end
+    ) asc
     limit greatest(least(coalesce(p_limit, 200), 500), 1)
     for update of j skip locked
   ),
@@ -3339,6 +3372,13 @@ begin
         completion_reminder_count = coalesce(j.completion_reminder_count, 0) + 1
     from candidates c
     where j.id = c.id
+      and j.status = 'matched'
+      and j.completed_at is null
+      and j.matched_profile_id is not null
+      and (
+        j.completion_reminder_sent_at is null
+        or j.completion_reminder_sent_at <= now() - v_repeat_interval
+      )
     returning j.id, j.matched_profile_id, j.sido, j.sigungu, j.work_type, j.completion_reminder_count
   )
   select c.id,
@@ -3351,8 +3391,8 @@ begin
 end;
 $$;
 
-revoke all on function public.claim_completion_reminders(integer, integer, integer) from public, anon, authenticated;
-grant execute on function public.claim_completion_reminders(integer, integer, integer) to service_role;
+revoke all on function public.claim_completion_reminders(integer, integer, integer, integer) from public, anon, authenticated;
+grant execute on function public.claim_completion_reminders(integer, integer, integer, integer) to service_role;
 
 create or replace function public.claim_rating_24h_reminders(
   p_delay_hours integer default 24,

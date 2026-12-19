@@ -2,6 +2,15 @@ import "server-only";
 
 import { after } from "next/server";
 import { activityPurposeLabel } from "@/lib/activity-purpose";
+import {
+  checkCompletionReminderWindowKst,
+  COMPLETION_REMINDER_FIRST_DELAY_HOURS,
+  COMPLETION_REMINDER_FIRST_DELAY_MS,
+  COMPLETION_REMINDER_MAX_AGE_DAYS,
+  COMPLETION_REMINDER_REPEAT_INTERVAL_HOURS,
+  COMPLETION_REMINDER_REPEAT_INTERVAL_MS,
+  getCompletionReminderTwoHourSlot,
+} from "@/lib/completion-reminder-schedule";
 import { displayLabel, formatBusinessNumber, formatPhone, formatVisit, shortSido } from "@/lib/format";
 import { nowKstIso } from "@/lib/kst";
 import { sendPushToProfile, sendPushToProfiles, type PushBroadcastResult } from "@/lib/push";
@@ -173,15 +182,37 @@ export async function notifyJobCompleted(jobId: string, accepterId: string) {
   await pushJobCompletedToRequester(jobId, accepterId);
 }
 
-const COMPLETION_REMINDER_INTERVAL_HOURS = 2;
-const COMPLETION_REMINDER_INTERVAL_MS = COMPLETION_REMINDER_INTERVAL_HOURS * 60 * 60 * 1000;
-const COMPLETION_REMINDER_MAX_AGE_DAYS = 14;
 const COMPLETION_FALLBACK_REASON_PREFIX = "completion_2h_reminder:";
+export const COMPLETION_REMINDER_CONTACT_NOTICE =
+  "의뢰자에게 완료된 작업에 대해 별도의 연락으로 안내해주세요.";
 
 const RATING_REMINDER_DELAY_HOURS = 24;
 const RATING_REMINDER_DELAY_MS = RATING_REMINDER_DELAY_HOURS * 60 * 60 * 1000;
 const RATING_REMINDER_LOOKBACK_HOURS = 168;
 const RATING_FALLBACK_REASON_PREFIX = "rating_24h_reminder:";
+
+// 동일 서버 인스턴스 내 동일 의뢰·동일 2시간 슬롯 중복 발송 차단 캐시 (3중 중복 방지 중 2차 계층)
+const recentCompletionReminderSlots = new Map<string, number>();
+
+function pruneCompletionReminderSlots(nowMs: number) {
+  if (recentCompletionReminderSlots.size < 2000) return;
+  for (const [key, claimedAt] of recentCompletionReminderSlots) {
+    if (nowMs - claimedAt > COMPLETION_REMINDER_REPEAT_INTERVAL_MS) {
+      recentCompletionReminderSlots.delete(key);
+    }
+  }
+}
+
+function hasRecentCompletionSlot(jobId: string, slot2h: number, nowMs: number): boolean {
+  const key = `${jobId}:${slot2h}`;
+  const claimedAt = recentCompletionReminderSlots.get(key);
+  return claimedAt !== undefined && nowMs - claimedAt < COMPLETION_REMINDER_REPEAT_INTERVAL_MS;
+}
+
+function markRecentCompletionSlot(jobId: string, slot2h: number, nowMs: number) {
+  pruneCompletionReminderSlots(nowMs);
+  recentCompletionReminderSlots.set(`${jobId}:${slot2h}`, nowMs);
+}
 
 function isMissingFunctionError(error: { code?: string; message?: string } | null) {
   if (!error) return false;
@@ -198,12 +229,35 @@ function resolveCompletionReminderBaseMs(job: {
   visit_at?: string | null;
   created_at?: string | null;
 }): number {
-  const matchedMs = job.matched_at ? Date.parse(job.matched_at) : NaN;
-  const createdMs = job.created_at ? Date.parse(job.created_at) : NaN;
-  const startMs = Number.isFinite(matchedMs) ? matchedMs : createdMs;
   const visitMs = job.visit_at ? Date.parse(job.visit_at) : NaN;
-  if (!Number.isFinite(startMs)) return NaN;
-  return Number.isFinite(visitMs) ? Math.max(startMs, visitMs) : startMs;
+  // 일반 예약 의뢰는 예정 일시(visit_at)를 기준으로 최초 1시간 경과 여부를 판정하고,
+  // 당일긴급(visit_at = epoch 0) 등 유효한 예정 일시가 없을 때만 매칭/생성 시각으로 폴백합니다.
+  if (Number.isFinite(visitMs) && visitMs > 0) {
+    return visitMs;
+  }
+  const matchedMs = job.matched_at ? Date.parse(job.matched_at) : NaN;
+  if (Number.isFinite(matchedMs) && matchedMs > 0) return matchedMs;
+  const createdMs = job.created_at ? Date.parse(job.created_at) : NaN;
+  return Number.isFinite(createdMs) ? createdMs : NaN;
+}
+
+export function buildCompletionReminderPushPayload(target: {
+  job_id: string;
+  sido: string;
+  sigungu: string;
+  work_type: string;
+}) {
+  const region = `${shortSido(target.sido)} ${target.sigungu}`.trim();
+  return {
+    title: "작업 완료 처리를 진행해 주세요",
+    body: [
+      `${region} · ${clip(target.work_type, 30)} 의뢰가 아직 진행중(미완료) 상태입니다.`,
+      "현장 작업을 마치셨다면 의뢰 상세에서 '작업 완료 보고' 버튼을 눌러 완료 처리해 주세요.",
+      COMPLETION_REMINDER_CONTACT_NOTICE,
+    ].join("\n"),
+    url: jobPath(target.job_id),
+    tag: `job-complete-remind-${target.job_id}`,
+  };
 }
 
 type CompletionReminderTarget = {
@@ -216,24 +270,42 @@ type CompletionReminderTarget = {
 };
 
 /**
- * 진행중(matched)이면서 아직 작업완료 버튼을 누르지 않은(completed_at IS NULL) 의뢰에 대해,
- * 기준 시각(매칭 확정 시각과 희망 방문 시각 중 늦은 시각, 당일긴급은 매칭 확정 시각)으로부터
- * 2시간이 경과했고 마지막 독촉 발송 후 2시간이 지난 건만 선점해 작업자에게 완료 처리 독촉 푸시를 보냅니다.
- * - 이미 완료(completed_at IS NOT NULL)되었거나 취소(cancelled)·모집중(open)·보관(archived_at IS NOT NULL)된 건은 제외됩니다.
+ * 진행중(matched)이고 작업자(matched_profile_id)가 지정되었으며 아직 완료 버튼을 누르지 않은(completed_at IS NULL) 의뢰에 대해:
+ * - 예정 일시(visit_at, 당일긴급 epoch 0은 매칭/생성 시각)로부터 1시간 경과 시 최초 독촉 푸시 발송
+ * - 이후 2시간 간격으로 완료 버튼 독촉 푸시 반복 발송
+ * - Asia/Seoul(KST) 기준 21:00 이상 ~ 익일 09:00 미만 야간 시간대에는 선점·발송을 모두 스킵하고,
+ *   오전 09:00 이후 20분 주기 크론 실행 시 다시 자동 재개
+ * - DB 원자적 선점(FOR UPDATE SKIP LOCKED / 조건부 UPDATE) + 서버 2시간 슬롯 메모리 가드 + 기기 알림 tag 3중 중복 방지
  */
 export async function sendCompletionOverdueReminders() {
+  const nowMs = Date.now();
+  const windowStatus = checkCompletionReminderWindowKst(nowMs);
+  if (!windowStatus.allowed) {
+    return {
+      ok: true as const,
+      skipped: true as const,
+      skipReason: windowStatus.reason,
+      kstHour: windowStatus.kstHour,
+      claimed: 0,
+      sent: 0,
+    };
+  }
+
   const admin = createAdminClient();
   if (!admin) return { ok: false as const, message: "서비스 롤 키가 설정되지 않았습니다." };
 
-  const nowMs = Date.now();
   const nowIso = nowKstIso();
-  const cutoffIso = new Date(nowMs - COMPLETION_REMINDER_INTERVAL_MS).toISOString();
+  const firstDelayCutoffMs = nowMs - COMPLETION_REMINDER_FIRST_DELAY_MS;
+  const repeatCutoffMs = nowMs - COMPLETION_REMINDER_REPEAT_INTERVAL_MS;
+  const repeatCutoffIso = new Date(repeatCutoffMs).toISOString();
   const maxAgeCutoffMs = nowMs - COMPLETION_REMINDER_MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
+  const slot2h = getCompletionReminderTwoHourSlot(nowMs);
 
   let targets: CompletionReminderTarget[] = [];
 
   const { data: rpcRows, error: rpcError } = await admin.rpc("claim_completion_reminders", {
-    p_interval_hours: COMPLETION_REMINDER_INTERVAL_HOURS,
+    p_first_delay_hours: COMPLETION_REMINDER_FIRST_DELAY_HOURS,
+    p_repeat_interval_hours: COMPLETION_REMINDER_REPEAT_INTERVAL_HOURS,
     p_limit: 200,
     p_max_age_days: COMPLETION_REMINDER_MAX_AGE_DAYS,
   });
@@ -241,43 +313,90 @@ export async function sendCompletionOverdueReminders() {
   if (!rpcError) {
     targets = (rpcRows ?? []) as CompletionReminderTarget[];
   } else if (isMissingFunctionError(rpcError) || isMissingSchemaColumnError(rpcError)) {
-    console.warn(`[push:completionRemind] RPC 미반영(${rpcError.message}) — 직접 선점 폴백으로 실행합니다.`);
+    console.warn(`[push:completionRemind] 4-인자 RPC 미반영(${rpcError.message}) — 1h 최초·2h 반복 직접 선점 폴백으로 실행합니다.`);
 
-    const withReminderCols = await admin
+    type ReminderFallbackRow = {
+      id: string;
+      matched_profile_id: string | null;
+      matched_at: string | null;
+      visit_at: string;
+      created_at: string;
+      sido: string;
+      sigungu: string;
+      work_type: string;
+      archived_at?: string | null;
+      completion_reminder_sent_at?: string | null;
+      completion_reminder_count?: number | null;
+    };
+
+    let withReminderCols: {
+      data: ReminderFallbackRow[] | null;
+      error: { code?: string; message?: string } | null;
+    } = await admin
       .from("jobs")
       .select(
-        "id, matched_profile_id, matched_at, visit_at, created_at, sido, sigungu, work_type, completion_reminder_sent_at, completion_reminder_count",
+        "id, matched_profile_id, matched_at, visit_at, created_at, sido, sigungu, work_type, archived_at, completion_reminder_sent_at, completion_reminder_count",
       )
       .eq("status", "matched")
       .is("completed_at", null)
+      .is("archived_at", null)
       .not("matched_profile_id", "is", null)
-      .order("matched_at", { ascending: true })
+      .order("visit_at", { ascending: true })
       .limit(200);
 
-    if (!withReminderCols.error && withReminderCols.data) {
-      for (const row of withReminderCols.data as Array<{
-        id: string;
-        matched_profile_id: string | null;
-        matched_at: string | null;
-        visit_at: string;
-        created_at: string;
-        sido: string;
-        sigungu: string;
-        work_type: string;
-        completion_reminder_sent_at?: string | null;
-        completion_reminder_count?: number | null;
-      }>) {
-        if (!row.matched_profile_id) continue;
-        const baseMs = resolveCompletionReminderBaseMs(row);
-        if (!Number.isFinite(baseMs) || baseMs > nowMs - COMPLETION_REMINDER_INTERVAL_MS || baseMs <= maxAgeCutoffMs) {
-          continue;
-        }
-        const lastSentMs = row.completion_reminder_sent_at ? Date.parse(row.completion_reminder_sent_at) : NaN;
-        if (Number.isFinite(lastSentMs) && lastSentMs > nowMs - COMPLETION_REMINDER_INTERVAL_MS) {
-          continue;
-        }
+    if (withReminderCols.error && Boolean(withReminderCols.error.message?.includes("archived_at"))) {
+      withReminderCols = await admin
+        .from("jobs")
+        .select(
+          "id, matched_profile_id, matched_at, visit_at, created_at, sido, sigungu, work_type, completion_reminder_sent_at, completion_reminder_count",
+        )
+        .eq("status", "matched")
+        .is("completed_at", null)
+        .not("matched_profile_id", "is", null)
+        .order("visit_at", { ascending: true })
+        .limit(200);
+    }
 
-        const nextCount = (typeof row.completion_reminder_count === "number" ? row.completion_reminder_count : 0) + 1;
+    if (!withReminderCols.error && withReminderCols.data) {
+      const candidateRows = withReminderCols.data.filter((row) => {
+        if (!row.matched_profile_id || row.archived_at) return false;
+        if (hasRecentCompletionSlot(row.id, slot2h, nowMs)) return false;
+        const baseMs = resolveCompletionReminderBaseMs(row);
+        if (!Number.isFinite(baseMs) || baseMs > firstDelayCutoffMs || baseMs <= maxAgeCutoffMs) {
+          return false;
+        }
+        const lastSentMs = row.completion_reminder_sent_at
+          ? Date.parse(row.completion_reminder_sent_at)
+          : NaN;
+        if (Number.isFinite(lastSentMs) && lastSentMs > repeatCutoffMs) {
+          return false;
+        }
+        return true;
+      });
+
+      const workerIds = [...new Set(candidateRows.map((r) => r.matched_profile_id!).filter(Boolean))];
+      const activeWorkerSet = new Set<string>();
+      if (workerIds.length > 0) {
+        const { data: workerRows } = await admin
+          .from("profiles")
+          .select("id, withdrawn_at, base_location")
+          .in("id", workerIds);
+        for (const wp of (workerRows ?? []) as Array<{
+          id: string;
+          withdrawn_at: string | null;
+          base_location: string | null;
+        }>) {
+          if (!wp.withdrawn_at && wp.base_location !== "탈퇴회원") {
+            activeWorkerSet.add(wp.id);
+          }
+        }
+      }
+
+      for (const row of candidateRows) {
+        if (!row.matched_profile_id || !activeWorkerSet.has(row.matched_profile_id)) continue;
+
+        const nextCount =
+          (typeof row.completion_reminder_count === "number" ? row.completion_reminder_count : 0) + 1;
         let claimQuery = admin
           .from("jobs")
           .update({
@@ -286,10 +405,11 @@ export async function sendCompletionOverdueReminders() {
           })
           .eq("id", row.id)
           .eq("status", "matched")
-          .is("completed_at", null);
+          .is("completed_at", null)
+          .eq("matched_profile_id", row.matched_profile_id);
 
         claimQuery = row.completion_reminder_sent_at
-          ? claimQuery.lte("completion_reminder_sent_at", cutoffIso)
+          ? claimQuery.lte("completion_reminder_sent_at", repeatCutoffIso)
           : claimQuery.is("completion_reminder_sent_at", null);
 
         const { data: claimed, error: claimErr } = await claimQuery.select("id");
@@ -305,14 +425,14 @@ export async function sendCompletionOverdueReminders() {
         });
       }
     } else if (isMissingSchemaColumnError(withReminderCols.error)) {
-      // 마이그레이션 전 환경 폴백: jobs 기본 컬럼 조회 + point_transactions(amount=0) 2시간 간격 마커 기록
+      // 마이그레이션 전 환경 폴백: jobs 기본 컬럼 조회 + point_transactions(amount=0) 2시간 슬롯 마커 기록
       const { data: basicJobs, error: basicErr } = await admin
         .from("jobs")
         .select("id, matched_profile_id, matched_at, visit_at, created_at, sido, sigungu, work_type")
         .eq("status", "matched")
         .is("completed_at", null)
         .not("matched_profile_id", "is", null)
-        .order("matched_at", { ascending: true })
+        .order("visit_at", { ascending: true })
         .limit(200);
 
       if (basicErr) {
@@ -331,34 +451,45 @@ export async function sendCompletionOverdueReminders() {
         work_type: string;
       }>).filter((row) => {
         if (!row.matched_profile_id) return false;
+        if (hasRecentCompletionSlot(row.id, slot2h, nowMs)) return false;
         const baseMs = resolveCompletionReminderBaseMs(row);
-        return Number.isFinite(baseMs) && baseMs <= nowMs - COMPLETION_REMINDER_INTERVAL_MS && baseMs > maxAgeCutoffMs;
+        return Number.isFinite(baseMs) && baseMs <= firstDelayCutoffMs && baseMs > maxAgeCutoffMs;
       });
 
       if (dueRows.length > 0) {
         const dueIds = dueRows.map((r) => r.id);
         const { data: ledgerRows } = await admin
           .from("point_transactions")
-          .select("job_id, created_at")
+          .select("job_id, reason, created_at")
           .in("job_id", dueIds)
           .like("reason", `${COMPLETION_FALLBACK_REASON_PREFIX}%`)
           .order("created_at", { ascending: false });
 
         const latestByJob = new Map<string, number>();
         const countByJob = new Map<string, number>();
-        for (const l of (ledgerRows ?? []) as Array<{ job_id: string | null; created_at: string }>) {
+        const reasonsByJob = new Map<string, Set<string>>();
+        for (const l of (ledgerRows ?? []) as Array<{
+          job_id: string | null;
+          reason: string;
+          created_at: string;
+        }>) {
           if (!l.job_id) continue;
           countByJob.set(l.job_id, (countByJob.get(l.job_id) ?? 0) + 1);
+          const set = reasonsByJob.get(l.job_id) ?? new Set<string>();
+          set.add(l.reason);
+          reasonsByJob.set(l.job_id, set);
           const t = Date.parse(l.created_at);
           if (Number.isFinite(t) && !latestByJob.has(l.job_id)) {
             latestByJob.set(l.job_id, t);
           }
         }
 
-        const slot = Math.floor(nowMs / COMPLETION_REMINDER_INTERVAL_MS);
+        const slotReason = `${COMPLETION_FALLBACK_REASON_PREFIX}${slot2h}`;
         for (const row of dueRows) {
           const lastMs = latestByJob.get(row.id);
-          if (lastMs !== undefined && lastMs > nowMs - COMPLETION_REMINDER_INTERVAL_MS) continue;
+          if (lastMs !== undefined && lastMs > repeatCutoffMs) continue;
+          if (reasonsByJob.get(row.id)?.has(slotReason)) continue;
+
           const workerId = row.matched_profile_id!;
           const { data: workerProfile } = await admin
             .from("profiles")
@@ -376,7 +507,7 @@ export async function sendCompletionOverdueReminders() {
             job_id: row.id,
             amount: 0,
             balance_after: balance,
-            reason: `${COMPLETION_FALLBACK_REASON_PREFIX}${slot}`,
+            reason: slotReason,
             created_at: nowIso,
           });
           if (markerErr) continue;
@@ -402,24 +533,28 @@ export async function sendCompletionOverdueReminders() {
 
   let sent = 0;
   for (const target of targets) {
+    if (hasRecentCompletionSlot(target.job_id, slot2h, nowMs)) continue;
+    markRecentCompletionSlot(target.job_id, slot2h, nowMs);
+
     try {
-      const region = `${shortSido(target.sido)} ${target.sigungu}`.trim();
-      const push = await sendPushToProfile(target.worker_id, {
-        title: "작업 완료 처리를 진행해 주세요",
-        body: `${region} · ${clip(target.work_type, 30)} 의뢰가 아직 진행중(미완료) 상태입니다.\n현장 작업을 마치셨다면 의뢰 상세에서 '작업 완료 보고' 버튼을 눌러 완료 처리해 주세요.`,
-        url: jobPath(target.job_id),
-        tag: `job-complete-remind-${target.job_id}`,
-      });
+      const push = await sendPushToProfiles(
+        [target.worker_id],
+        buildCompletionReminderPushPayload(target),
+        {
+          dedupeKey: `job-complete-remind:${target.job_id}:${slot2h}`,
+          logLabel: `completionRemind:${target.job_id}`,
+        },
+      );
       if (push.mode === "sent") sent += 1;
       console.info(
-        `[push:completionRemind] job=${target.job_id} worker=${target.worker_id} count=${target.reminder_count} mode=${push.mode} sent=${push.sentCount}`,
+        `[push:completionRemind] job=${target.job_id} worker=${target.worker_id} count=${target.reminder_count} slot=${slot2h} mode=${push.mode} sent=${push.sentCount}`,
       );
     } catch (err) {
       console.error(`[push:completionRemind] 푸시 발송 실패 job=${target.job_id}:`, err);
     }
   }
 
-  return { ok: true as const, claimed: targets.length, sent };
+  return { ok: true as const, skipped: false as const, kstHour: windowStatus.kstHour, claimed: targets.length, sent };
 }
 
 type RatingReminderTarget = {
@@ -629,7 +764,7 @@ export async function sendRatingOpenReminders() {
 
 /**
  * 주기 실행 통합 리마인더 잡:
- * 1) 진행중(matched) 미완료 2시간마다 작업자 완료 독촉 푸시
+ * 1) 진행중(matched) 미완료 의뢰: 예정 일시(visit_at) + 1시간 최초 독촉 후 2시간 간격 반복 (KST 21:00~09:00 야간 스킵)
  * 2) 작업완료 버튼 클릭 시점으로부터 24시간 경과 후 의뢰자 별점 채점 독촉 푸시
  */
 export async function runScheduledPushReminders() {
@@ -650,7 +785,7 @@ let lastOpportunisticSweepAtMs = 0;
 
 /**
  * 외부 스케줄러와 별도로, 일반 트래픽 진입 시 응답 이후(after) 백그라운드에서 최대 10분당 1회씩
- * 미발송된 2시간 작업완료 독촉·24시간 별점 독촉 건을 점검합니다.
+ * 미발송된 작업완료 독촉(1시간 최초·2시간 반복·야간 스킵) 및 24시간 별점 독촉 건을 점검합니다.
  * DB 선점(FOR UPDATE SKIP LOCKED / 원자적 조건부 UPDATE)으로 보호되므로 크론과 동시 실행되어도 중복 발송되지 않습니다.
  */
 export function triggerOpportunisticPushReminders() {
