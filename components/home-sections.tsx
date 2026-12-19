@@ -309,7 +309,7 @@ export function HomeJobsSection({
             </p>
           </div>
         ) : (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             {visibleRankings.map((worker, index) => {
               const rank = index + 1;
               const shownRegions = worker.regions.slice(0, 2);
@@ -318,7 +318,7 @@ export function HomeJobsSection({
               return (
                 <article
                   key={worker.id}
-                  className="flex items-center gap-1.5 rounded-xl border border-[#e3eaf0] bg-white px-2 py-2 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
+                  className="flex items-center gap-1.5 rounded-xl border border-[#e3eaf0] bg-white px-2 py-1.5 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
                 >
                   <span
                     className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold tabular-nums ${rankBadgeClass(rank)}`}
@@ -327,8 +327,7 @@ export function HomeJobsSection({
                   </span>
                   <RankLogoThumb label={worker.label} logoUrl={worker.logoUrl} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-extrabold text-[#092044]">{worker.label}</p>
-                    <div className="mt-0.5 flex min-w-0 items-center gap-1">
+                    <div className="flex min-w-0 items-center gap-1">
                       {shownRegions.map((sido) => (
                         <span
                           key={sido}
@@ -340,11 +339,12 @@ export function HomeJobsSection({
                       {extraRegions > 0 ? (
                         <span className="shrink-0 text-[10px] font-bold text-[#64748b]">+{extraRegions}</span>
                       ) : null}
+                      <p className="min-w-0 truncate text-xs font-extrabold text-[#092044]">{worker.label}</p>
                     </div>
                     {phoneDigits ? (
                       <a
                         href={`tel:${phoneDigits}`}
-                        className="mt-0.5 inline-flex max-w-full items-center gap-0.5 whitespace-nowrap text-[10px] font-bold tabular-nums text-[#092044]"
+                        className="mt-px inline-flex max-w-full items-center gap-0.5 whitespace-nowrap text-[10px] font-bold tabular-nums text-[#092044]"
                       >
                         <svg
                           width="10"
@@ -370,7 +370,7 @@ export function HomeJobsSection({
                         ? `★ ${worker.averageScore10.toFixed(1)}/10`
                         : `★ ${formatScore10(worker.totalScore)}점`}
                     </p>
-                    <p className="mt-0.5 max-w-[8.5rem] text-right text-[10px] font-medium leading-3 tabular-nums text-[#64748b]">
+                    <p className="mt-px max-w-[8.5rem] text-right text-[10px] font-medium leading-3 tabular-nums text-[#64748b]">
                       {rankSort === "average"
                         ? `누적 ${formatScore10(worker.totalScore)}점 · 평가 ${worker.ratingCount} · 완료 ${worker.completedCount}`
                         : `평균 ${worker.averageScore10.toFixed(1)}/10 · 평가 ${worker.ratingCount} · 완료 ${worker.completedCount}`}
