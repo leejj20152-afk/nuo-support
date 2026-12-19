@@ -2,6 +2,8 @@ export type WorkerRankEntry = {
   id: string;
   label: string;
   regions: string[];
+  logoUrl: string | null;
+  phone: string | null;
   totalScore: number;
   averageScore10: number;
   ratingCount: number;

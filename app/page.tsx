@@ -61,7 +61,9 @@ export default async function HomePage() {
       : getMyAdPermission(session.user.id),
     listHomeJobs({ limit: 400, approved, isAdmin, userId: session.user.id }),
     listActivePosNews(),
-    listRatedWorkerRankings(),
+    approved || isAdmin
+      ? listRatedWorkerRankings()
+      : Promise.resolve({ workers: [], error: null }),
   ]);
 
   const canManageAds = isAdmin || myPerm.active;
