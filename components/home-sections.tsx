@@ -9,7 +9,7 @@ import { formatScore10 } from "@/lib/rating-utils";
 import { SIDO_ORDER, type Sido } from "@/lib/regions";
 import { JOB_LIST_PAGE_SIZE } from "@/lib/retention";
 import type { JobSummary, MemberStatus } from "@/lib/types";
-import { compareWorkerRank, type WorkerRankEntry } from "@/lib/worker-rank-utils";
+import { compareWorkerRankBy, type WorkerRankEntry, type WorkerRankSort } from "@/lib/worker-rank-utils";
 
 const SIDO_LABELS: Record<Sido, string> = {
   서울특별시: "서울",
@@ -68,6 +68,7 @@ export function HomeJobsSection({
   const [view, setView] = useState<"jobs" | "rank">("jobs");
   const [selectedSido, setSelectedSido] = useState<"" | Sido>("");
   const [rankSido, setRankSido] = useState<"" | Sido>("");
+  const [rankSort, setRankSort] = useState<WorkerRankSort>("total");
   const [rankExpanded, setRankExpanded] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Exclude<JobStatusFilter, "completed">>("active");
   const [page, setPage] = useState(1);
@@ -135,8 +136,8 @@ export function HomeJobsSection({
     const scoped = rankSido
       ? rankings.filter((worker) => worker.regions.includes(rankSido) || worker.regions.includes(SIDO_LABELS[rankSido]))
       : rankings;
-    return [...scoped].sort(compareWorkerRank);
-  }, [rankings, rankSido]);
+    return [...scoped].sort((a, b) => compareWorkerRankBy(a, b, rankSort));
+  }, [rankings, rankSido, rankSort]);
 
   const visibleRankings = rankExpanded ? filteredRankings : filteredRankings.slice(0, RANK_PREVIEW_COUNT);
 
@@ -271,6 +272,34 @@ export function HomeJobsSection({
                 <path d="m6 9 6 6 6-6" />
               </svg>
             </div>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="작업자 순위 정렬">
+              {(
+                [
+                  ["total", "누적순"],
+                  ["average", "평균순"],
+                ] as const
+              ).map(([value, label]) => {
+                const active = rankSort === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setRankSort(value);
+                      setRankExpanded(false);
+                    }}
+                    className={`h-8 whitespace-nowrap rounded-lg px-1 text-[11px] font-extrabold transition-colors ${
+                      active
+                        ? "bg-[#092044] text-white"
+                        : "border border-[#dfe6ee] bg-white text-[#092044]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>
@@ -318,10 +347,14 @@ export function HomeJobsSection({
                   </div>
                   <div className="shrink-0 text-right">
                     <p className="text-xs font-extrabold tabular-nums text-[#092044]">
-                      ★ {formatScore10(worker.totalScore)}점
+                      {rankSort === "average"
+                        ? `★ ${worker.averageScore10.toFixed(1)}/10`
+                        : `★ ${formatScore10(worker.totalScore)}점`}
                     </p>
                     <p className="mt-0.5 max-w-[9.75rem] text-right text-[10px] font-medium leading-3 tabular-nums text-[#64748b]">
-                      평균 {worker.averageScore10.toFixed(1)}/10 · 평가 {worker.ratingCount} · 완료 {worker.completedCount}
+                      {rankSort === "average"
+                        ? `누적 ${formatScore10(worker.totalScore)}점 · 평가 ${worker.ratingCount} · 완료 ${worker.completedCount}`
+                        : `평균 ${worker.averageScore10.toFixed(1)}/10 · 평가 ${worker.ratingCount} · 완료 ${worker.completedCount}`}
                     </p>
                   </div>
                 </article>
