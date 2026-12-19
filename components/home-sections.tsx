@@ -4,9 +4,12 @@ import { useMemo, useRef, useState } from "react";
 import { ApprovalGate } from "@/components/approval-gate";
 import { JobCard } from "@/components/job-card";
 import { Notice } from "@/components/ui";
+import { shortSido } from "@/lib/format";
+import { formatScore10 } from "@/lib/rating-utils";
 import { SIDO_ORDER, type Sido } from "@/lib/regions";
 import { JOB_LIST_PAGE_SIZE } from "@/lib/retention";
 import type { JobSummary, MemberStatus } from "@/lib/types";
+import { compareWorkerRank, type WorkerRankEntry } from "@/lib/worker-rank-utils";
 
 const SIDO_LABELS: Record<Sido, string> = {
   서울특별시: "서울",
@@ -35,21 +38,37 @@ export function effectiveJobStatus(job: JobSummary): "open" | "matched" | "compl
   return job.status;
 }
 
+const RANK_PREVIEW_COUNT = 10;
+
+function rankBadgeClass(rank: number) {
+  if (rank === 1) return "bg-[#c89516] text-white";
+  if (rank === 2) return "bg-[#94a3b8] text-white";
+  if (rank === 3) return "bg-[#b87333] text-white";
+  return "bg-[#f1f5f9] text-[#475569]";
+}
+
 export function HomeJobsSection({
   jobs,
   error,
   memberStatus,
   isAdmin,
   currentUserId,
+  rankings,
+  rankingError,
 }: {
   jobs: JobSummary[];
   error: string | null;
   memberStatus: MemberStatus | null;
   isAdmin: boolean;
   currentUserId?: string | null;
+  rankings: WorkerRankEntry[];
+  rankingError: string | null;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
+  const [view, setView] = useState<"jobs" | "rank">("jobs");
   const [selectedSido, setSelectedSido] = useState<"" | Sido>("");
+  const [rankSido, setRankSido] = useState<"" | Sido>("");
+  const [rankExpanded, setRankExpanded] = useState(false);
   const [statusFilter, setStatusFilter] = useState<Exclude<JobStatusFilter, "completed">>("active");
   const [page, setPage] = useState(1);
   const [removedIds, setRemovedIds] = useState<Set<string>>(() => new Set());
@@ -102,92 +121,232 @@ export function HomeJobsSection({
     sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
+  const rankRegionCounts = useMemo(() => {
+    const countsBySido = new Map<string, number>();
+    for (const worker of rankings) {
+      for (const sido of worker.regions) {
+        countsBySido.set(sido, (countsBySido.get(sido) ?? 0) + 1);
+      }
+    }
+    return countsBySido;
+  }, [rankings]);
+
+  const filteredRankings = useMemo(() => {
+    const scoped = rankSido
+      ? rankings.filter((worker) => worker.regions.includes(rankSido) || worker.regions.includes(SIDO_LABELS[rankSido]))
+      : rankings;
+    return [...scoped].sort(compareWorkerRank);
+  }, [rankings, rankSido]);
+
+  const visibleRankings = rankExpanded ? filteredRankings : filteredRankings.slice(0, RANK_PREVIEW_COUNT);
+
   return (
-    <section ref={sectionRef} aria-label="전체 의뢰 목록" className="space-y-2.5">
-      {/* 2번 영역 상단 헤더: 좌측 '전체 의뢰' + 우측 광역시·도 선택 셀렉트 박스 + 상태 필터 */}
-      <div className="space-y-2.5 rounded-2xl border border-[#e3eaf0] bg-white px-4 py-3 shadow-[0_1px_6px_rgba(9,32,68,0.03)]">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <h2 className="whitespace-nowrap border-l-2 border-[#c89516] pl-2 text-sm font-extrabold text-[#092044]">
-              전체 의뢰
-            </h2>
-            <span className="inline-flex shrink-0 items-center rounded-full border border-[#e2e8f0] bg-[#f8fafc] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#092044]">
-              {filteredJobs.length}건
-            </span>
-          </div>
-
-          <div className="relative shrink-0">
-            <select
-              aria-label="광역시·도 지역 선택"
-              value={selectedSido}
-              onChange={(event) => {
-                setSelectedSido(event.target.value as "" | Sido);
-                setPage(1);
-              }}
-              className="h-9 cursor-pointer appearance-none rounded-xl border border-[#dfe6ee] bg-[#f8fafc] pl-3 pr-8 text-xs font-bold text-[#092044] outline-none transition focus:border-[#092044] focus:bg-white focus:ring-2 focus:ring-[#092044]/12"
-            >
-              <option value="">전체 지역</option>
-              {SIDO_ORDER.map((sido) => (
-                <option key={sido} value={sido}>
-                  {SIDO_LABELS[sido]}
-                </option>
-              ))}
-            </select>
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-              className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5c6d7e]"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </div>
+    <section ref={sectionRef} aria-label="전체 의뢰 목록" className="space-y-2.5 pb-2">
+      <div className="space-y-2.5 rounded-2xl border border-[#e3eaf0] bg-white px-3 py-3 shadow-[0_1px_6px_rgba(9,32,68,0.03)] sm:px-4">
+        <div className="grid grid-cols-2 gap-1.5" role="tablist" aria-label="홈 목록 전환">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "jobs"}
+            onClick={() => setView("jobs")}
+            className={`h-9 whitespace-nowrap rounded-xl px-1 text-[11px] font-extrabold transition-colors sm:text-xs ${
+              view === "jobs" ? "bg-[#092044] text-white" : "border border-[#dfe6ee] bg-white text-[#092044]"
+            }`}
+          >
+            전체 의뢰 ({filteredJobs.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "rank"}
+            onClick={() => setView("rank")}
+            className={`h-9 whitespace-nowrap rounded-xl px-1 text-[11px] font-extrabold transition-colors sm:text-xs ${
+              view === "rank" ? "bg-[#092044] text-white" : "border border-[#dfe6ee] bg-white text-[#092044]"
+            }`}
+          >
+            ★ 작업자 순위
+          </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 border-t border-[#eef2f6] pt-2.5">
-          {(
-            [
-              ["active", `요청·진행 (${counts.active})`],
-              ["open", `요청중 (${counts.open})`],
-              ["matched", `진행중 (${counts.matched})`],
-            ] as const
-          ).map(([value, label]) => {
-            const active = statusFilter === value;
-            return (
-              <button
-                key={value}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(value);
-                  setPage(1);
+        {view === "jobs" ? (
+          <>
+            <div className="flex items-center justify-end">
+              <div className="relative shrink-0">
+                <select
+                  aria-label="광역시·도 지역 선택"
+                  value={selectedSido}
+                  onChange={(event) => {
+                    setSelectedSido(event.target.value as "" | Sido);
+                    setPage(1);
+                  }}
+                  className="h-9 cursor-pointer appearance-none rounded-xl border border-[#dfe6ee] bg-[#f8fafc] pl-3 pr-8 text-xs font-bold text-[#092044] outline-none transition focus:border-[#092044] focus:bg-white focus:ring-2 focus:ring-[#092044]/12"
+                >
+                  <option value="">전체 지역</option>
+                  {SIDO_ORDER.map((sido) => (
+                    <option key={sido} value={sido}>
+                      {SIDO_LABELS[sido]}
+                    </option>
+                  ))}
+                </select>
+                <svg
+                  width="14"
+                  height="14"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5c6d7e]"
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 border-t border-[#eef2f6] pt-2.5">
+              {(
+                [
+                  ["active", `요청·진행 (${counts.active})`],
+                  ["open", `요청중 (${counts.open})`],
+                  ["matched", `진행중 (${counts.matched})`],
+                ] as const
+              ).map(([value, label]) => {
+                const active = statusFilter === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => {
+                      setStatusFilter(value);
+                      setPage(1);
+                    }}
+                    className={`h-8 rounded-lg px-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
+                      active
+                        ? "bg-[#092044] text-white"
+                        : "border border-[#dfe6ee] bg-[#f8fafc] text-[#5c6d7e] hover:text-[#092044]"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : (
+          <div className="space-y-2 border-t border-[#eef2f6] pt-2.5">
+            <p className="text-xs font-extrabold text-[#092044]">
+              지역별 작업자 순위 ({filteredRankings.length}명)
+            </p>
+            <div className="relative">
+              <select
+                aria-label="작업자 순위 지역 선택"
+                value={rankSido}
+                onChange={(event) => {
+                  setRankSido(event.target.value as "" | Sido);
+                  setRankExpanded(false);
                 }}
-                className={`h-8 rounded-lg px-1 text-[11px] font-bold whitespace-nowrap transition-colors ${
-                  active
-                    ? "bg-[#092044] text-white"
-                    : "border border-[#dfe6ee] bg-[#f8fafc] text-[#5c6d7e] hover:text-[#092044]"
-                }`}
+                className="h-9 w-full cursor-pointer appearance-none rounded-xl border border-[#dfe6ee] bg-[#f8fafc] pl-3 pr-8 text-xs font-bold text-[#092044] outline-none transition focus:border-[#092044] focus:bg-white focus:ring-2 focus:ring-[#092044]/12"
               >
-                {label}
-              </button>
-            );
-          })}
-        </div>
+                <option value="">전체 지역 ({rankings.length}명)</option>
+                {SIDO_ORDER.map((sido) => (
+                  <option key={sido} value={sido}>
+                    {SIDO_LABELS[sido]} ({rankRegionCounts.get(sido) ?? 0}명)
+                  </option>
+                ))}
+              </select>
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-[#5c6d7e]"
+              >
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* 의뢰 목록 본문 */}
-      {error ? <Notice tone="danger">의뢰 목록을 불러오지 못했습니다.</Notice> : null}
+      {view === "rank" ? (
+        rankingError ? (
+          <Notice tone="danger">작업자 순위를 불러오지 못했습니다.</Notice>
+        ) : filteredRankings.length === 0 ? (
+          <div className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-8 text-center shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
+            <p className="text-sm font-bold text-[#092044]">
+              선택한 지역에 아직 별점 평가가 등록된 작업자가 없습니다.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {visibleRankings.map((worker, index) => {
+              const rank = index + 1;
+              const shownRegions = worker.regions.slice(0, 2);
+              const extraRegions = worker.regions.length - shownRegions.length;
+              return (
+                <article
+                  key={worker.id}
+                  className="flex items-center gap-2 rounded-xl border border-[#e3eaf0] bg-white px-2.5 py-2 shadow-[0_1px_4px_rgba(9,32,68,0.03)]"
+                >
+                  <span
+                    className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold tabular-nums ${rankBadgeClass(rank)}`}
+                  >
+                    {rank}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-extrabold text-[#092044]">{worker.label}</p>
+                    <div className="mt-0.5 flex min-w-0 items-center gap-1">
+                      {shownRegions.map((sido) => (
+                        <span
+                          key={sido}
+                          className="shrink-0 rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-bold text-[#475569]"
+                        >
+                          {shortSido(sido)}
+                        </span>
+                      ))}
+                      {extraRegions > 0 ? (
+                        <span className="shrink-0 text-[10px] font-bold text-[#64748b]">+{extraRegions}</span>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-xs font-extrabold tabular-nums text-[#092044]">
+                      ★ {formatScore10(worker.totalScore)}점
+                    </p>
+                    <p className="mt-0.5 max-w-[9.75rem] text-right text-[10px] font-medium leading-3 tabular-nums text-[#64748b]">
+                      평균 {worker.averageScore10.toFixed(1)}/10 · 평가 {worker.ratingCount} · 완료 {worker.completedCount}
+                    </p>
+                  </div>
+                </article>
+              );
+            })}
+            {filteredRankings.length > RANK_PREVIEW_COUNT ? (
+              <button
+                type="button"
+                onClick={() => setRankExpanded((prev) => !prev)}
+                className="flex h-10 w-full items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-xs font-bold text-[#092044] active:bg-[#f8fafc]"
+              >
+                {rankExpanded ? "접기" : `더보기 (${filteredRankings.length - RANK_PREVIEW_COUNT}명)`}
+              </button>
+            ) : null}
+          </div>
+        )
+      ) : null}
 
-      {!error && !approved && jobs.length === 0 ? (
+      {view === "jobs" && error ? <Notice tone="danger">의뢰 목록을 불러오지 못했습니다.</Notice> : null}
+
+      {view === "jobs" && !error && !approved && jobs.length === 0 ? (
         <ApprovalGate status={memberStatus} />
       ) : null}
 
-      {!error && (approved || jobs.length > 0) && filteredJobs.length === 0 ? (
+      {view === "jobs" && !error && (approved || jobs.length > 0) && filteredJobs.length === 0 ? (
         <div className="rounded-2xl border border-[#e3eaf0] bg-white px-5 py-8 text-center shadow-[0_1px_4px_rgba(9,32,68,0.03)]">
           <p className="text-sm font-bold text-[#092044]">
             {selectedSido
@@ -230,7 +389,7 @@ export function HomeJobsSection({
         </div>
       ) : null}
 
-      {!error && pageJobs.length > 0 ? (
+      {view === "jobs" && !error && pageJobs.length > 0 ? (
         <>
           <div className="space-y-2">
             {pageJobs.map((job) => (

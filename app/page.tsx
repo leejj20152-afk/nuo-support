@@ -10,6 +10,7 @@ import { listActivePosNews } from "@/lib/pos-news-data";
 import { listHomeJobs } from "@/lib/data";
 import { displayLabel } from "@/lib/format";
 import { getSessionContext } from "@/lib/session";
+import { listRatedWorkerRankings } from "@/lib/worker-rankings";
 
 const GUEST_NOTICES = [
   "누오서포트는 기업명이 아닌 POS 대표님들의 운영 보조를 위한 단순 현장출동 의뢰 커뮤니티 입니다.",
@@ -53,13 +54,14 @@ export default async function HomePage() {
   const approved = session.profile?.status === "approved";
 
   // 로그인 후 홈 화면: 상단 헤더 + 4초 자동 슬라이드 광고 배너 + 전체 의뢰 목록(광역시·도 필터 + 상태 필터 + 20개 페이징)
-  const [adResult, myPerm, jobsResult, posNews] = await Promise.all([
+  const [adResult, myPerm, jobsResult, posNews, rankingResult] = await Promise.all([
     getHomeAdSlides(),
     isAdmin
       ? Promise.resolve({ active: true, permission: null })
       : getMyAdPermission(session.user.id),
     listHomeJobs({ limit: 400, approved, isAdmin, userId: session.user.id }),
     listActivePosNews(),
+    listRatedWorkerRankings(),
   ]);
 
   const canManageAds = isAdmin || myPerm.active;
@@ -111,6 +113,8 @@ export default async function HomePage() {
           memberStatus={session.profile?.status ?? null}
           isAdmin={isAdmin}
           currentUserId={session.user.id}
+          rankings={rankingResult.workers}
+          rankingError={rankingResult.error}
         />
       </div>
     </div>
