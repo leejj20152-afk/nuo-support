@@ -12,10 +12,13 @@ import {
   MAX_DIRECT_TRADE_IMAGES,
   normalizeDirectTradeCategory,
   normalizeDirectTradeStatus,
+  normalizeDirectTradeTradeMethods,
   type DirectTradeDetail,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
+import { isSellerOnDirectTradeBlacklist } from "@/lib/direct-trade-blacklist-data";
 import { displayLabel, shortSido } from "@/lib/format";
+import { buildWorkerRatingStats } from "@/lib/rating-utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { MemberType } from "@/lib/types";
@@ -26,12 +29,12 @@ const OPPORTUNISTIC_PURGE_INTERVAL_MS = 30 * 60 * 1000;
 let lastOpportunisticPurgeAtMs = 0;
 
 const SUMMARY_COLUMNS_WITH_COMPLETED =
-  "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, image_urls, status, completed_at, created_at, updated_at";
+  "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, trade_methods, image_urls, status, completed_at, created_at, updated_at";
 const SUMMARY_COLUMNS_LEGACY =
   "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, image_urls, status, created_at, updated_at";
 
 const DETAIL_COLUMNS_WITH_COMPLETED =
-  "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, description, image_urls, status, completed_at, created_at, updated_at";
+  "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, trade_methods, description, image_urls, status, completed_at, created_at, updated_at";
 const DETAIL_COLUMNS_LEGACY =
   "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, description, image_urls, status, created_at, updated_at";
 
@@ -47,6 +50,7 @@ type RawDirectTradeRow = {
   sido: string;
   sigungu: string;
   trade_method: string;
+  trade_methods?: string[] | null;
   description?: string;
   image_urls: string[] | null;
   status: string;
@@ -67,6 +71,13 @@ export function isMissingCompletedAtColumn(message: string, code?: string) {
   return (
     (code === "42703" || code === "PGRST204" || message.includes("completed_at")) &&
     message.includes("completed_at")
+  );
+}
+
+export function isMissingTradeMethodsColumn(message: string, code?: string) {
+  return (
+    (code === "42703" || code === "PGRST204" || message.includes("trade_methods")) &&
+    message.includes("trade_methods")
   );
 }
 
@@ -239,7 +250,11 @@ export async function listDirectTradePosts(options?: {
     (primaryList.data as unknown as RawDirectTradeRow[] | null) ?? null;
   let error = primaryList.error;
 
-  if (error && isMissingCompletedAtColumn(error.message, error.code)) {
+  if (
+    error &&
+    (isMissingCompletedAtColumn(error.message, error.code) ||
+      isMissingTradeMethodsColumn(error.message, error.code))
+  ) {
     const fallback = await client
       .from("direct_trade_posts")
       .select(SUMMARY_COLUMNS_LEGACY)
@@ -302,6 +317,7 @@ export async function listDirectTradePosts(options?: {
       tradeMethod: isDirectTradeMethod(row.trade_method)
         ? row.trade_method
         : DIRECT_TRADE_METHODS[0],
+      tradeMethods: normalizeDirectTradeTradeMethods(row.trade_methods, row.trade_method),
       thumbnailUrl: images[0] ?? null,
       imageCount: images.length,
       status: normalizeDirectTradeStatus(row.status),
@@ -343,7 +359,11 @@ export async function getDirectTradeDetail(
     (primaryDetail.data as unknown as RawDirectTradeRow | null) ?? null;
   let error = primaryDetail.error;
 
-  if (error && isMissingCompletedAtColumn(error.message, error.code)) {
+  if (
+    error &&
+    (isMissingCompletedAtColumn(error.message, error.code) ||
+      isMissingTradeMethodsColumn(error.message, error.code))
+  ) {
     const fallback = await readClient
       .from("direct_trade_posts")
       .select(DETAIL_COLUMNS_LEGACY)
@@ -382,12 +402,22 @@ export async function getDirectTradeDetail(
   let sellerMemberType: MemberType | null = null;
   let sellerRegionSummary = shortSido(row.sido);
   let sellerPhone: string | null = null;
+  let sellerHasLogo = false;
+  let sellerJoinedAt: string | null = null;
+  let sellerRatingTotal = 0;
+  let sellerRatingCount = 0;
+  let sellerRatingAverage = 0;
+  let sellerCompletedCount = 0;
+  let sellerBlacklisted = false;
+  const canViewSellerTrust = Boolean(viewer.userId && (viewer.approved || viewer.isAdmin));
 
   if (admin) {
     const [sellerRes, regionRes] = await Promise.all([
       admin
         .from("profiles")
-        .select("id, member_type, company_name, contact_name, phone")
+        .select(
+          "id, member_type, company_name, contact_name, phone, created_at, id_photo_path, id_photo_kind",
+        )
         .eq("id", row.seller_id)
         .maybeSingle(),
       admin
@@ -397,18 +427,45 @@ export async function getDirectTradeDetail(
         .limit(30),
     ]);
 
-    if (sellerRes.data) {
-      const sp = sellerRes.data as {
-        id: string;
-        member_type: MemberType;
-        company_name: string;
-        contact_name: string;
-        phone: string;
-      };
-      sellerLabel = displayLabel(sp.member_type, sp.company_name, sp.contact_name);
-      sellerMemberType = sp.member_type;
+    let sellerRow = sellerRes.data as {
+      id: string;
+      member_type: MemberType;
+      company_name: string;
+      contact_name: string;
+      phone: string;
+      created_at?: string | null;
+      id_photo_path?: string | null;
+      id_photo_kind?: string | null;
+    } | null;
+
+    if (
+      sellerRes.error &&
+      (sellerRes.error.code === "42703" ||
+        sellerRes.error.code === "PGRST204" ||
+        sellerRes.error.message.includes("id_photo"))
+    ) {
+      const fallbackSeller = await admin
+        .from("profiles")
+        .select("id, member_type, company_name, contact_name, phone, created_at")
+        .eq("id", row.seller_id)
+        .maybeSingle();
+      sellerRow = fallbackSeller.data as typeof sellerRow;
+    }
+
+    if (sellerRow) {
+      sellerLabel = displayLabel(sellerRow.member_type, sellerRow.company_name, sellerRow.contact_name);
+      sellerMemberType = sellerRow.member_type;
       if (canContact && (row.status !== "sold" || isSeller || viewer.isAdmin)) {
-        sellerPhone = sp.phone || null;
+        sellerPhone = sellerRow.phone || null;
+      }
+      if (canViewSellerTrust) {
+        sellerJoinedAt = sellerRow.created_at ?? null;
+        const photoPath =
+          typeof sellerRow.id_photo_path === "string" ? sellerRow.id_photo_path.trim() : "";
+        sellerHasLogo =
+          Boolean(photoPath) &&
+          sellerRow.member_type !== "freelancer" &&
+          (sellerRow.id_photo_kind === "company_logo" || photoPath.includes("/company-logo-"));
       }
     }
 
@@ -427,6 +484,41 @@ export async function getDirectTradeDetail(
             : `${uniqueSidos.slice(0, 3).join(" · ")} 외 ${uniqueSidos.length - 3}곳`;
       }
     }
+
+    if (canViewSellerTrust) {
+      const [ratingsRes, completedRes, blacklisted] = await Promise.all([
+        admin.from("job_ratings").select("job_id, score").eq("worker_id", row.seller_id),
+        admin
+          .from("jobs")
+          .select("id", { count: "exact", head: true })
+          .eq("matched_profile_id", row.seller_id)
+          .not("completed_at", "is", null)
+          .neq("status", "cancelled"),
+        isSellerOnDirectTradeBlacklist(row.seller_id),
+      ]);
+
+      const seenJobs = new Set<string>();
+      let totalScore = 0;
+      let ratingCount = 0;
+      for (const rating of (ratingsRes.data ?? []) as Array<{ job_id: string; score: number }>) {
+        if (!rating.job_id || seenJobs.has(rating.job_id)) continue;
+        const score = Number(rating.score);
+        if (!Number.isFinite(score) || score < 1 || score > 10) continue;
+        seenJobs.add(rating.job_id);
+        totalScore += score;
+        ratingCount += 1;
+      }
+      const stats = buildWorkerRatingStats({
+        totalScore,
+        ratingCount,
+        completedCount: completedRes.count ?? 0,
+      });
+      sellerRatingTotal = stats.totalScore;
+      sellerRatingCount = stats.ratingCount;
+      sellerRatingAverage = stats.averageScore10;
+      sellerCompletedCount = stats.completedCount;
+      sellerBlacklisted = blacklisted;
+    }
   }
 
   const images = Array.isArray(row.image_urls)
@@ -441,6 +533,13 @@ export async function getDirectTradeDetail(
     sellerMemberType,
     sellerRegionSummary,
     sellerPhone,
+    sellerHasLogo,
+    sellerJoinedAt,
+    sellerRatingTotal,
+    sellerRatingCount,
+    sellerRatingAverage,
+    sellerCompletedCount,
+    sellerBlacklisted,
     title: row.title,
     category: normalizeDirectTradeCategory(row.category),
     itemCondition: isDirectTradeCondition(row.item_condition)
@@ -453,6 +552,7 @@ export async function getDirectTradeDetail(
     tradeMethod: isDirectTradeMethod(row.trade_method)
       ? row.trade_method
       : DIRECT_TRADE_METHODS[0],
+    tradeMethods: normalizeDirectTradeTradeMethods(row.trade_methods, row.trade_method),
     description: row.description ?? "",
     imageUrls: images,
     status,
@@ -462,4 +562,58 @@ export async function getDirectTradeDetail(
   };
 
   return { post, schemaReady: true, error: null };
+}
+
+export async function getDirectTradeReportPrefill(postId: string): Promise<{
+  title: string;
+  body: string;
+} | null> {
+  if (!UUID_RE.test(postId)) return null;
+
+  const admin = createAdminClient();
+  const client = admin ?? (await createClient());
+  const { data, error } = await client
+    .from("direct_trade_posts")
+    .select("id, title, seller_id, seller_label")
+    .eq("id", postId)
+    .maybeSingle();
+
+  if (error || !data) return null;
+
+  const row = data as {
+    id: string;
+    title: string;
+    seller_id: string;
+    seller_label: string | null;
+  };
+
+  let sellerLabel = row.seller_label?.trim() || "회원";
+  if (admin) {
+    const { data: seller } = await admin
+      .from("profiles")
+      .select("member_type, company_name, contact_name")
+      .eq("id", row.seller_id)
+      .maybeSingle();
+    if (seller) {
+      const sp = seller as {
+        member_type: MemberType;
+        company_name: string;
+        contact_name: string;
+      };
+      sellerLabel = displayLabel(sp.member_type, sp.company_name, sp.contact_name);
+    }
+  }
+
+  const postUrl = `https://nuo.positkorea.co.kr/market-direct/${row.id}`;
+  const title = `[직거래 신고] ${row.title}`.slice(0, 100);
+  const body = [
+    `게시글 제목: ${row.title}`,
+    `판매자 업체명: ${sellerLabel}`,
+    `게시글 URL: ${postUrl}`,
+    "",
+    "신고 사유를 아래에 적어 주세요.",
+    "- ",
+  ].join("\n");
+
+  return { title, body };
 }

@@ -34,6 +34,9 @@ export async function PATCH(
     sido: typeof body.sido === "string" ? body.sido : "",
     sigungu: typeof body.sigungu === "string" ? body.sigungu : "",
     tradeMethod: typeof body.tradeMethod === "string" ? body.tradeMethod : "",
+    tradeMethods: Array.isArray(body.tradeMethods)
+      ? body.tradeMethods.filter((item): item is string => typeof item === "string")
+      : undefined,
     description: typeof body.description === "string" ? body.description : "",
     imageUrls: Array.isArray(body.imageUrls)
       ? body.imageUrls.filter((u): u is string => typeof u === "string")

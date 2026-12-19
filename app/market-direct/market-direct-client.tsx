@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
+import { DirectTradeBlacklistModal } from "@/components/direct-trade-blacklist-modal";
 import { DirectTradeCreateTrigger } from "@/components/direct-trade-create-modal";
+import { DirectTradeMethodBadges } from "@/components/direct-trade-method-badges";
 import {
   DirectTradePlaceholderThumb,
   DirectTradeStatusPill,
 } from "@/components/direct-trade-status-pill";
+import type { DirectTradeBlacklistItem } from "@/lib/direct-trade-blacklist";
 import {
   DIRECT_TRADE_CATEGORIES,
   formatDirectTradePrice,
-  formatDirectTradeRegion,
   normalizeDirectTradeCategory,
   type DirectTradeCategory,
   type DirectTradeStatus,
@@ -33,6 +35,10 @@ export function MarketDirectClient({
   defaultSigungu,
   initialComposeOpen = false,
   topNotices,
+  blacklistItems = [],
+  blacklistCount = 0,
+  blacklistSchemaReady = true,
+  blacklistError = null,
 }: {
   posts: DirectTradeSummary[];
   currentUserId: string | null;
@@ -44,12 +50,17 @@ export function MarketDirectClient({
   defaultSigungu?: string;
   initialComposeOpen?: boolean;
   topNotices?: React.ReactNode;
+  blacklistItems?: DirectTradeBlacklistItem[];
+  blacklistCount?: number;
+  blacklistSchemaReady?: boolean;
+  blacklistError?: string | null;
 }) {
   const [keyword, setKeyword] = useState("");
   const [selectedSido, setSelectedSido] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [selectedCategory, setSelectedCategory] = useState<DirectTradeCategory | "전체">("전체");
   const [mineOnly, setMineOnly] = useState(false);
+  const [blacklistOpen, setBlacklistOpen] = useState(false);
 
   const normalizedPosts = useMemo(
     () =>
@@ -128,13 +139,28 @@ export function MarketDirectClient({
     <div className="min-h-full bg-[#f8fafc]">
       {/* 상단 1줄 컴팩트 헤더 (타이틀 + 한 줄 설명 인라인 배치) */}
       <header className="border-b border-[#e5ebf1] bg-white px-4 py-3">
-        <div className="flex items-center gap-2.5">
-          <h1 className="shrink-0 border-l-2 border-[#c89516] pl-2 text-[17px] font-extrabold leading-none tracking-tight whitespace-nowrap text-[#092044] sm:text-lg">
-            직거래
-          </h1>
-          <p className="min-w-0 truncate whitespace-nowrap text-[11.5px] font-medium leading-none tracking-tight text-[#5c6d7e] sm:text-xs">
-            회원 간 POS·주변기기 중고·나눔 장터
-          </p>
+        <div className="flex items-center gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
+            <h1 className="shrink-0 border-l-2 border-[#c89516] pl-2 text-[17px] font-extrabold leading-none tracking-tight whitespace-nowrap text-[#092044] sm:text-lg">
+              직거래
+            </h1>
+            <p className="min-w-0 truncate whitespace-nowrap text-[11.5px] font-medium leading-none tracking-tight text-[#5c6d7e] sm:text-xs">
+              회원 간 POS·주변기기 중고·나눔 장터
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setBlacklistOpen(true)}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-[#f1c4c0] bg-[#fef5f4] px-2 text-[11px] font-extrabold whitespace-nowrap text-[#b42318] active:bg-[#fde8e6]"
+          >
+            <span aria-hidden="true">⚠</span>
+            거래주의
+            {approved ? (
+              <span className="inline-flex min-w-4 items-center justify-center rounded-full bg-[#b42318] px-1 text-[10px] leading-4 text-white">
+                {blacklistCount}
+              </span>
+            ) : null}
+          </button>
         </div>
       </header>
 
@@ -290,6 +316,17 @@ export function MarketDirectClient({
           floating
         />
       </div>
+
+      <DirectTradeBlacklistModal
+        open={blacklistOpen}
+        onClose={() => setBlacklistOpen(false)}
+        items={blacklistItems}
+        isAdmin={isAdmin}
+        canView={approved}
+        isLoggedIn={isLoggedIn}
+        schemaReady={blacklistSchemaReady}
+        loadError={blacklistError}
+      />
     </div>
   );
 }
@@ -302,7 +339,8 @@ function DirectTradeGridCard({
   showEditAction: boolean;
 }) {
   const priceText = formatDirectTradePrice(post.price, post.isFree);
-  const regionText = formatDirectTradeRegion(post.sido, post.sigungu);
+  const regionText = shortSido(post.sido);
+  const sellerName = post.sellerLabel.trim() || "회원";
   const isSold = post.status === "sold";
 
   return (
@@ -348,19 +386,27 @@ function DirectTradeGridCard({
           ) : null}
         </div>
 
-        {/* 하단 정보 (카테고리/지역 1줄 · 제목 최대 2줄 · 가격/무료나눔) */}
+        {/* 하단 정보 (카테고리/시·도/판매자 1줄 · 제목 최대 2줄 · 가격/무료나눔) */}
         <div className="flex min-w-0 flex-1 flex-col p-2.5">
-          <p className="truncate text-[11px] font-semibold leading-tight text-[#64748b]">
-            <span className="font-bold text-[#946c0a]">{post.category}</span>
-            <span className="mx-1 text-[#cbd5e1]" aria-hidden="true">
+          <p className="flex min-w-0 items-center text-[11px] font-semibold leading-tight text-[#64748b]">
+            <span className="shrink-0 font-bold text-[#946c0a]">{post.category}</span>
+            <span className="mx-1 shrink-0 text-[#cbd5e1]" aria-hidden="true">
               ·
             </span>
-            <span>{regionText}</span>
+            <span className="shrink-0">{regionText}</span>
+            <span className="mx-1 shrink-0 text-[#cbd5e1]" aria-hidden="true">
+              ·
+            </span>
+            <span className="min-w-0 truncate">{sellerName}</span>
           </p>
 
           <h2 className="mt-1 line-clamp-2 break-keep text-[13px] font-extrabold leading-[1.35] text-[#092044] group-hover:text-[#123163]">
             {post.title}
           </h2>
+
+          <div className="mt-1.5">
+            <DirectTradeMethodBadges methods={post.tradeMethods} max={2} compact />
+          </div>
 
           <div className="mt-auto flex items-center justify-between gap-1.5 pt-2">
             {post.isFree ? (

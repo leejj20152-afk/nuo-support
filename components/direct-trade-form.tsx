@@ -7,14 +7,16 @@ import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
 import {
   DIRECT_TRADE_CATEGORIES,
   DIRECT_TRADE_CONDITIONS,
-  DIRECT_TRADE_METHODS,
+  DIRECT_TRADE_TRADE_METHODS,
   MAX_DIRECT_TRADE_IMAGES,
   directTradeConditionHint,
   isDirectTradeCategory,
   normalizeDirectTradeCategory,
+  normalizeDirectTradeTradeMethods,
   type DirectTradeCategory,
   type DirectTradeCondition,
   type DirectTradeMethod,
+  type DirectTradeTradeMethod,
 } from "@/lib/direct-trade";
 import { formatWon, shortSido } from "@/lib/format";
 import { optimizeDirectTradeImage } from "@/lib/image-optimizer";
@@ -30,6 +32,7 @@ export type DirectTradeFormInitial = {
   sido?: string;
   sigungu?: string;
   tradeMethod?: DirectTradeMethod;
+  tradeMethods?: DirectTradeTradeMethod[];
   description?: string;
   imageUrls?: string[];
 };
@@ -84,8 +87,8 @@ export function DirectTradeForm({
     }
     return "전체";
   });
-  const [tradeMethod, setTradeMethod] = useState<DirectTradeMethod>(
-    initial?.tradeMethod ?? "직거래",
+  const [tradeMethods, setTradeMethods] = useState<DirectTradeTradeMethod[]>(() =>
+    normalizeDirectTradeTradeMethods(initial?.tradeMethods, initial?.tradeMethod),
   );
   const [description, setDescription] = useState(initial?.description ?? "");
   const [imageUrls, setImageUrls] = useState<string[]>(initial?.imageUrls ?? []);
@@ -175,6 +178,11 @@ export function DirectTradeForm({
     }
     setCategoryError(null);
 
+    if (tradeMethods.length === 0) {
+      setErrorMessage("거래 방식을 1개 이상 선택해 주세요.");
+      return;
+    }
+
     const price = isFree ? 0 : Number(priceDigits || "0");
     startTransition(async () => {
       if (isEditing && initial?.id) {
@@ -190,7 +198,7 @@ export function DirectTradeForm({
               price,
               sido,
               sigungu,
-              tradeMethod,
+              tradeMethods,
               description,
               imageUrls,
             }),
@@ -226,7 +234,7 @@ export function DirectTradeForm({
         price,
         sido,
         sigungu,
-        tradeMethod,
+        tradeMethods,
         description,
         imageUrls,
       });
@@ -267,6 +275,9 @@ export function DirectTradeForm({
         </div>
         <p className="mb-2 break-keep text-[11.5px] leading-4.5 text-[#5c6d7e]">
           첫 번째 사진이 게시판 대표 썸네일로 표시되며, 이후 최대 3장은 부속 사진으로 사용됩니다.
+        </p>
+        <p className="mb-2 break-keep text-[11.5px] leading-4.5 text-[#7a5608]">
+          장비 옆에 오늘 날짜와 업체명을 적은 메모지를 함께 촬영하면 신뢰도가 높아집니다.
         </p>
 
         <input
@@ -520,22 +531,31 @@ export function DirectTradeForm({
 
       <div>
         <span className="mb-1.5 block text-sm font-bold text-[#092044]">거래 방식</span>
+        <p className="mb-2 text-[11.5px] leading-4.5 text-[#5c6d7e]">
+          가능한 거래 방식을 모두 선택해 주세요. 복수 선택할 수 있습니다.
+        </p>
         <div className="grid grid-cols-2 gap-2">
-          {DIRECT_TRADE_METHODS.map((method) => {
-            const active = tradeMethod === method;
+          {DIRECT_TRADE_TRADE_METHODS.map((method) => {
+            const active = tradeMethods.includes(method);
             return (
               <button
                 key={method}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setTradeMethod(method)}
-                className={`flex h-11 items-center justify-center rounded-xl border text-sm font-extrabold transition-colors ${
+                onClick={() =>
+                  setTradeMethods((prev) =>
+                    prev.includes(method)
+                      ? prev.filter((item) => item !== method)
+                      : [...prev, method],
+                  )
+                }
+                className={`flex min-h-11 items-center justify-center rounded-xl border px-2 text-center text-[12.5px] font-extrabold leading-tight transition-colors ${
                   active
                     ? "border-[#092044] bg-[#092044] text-white"
                     : "border-[#dfe6ee] bg-white text-[#475569]"
                 }`}
               >
-                {method === "택배 가능" ? "직거래 · 택배 가능" : "직거래"}
+                {method}
               </button>
             );
           })}

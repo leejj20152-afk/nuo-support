@@ -5,13 +5,17 @@ import { after } from "next/server";
 import {
   isDirectTradeCategory,
   isDirectTradeCondition,
-  isDirectTradeMethod,
+  isDirectTradeTradeMethod,
   LEGACY_DB_CATEGORY_FALLBACK_MAP,
   MAX_DIRECT_TRADE_IMAGES,
+  legacyDirectTradeMethodFromTradeMethods,
+  normalizeDirectTradeTradeMethods,
   type DirectTradeCategory,
+  type DirectTradeTradeMethod,
 } from "@/lib/direct-trade";
 import {
   isDirectTradeTableMissing,
+  isMissingTradeMethodsColumn,
   removeDirectTradeStorageFiles,
 } from "@/lib/direct-trade-data";
 import { displayLabel } from "@/lib/format";
@@ -31,7 +35,8 @@ export type SaveDirectTradePayload = {
   price: number;
   sido: string;
   sigungu: string;
-  tradeMethod: string;
+  tradeMethod?: string;
+  tradeMethods?: string[];
   description: string;
   imageUrls: string[];
 };
@@ -158,13 +163,30 @@ export async function saveDirectTradePostRecord(
     };
   }
 
-  if (!isDirectTradeMethod(input.tradeMethod)) {
+  const requestedMethods = Array.isArray(input.tradeMethods)
+    ? input.tradeMethods.filter((item): item is DirectTradeTradeMethod =>
+        isDirectTradeTradeMethod(item),
+      )
+    : [];
+  const tradeMethods = normalizeDirectTradeTradeMethods(
+    requestedMethods.length > 0 ? requestedMethods : null,
+    input.tradeMethod,
+  );
+  if (requestedMethods.length === 0 && !input.tradeMethod) {
     return {
       ok: false,
       status: 400,
-      message: "거래 방식(직거래/택배 가능)을 선택해 주세요.",
+      message: "거래 방식을 1개 이상 선택해 주세요.",
     };
   }
+  if (Array.isArray(input.tradeMethods) && requestedMethods.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      message: "거래 방식을 1개 이상 선택해 주세요.",
+    };
+  }
+  const tradeMethod = legacyDirectTradeMethodFromTradeMethods(tradeMethods);
 
   const description = (input.description ?? "").trim();
   if (description.length < 2 || description.length > 3000) {
@@ -220,7 +242,8 @@ export async function saveDirectTradePostRecord(
       price: numericPrice,
       sido,
       sigungu,
-      trade_method: input.tradeMethod,
+      trade_method: tradeMethod,
+      trade_methods: tradeMethods,
       description,
       image_urls: imagesCheck.urls,
     };
@@ -233,6 +256,16 @@ export async function saveDirectTradePostRecord(
       .from("direct_trade_posts")
       .update(updatePayload)
       .eq("id", input.id);
+
+    if (updateError && isMissingTradeMethodsColumn(updateError.message, updateError.code)) {
+      const withoutMethods = { ...updatePayload };
+      delete (withoutMethods as { trade_methods?: unknown }).trade_methods;
+      const retry = await supabase
+        .from("direct_trade_posts")
+        .update(withoutMethods)
+        .eq("id", input.id);
+      updateError = retry.error;
+    }
 
     if (updateError && isCategoryConstraintError(updateError.message, updateError.code)) {
       const legacyCategory = LEGACY_DB_CATEGORY_FALLBACK_MAP[category];
@@ -287,7 +320,8 @@ export async function saveDirectTradePostRecord(
     price: numericPrice,
     sido,
     sigungu,
-    trade_method: input.tradeMethod,
+    trade_method: tradeMethod,
+    trade_methods: tradeMethods,
     description,
     image_urls: imagesCheck.urls,
     status: "selling",
@@ -298,6 +332,18 @@ export async function saveDirectTradePostRecord(
     .insert(insertPayload)
     .select("id")
     .single();
+
+  if (insertError && isMissingTradeMethodsColumn(insertError.message, insertError.code)) {
+    const { trade_methods: omittedTradeMethods, ...withoutMethods } = insertPayload;
+    void omittedTradeMethods;
+    const retry = await supabase
+      .from("direct_trade_posts")
+      .insert(withoutMethods)
+      .select("id")
+      .single();
+    inserted = retry.data;
+    insertError = retry.error;
+  }
 
   if (insertError && isCategoryConstraintError(insertError.message, insertError.code)) {
     const legacyCategory = LEGACY_DB_CATEGORY_FALLBACK_MAP[category];

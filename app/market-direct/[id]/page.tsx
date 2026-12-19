@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DirectTradeManagePanel } from "@/app/market-direct/[id]/direct-trade-manage-panel";
 import { DirectTradePhotoGallery } from "@/app/market-direct/[id]/photo-gallery";
+import { DirectTradeMethodBadges } from "@/components/direct-trade-method-badges";
+import { DirectTradeSellerAvatar } from "@/components/direct-trade-seller-avatar";
 import { DirectTradeStatusPill } from "@/components/direct-trade-status-pill";
 import { SetupGuide } from "@/components/setup-guide";
 import {
@@ -11,7 +13,8 @@ import {
   formatDirectTradeRegion,
 } from "@/lib/direct-trade";
 import { getDirectTradeDetail } from "@/lib/direct-trade-data";
-import { formatDateDot, formatPhone } from "@/lib/format";
+import { formatDateDot, formatJoinYearMonth, formatPhone } from "@/lib/format";
+import { formatScore10 } from "@/lib/rating-utils";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "직거래 상세" };
@@ -52,6 +55,13 @@ export default async function MarketDirectDetailPage({
   const regionText = formatDirectTradeRegion(post.sido, post.sigungu);
   const sellerCleanPhone = post.sellerPhone ? post.sellerPhone.replace(/\D/g, "") : "";
   const smsPrefill = encodeURIComponent(`[누오서포트 직거래] '${post.title}' 보고 연락드립니다.`);
+  const canViewSellerTrust = Boolean(isLoggedIn && approved);
+  const reportHref = `/me/messages?reportPostId=${encodeURIComponent(post.id)}`;
+  const ratingText =
+    post.sellerRatingCount > 0
+      ? `누적 ${post.sellerRatingTotal}점 · 평균 ${formatScore10(post.sellerRatingAverage)}/10 (평가 ${post.sellerRatingCount}건)`
+      : "평점 이력 없음";
+  const joinedText = post.sellerJoinedAt ? formatJoinYearMonth(post.sellerJoinedAt) : "";
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8 text-[#122033]">
@@ -70,6 +80,12 @@ export default async function MarketDirectDetailPage({
       </header>
 
       <div className="space-y-4 px-4 pt-4">
+        {approved && post.sellerBlacklisted ? (
+          <div className="rounded-2xl border border-[#f1c4c0] bg-[#fef5f4] px-4 py-3 text-sm font-extrabold leading-6 text-[#b42318]">
+            이 판매자는 거래주의 업체 목록에 등록되어 있습니다. 거래 전 거래주의 안내를 반드시 확인해 주세요.
+          </div>
+        ) : null}
+
         {/* 사진 갤러리 */}
         <DirectTradePhotoGallery
           imageUrls={post.imageUrls}
@@ -132,8 +148,8 @@ export default async function MarketDirectDetailPage({
             </div>
             <div>
               <dt className="font-medium text-[#64748b]">거래 방식</dt>
-              <dd className="mt-0.5 font-extrabold text-[#092044]">
-                {post.tradeMethod === "택배 가능" ? "직거래 · 택배 가능" : "직거래"}
+              <dd className="mt-1">
+                <DirectTradeMethodBadges methods={post.tradeMethods} />
               </dd>
             </div>
             <div className="col-span-2 border-t border-[#e8eef3] pt-2">
@@ -153,8 +169,15 @@ export default async function MarketDirectDetailPage({
             판매자 정보 · 연락하기
           </p>
 
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
+          <div className="flex items-start gap-3">
+            {canViewSellerTrust ? (
+              <DirectTradeSellerAvatar
+                sellerId={post.sellerId}
+                label={post.sellerLabel}
+                hasLogo={post.sellerHasLogo}
+              />
+            ) : null}
+            <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <p className="truncate text-base font-extrabold text-[#092044]">
                   {post.sellerLabel}
@@ -168,6 +191,15 @@ export default async function MarketDirectDetailPage({
               <p className="mt-1 text-xs text-[#5c6d7e]">
                 주요 활동 권역: {post.sellerRegionSummary}
               </p>
+              {canViewSellerTrust ? (
+                <div className="mt-2 space-y-0.5 text-[12px] font-semibold leading-5 text-[#334155]">
+                  <p>{ratingText}</p>
+                  <p>
+                    작업 완료 {post.sellerCompletedCount}건
+                    {joinedText ? ` · 가입 ${joinedText}` : ""}
+                  </p>
+                </div>
+              ) : null}
             </div>
           </div>
 
@@ -211,6 +243,14 @@ export default async function MarketDirectDetailPage({
               </div>
             ) : sellerCleanPhone ? (
               <div className="space-y-2">
+                <div className="rounded-xl border border-[#f0d48a] bg-[#fff8e8] px-3.5 py-3">
+                  <p className="text-xs font-extrabold text-[#946c0a]">입금 전 확인하세요</p>
+                  <ul className="mt-1.5 list-decimal space-y-1 pl-4 text-[11.5px] leading-5 text-[#7a5608]">
+                    <li>업체명·대표자명과 계좌 예금주 일치 확인</li>
+                    <li>장비 실물·작동 영상(날짜·업체명 메모) 확인</li>
+                    <li>고가 장비는 대면 거래·택배 착불·은행 안전결제 권장</li>
+                  </ul>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <a
                     href={`tel:${sellerCleanPhone}`}
@@ -233,6 +273,31 @@ export default async function MarketDirectDetailPage({
               <p className="text-xs text-[#64748b]">등록된 판매자 연락처가 없습니다.</p>
             )}
           </div>
+
+          {!isSeller ? (
+            <div className="border-t border-[#eef2f6] pt-3.5">
+              {isLoggedIn ? (
+                <Link
+                  href={reportHref}
+                  prefetch
+                  className="flex h-11 items-center justify-center rounded-xl border border-[#f1c4c0] bg-[#fef5f4] text-sm font-extrabold text-[#b42318] active:bg-[#fde8e6]"
+                >
+                  거래 문제·사기 신고
+                </Link>
+              ) : (
+                <Link
+                  href={`/login?next=${encodeURIComponent(reportHref)}`}
+                  prefetch
+                  className="flex h-11 items-center justify-center rounded-xl border border-[#f1c4c0] bg-[#fef5f4] text-sm font-extrabold text-[#b42318] active:bg-[#fde8e6]"
+                >
+                  거래 문제·사기 신고
+                </Link>
+              )}
+              <p className="mt-2 break-keep text-[11px] leading-4.5 text-[#64748b]">
+                미발송·허위 매물 확인 시 거래주의 업체 등재 및 계정 이용이 제한될 수 있습니다.
+              </p>
+            </div>
+          ) : null}
         </section>
 
         {/* 직거래 유의 안내 */}

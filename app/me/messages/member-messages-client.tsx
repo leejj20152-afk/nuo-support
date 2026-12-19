@@ -35,12 +35,18 @@ export function MemberMessagesClient({
   loadError,
   initialOpenId,
   initialComposeOpen = false,
+  initialComposeDraft = null,
 }: {
   initialMessages: AdminMessageItem[];
   schemaReady: boolean;
   loadError: string | null;
   initialOpenId: string | null;
   initialComposeOpen?: boolean;
+  initialComposeDraft?: {
+    category: MemberMessageCategory;
+    title: string;
+    body: string;
+  } | null;
 }) {
   const router = useRouter();
   const categorySelectId = useId();
@@ -68,9 +74,11 @@ export function MemberMessagesClient({
   const markedInitialRef = useRef(false);
 
   // 작성 폼 상태 (텍스트 전용)
-  const [category, setCategory] = useState<MemberMessageCategory | "">("");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [category, setCategory] = useState<MemberMessageCategory | "">(
+    initialComposeDraft?.category ?? "",
+  );
+  const [title, setTitle] = useState(initialComposeDraft?.title ?? "");
+  const [body, setBody] = useState(initialComposeDraft?.body ?? "");
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingSend, startSendTransition] = useTransition();
 

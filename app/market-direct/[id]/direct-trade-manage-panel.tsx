@@ -212,6 +212,7 @@ export function DirectTradeManagePanel({
                     sido: post.sido,
                     sigungu: post.sigungu,
                     tradeMethod: post.tradeMethod,
+                    tradeMethods: post.tradeMethods,
                     description: post.description,
                     imageUrls: post.imageUrls,
                   }}

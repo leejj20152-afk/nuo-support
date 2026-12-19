@@ -108,6 +108,27 @@ export function formatPhone(phone: string) {
   return phone;
 }
 
+/** 연락처 가운데 자리를 가립니다. 예: 010-****-1234 */
+export function maskPhoneMiddle(phone: string) {
+  const formatted = formatLandlineOrPhone(phone) || formatPhone(phone);
+  const parts = formatted.split("-").filter(Boolean);
+  if (parts.length >= 3) {
+    const middle = parts[1] ?? "";
+    return `${parts[0]}-${"*".repeat(Math.max(middle.length, 3))}-${parts[parts.length - 1]}`;
+  }
+  const digits = phone.replace(/\D/g, "");
+  if (digits.length >= 8) {
+    return `${digits.slice(0, 3)}-${"*".repeat(Math.max(digits.length - 7, 3))}-${digits.slice(-4)}`;
+  }
+  return formatted || phone;
+}
+
+export function formatJoinYearMonth(iso: string) {
+  const formatted = formatKstDateDot(iso);
+  if (!formatted || formatted === "-") return "";
+  return formatted.slice(0, 7);
+}
+
 export function normalizePhone(input: string) {
   let digits = input.replace(/\D/g, "");
   if (digits.startsWith("82")) digits = `0${digits.slice(2)}`;

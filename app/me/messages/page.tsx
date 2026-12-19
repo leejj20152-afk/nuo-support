@@ -3,6 +3,7 @@ import { MemberMessagesClient } from "@/app/me/messages/member-messages-client";
 import { SetupGuide } from "@/components/setup-guide";
 import { Notice } from "@/components/ui";
 import { listMemberAdminMessages } from "@/lib/admin-messages-data";
+import { getDirectTradeReportPrefill } from "@/lib/direct-trade-data";
 import { getSessionContext } from "@/lib/session";
 
 export const metadata = { title: "건의·제안 / 관리자 쪽지함" };
@@ -10,9 +11,9 @@ export const metadata = { title: "건의·제안 / 관리자 쪽지함" };
 export default async function MemberMessagesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; compose?: string }>;
+  searchParams: Promise<{ id?: string; compose?: string; reportPostId?: string }>;
 }) {
-  const [{ id, compose }, session] = await Promise.all([
+  const [{ id, compose, reportPostId }, session] = await Promise.all([
     searchParams,
     getSessionContext({ includeRegions: false }),
   ]);
@@ -68,6 +69,10 @@ export default async function MemberMessagesPage({
   }
 
   const listed = await listMemberAdminMessages(session.user.id, 200);
+  const reportPrefill =
+    typeof reportPostId === "string" && reportPostId.trim()
+      ? await getDirectTradeReportPrefill(reportPostId.trim())
+      : null;
 
   return (
     <MemberMessagesClient
@@ -75,7 +80,16 @@ export default async function MemberMessagesPage({
       schemaReady={listed.schemaReady}
       loadError={listed.error}
       initialOpenId={typeof id === "string" && id.trim() ? id.trim() : null}
-      initialComposeOpen={compose === "1"}
+      initialComposeOpen={compose === "1" || Boolean(reportPrefill)}
+      initialComposeDraft={
+        reportPrefill
+          ? {
+              category: "기타",
+              title: reportPrefill.title,
+              body: reportPrefill.body,
+            }
+          : null
+      }
     />
   );
 }

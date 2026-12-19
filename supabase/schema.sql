@@ -3535,6 +3535,7 @@ create table if not exists public.direct_trade_posts (
   sido text not null,
   sigungu text not null default '전체',
   trade_method text not null default '직거래',
+  trade_methods text[] not null default '{}'::text[],
   description text not null,
   image_urls text[] not null default '{}'::text[],
   status text not null default 'selling',
@@ -3570,6 +3571,23 @@ create table if not exists public.direct_trade_posts (
 
 alter table public.direct_trade_posts
   add column if not exists completed_at timestamptz;
+
+alter table public.direct_trade_posts
+  add column if not exists trade_methods text[] not null default '{}'::text[];
+
+alter table public.direct_trade_posts
+  drop constraint if exists direct_trade_posts_trade_methods_valid;
+
+alter table public.direct_trade_posts
+  add constraint direct_trade_posts_trade_methods_valid check (
+    trade_methods <@ array[
+      '대면 직거래',
+      '택배 착불',
+      '안전결제(에스크로) 가능',
+      '선입금 택배'
+    ]::text[]
+    and coalesce(array_length(trade_methods, 1), 0) <= 4
+  );
 
 create index if not exists direct_trade_posts_created_idx
   on public.direct_trade_posts (created_at desc);
@@ -3925,4 +3943,67 @@ create policy admin_messages_delete on public.admin_messages
 
 grant select, insert, update, delete on public.admin_messages to authenticated;
 grant all on public.admin_messages to service_role;
+
+-- ---------------------------------------------------------------------------
+-- direct_trade_blacklist (직거래 거래주의 업체 — 승인 회원 열람, 관리자만 등록)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.direct_trade_blacklist (
+  id uuid primary key default gen_random_uuid(),
+  profile_id uuid references public.profiles (id) on delete set null,
+  company_name text not null,
+  person_name text not null default '',
+  region text not null default '',
+  phone text not null default '',
+  mask_phone boolean not null default true,
+  incident_date date,
+  reason text not null,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint direct_trade_blacklist_company_len check (char_length(company_name) between 1 and 80),
+  constraint direct_trade_blacklist_person_len check (char_length(person_name) <= 40),
+  constraint direct_trade_blacklist_region_len check (char_length(region) <= 80),
+  constraint direct_trade_blacklist_phone_len check (char_length(phone) <= 30),
+  constraint direct_trade_blacklist_reason_len check (char_length(reason) between 2 and 2000)
+);
+
+create index if not exists direct_trade_blacklist_created_idx
+  on public.direct_trade_blacklist (created_at desc);
+
+create index if not exists direct_trade_blacklist_profile_idx
+  on public.direct_trade_blacklist (profile_id)
+  where profile_id is not null;
+
+drop trigger if exists direct_trade_blacklist_touch on public.direct_trade_blacklist;
+create trigger direct_trade_blacklist_touch
+  before update on public.direct_trade_blacklist
+  for each row execute function public.touch_updated_at();
+
+alter table public.direct_trade_blacklist enable row level security;
+
+drop policy if exists direct_trade_blacklist_select on public.direct_trade_blacklist;
+create policy direct_trade_blacklist_select on public.direct_trade_blacklist
+  for select to authenticated
+  using (public.is_approved_member(auth.uid()));
+
+drop policy if exists direct_trade_blacklist_insert on public.direct_trade_blacklist;
+create policy direct_trade_blacklist_insert on public.direct_trade_blacklist
+  for insert to authenticated
+  with check (public.is_admin_user());
+
+drop policy if exists direct_trade_blacklist_update on public.direct_trade_blacklist;
+create policy direct_trade_blacklist_update on public.direct_trade_blacklist
+  for update to authenticated
+  using (public.is_admin_user())
+  with check (public.is_admin_user());
+
+drop policy if exists direct_trade_blacklist_delete on public.direct_trade_blacklist;
+create policy direct_trade_blacklist_delete on public.direct_trade_blacklist
+  for delete to authenticated
+  using (public.is_admin_user());
+
+revoke all on public.direct_trade_blacklist from anon, public;
+grant select, insert, update, delete on public.direct_trade_blacklist to authenticated;
+grant all on public.direct_trade_blacklist to service_role;
 

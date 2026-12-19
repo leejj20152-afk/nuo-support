@@ -34,6 +34,15 @@ export const DIRECT_TRADE_METHODS = ["직거래", "택배 가능"] as const;
 
 export type DirectTradeMethod = (typeof DIRECT_TRADE_METHODS)[number];
 
+export const DIRECT_TRADE_TRADE_METHODS = [
+  "대면 직거래",
+  "택배 착불",
+  "안전결제(에스크로) 가능",
+  "선입금 택배",
+] as const;
+
+export type DirectTradeTradeMethod = (typeof DIRECT_TRADE_TRADE_METHODS)[number];
+
 export const DIRECT_TRADE_STATUSES = ["selling", "sold"] as const;
 
 export type DirectTradeStatus = (typeof DIRECT_TRADE_STATUSES)[number];
@@ -54,6 +63,7 @@ export type DirectTradeSummary = {
   sido: string;
   sigungu: string;
   tradeMethod: DirectTradeMethod;
+  tradeMethods: DirectTradeTradeMethod[];
   thumbnailUrl: string | null;
   imageCount: number;
   status: DirectTradeStatus;
@@ -68,6 +78,13 @@ export type DirectTradeDetail = {
   sellerMemberType: MemberType | null;
   sellerRegionSummary: string;
   sellerPhone: string | null;
+  sellerHasLogo: boolean;
+  sellerJoinedAt: string | null;
+  sellerRatingTotal: number;
+  sellerRatingCount: number;
+  sellerRatingAverage: number;
+  sellerCompletedCount: number;
+  sellerBlacklisted: boolean;
   title: string;
   category: DirectTradeCategory;
   itemCondition: DirectTradeCondition;
@@ -76,6 +93,7 @@ export type DirectTradeDetail = {
   sido: string;
   sigungu: string;
   tradeMethod: DirectTradeMethod;
+  tradeMethods: DirectTradeTradeMethod[];
   description: string;
   imageUrls: string[];
   status: DirectTradeStatus;
@@ -113,6 +131,39 @@ export function isDirectTradeMethod(value: unknown): value is DirectTradeMethod 
     typeof value === "string" &&
     (DIRECT_TRADE_METHODS as readonly string[]).includes(value)
   );
+}
+
+export function isDirectTradeTradeMethod(value: unknown): value is DirectTradeTradeMethod {
+  return (
+    typeof value === "string" &&
+    (DIRECT_TRADE_TRADE_METHODS as readonly string[]).includes(value)
+  );
+}
+
+export function normalizeDirectTradeTradeMethods(
+  value: unknown,
+  fallbackMethod?: unknown,
+): DirectTradeTradeMethod[] {
+  const selected: DirectTradeTradeMethod[] = [];
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (isDirectTradeTradeMethod(item) && !selected.includes(item)) {
+        selected.push(item);
+      }
+    }
+  }
+  if (selected.length > 0) return selected;
+  if (fallbackMethod === "택배 가능") return ["대면 직거래", "택배 착불"];
+  return ["대면 직거래"];
+}
+
+export function legacyDirectTradeMethodFromTradeMethods(
+  methods: readonly DirectTradeTradeMethod[],
+): DirectTradeMethod {
+  if (methods.includes("택배 착불") || methods.includes("선입금 택배")) {
+    return "택배 가능";
+  }
+  return "직거래";
 }
 
 export function isDirectTradeStatus(value: unknown): value is DirectTradeStatus {
