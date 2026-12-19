@@ -106,19 +106,24 @@ export function JobForm({ onSubmitted }: { onSubmitted?: () => void }) {
   const availableCount = effectiveRecipientState.status === "ready" ? effectiveRecipientState.count : 0;
   if (!noticeAcknowledged) {
     return (
-      <Modal
-        title="가맹점 세부정보 안내"
-        body={MERCHANT_PRIVACY_NOTICE}
-        actionLabel="확인"
-        onClose={() => setNoticeAcknowledged(true)}
-      />
+      <>
+        <div className="px-5 py-10 text-center text-xs font-semibold text-[#5c6d7e]">
+          가맹점 세부정보 보호 안내를 확인한 뒤 의뢰서를 작성할 수 있습니다.
+        </div>
+        <Modal
+          title="가맹점 세부정보 안내"
+          body={MERCHANT_PRIVACY_NOTICE}
+          actionLabel="확인"
+          onClose={() => setNoticeAcknowledged(true)}
+        />
+      </>
     );
   }
 
   return (
     <>
       <form
-        className="space-y-4 px-4 py-4"
+        className="pointer-events-auto space-y-4 px-4 pt-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pb-8"
         onSubmit={(event) => {
           event.preventDefault();
           setError("");

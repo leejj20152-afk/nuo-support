@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { JobForm } from "@/app/jobs/new/job-form";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 import { Modal } from "@/components/ui";
 import { REQUEST_SUBMISSION_LOCKED_MESSAGE } from "@/lib/request-lock";
 import type { MemberStatus } from "@/lib/types";
@@ -31,6 +32,8 @@ export function JobCreateTrigger({
     initialOpen && isLoggedIn && approved && lockedForMember ? "locked" : null,
   );
 
+  useBodyScrollLock(open);
+
   function handleClose() {
     setOpen(false);
     if (typeof window !== "undefined" && window.location.search.includes("compose")) {
@@ -42,14 +45,11 @@ export function JobCreateTrigger({
 
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
@@ -77,8 +77,8 @@ export function JobCreateTrigger({
         onClick={handleOpenClick}
         className={
           floating
-            ? "pointer-events-auto relative z-20 inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#c89516]/85 bg-[#092044] px-4 text-[13px] font-extrabold whitespace-nowrap text-white shadow-[0_6px_18px_rgba(9,32,68,0.26)] transition hover:bg-[#123163] active:scale-[0.98]"
-            : "inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#c89516]/75 bg-[#092044] px-3.5 text-xs font-extrabold whitespace-nowrap text-white shadow-[0_2px_8px_rgba(9,32,68,0.16)] transition active:bg-[#123163]"
+            ? "pointer-events-auto relative z-20 inline-flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#c89516]/85 bg-[#092044] px-4 text-[13px] font-extrabold whitespace-nowrap text-white shadow-[0_6px_18px_rgba(9,32,68,0.26)] transition hover:bg-[#123163] active:scale-[0.98]"
+            : "pointer-events-auto inline-flex h-10 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#c89516]/75 bg-[#092044] px-3.5 text-xs font-extrabold whitespace-nowrap text-white shadow-[0_2px_8px_rgba(9,32,68,0.16)] transition active:bg-[#123163]"
         }
       >
         <svg
@@ -110,40 +110,48 @@ export function JobCreateTrigger({
       ) : null}
 
       {open ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="새 현장 의뢰서 작성"
-          onClick={handleClose}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/65 backdrop-blur-[2px] sm:items-center sm:px-4"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#dfe6ee] bg-[#f8fafc] shadow-2xl sm:rounded-3xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#e3eaf0] bg-white px-5 py-4">
-              <div>
-                <p className="text-[11px] font-extrabold tracking-tight text-[#c89516]">
-                  NUO SUPPORT · 새 의뢰서 작성
-                </p>
-                <h2 className="mt-0.5 text-base font-extrabold text-[#092044]">
-                  현장 출동 의뢰등록
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={handleClose}
-                className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-1.5 text-xs font-bold text-[#5c6d7e] hover:text-[#092044]"
-              >
-                닫기
-              </button>
-            </div>
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
+            {/* 백드롭과 모달 카드를 형제 요소로 분리하여 내부 팝업('가맹점 세부정보 안내' 등)·폼 클릭 가로채기 차단 */}
+            <div
+              aria-hidden="true"
+              onClick={handleClose}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/65 backdrop-blur-[2px]"
+            />
 
-            <div className="min-h-0 flex-1 overflow-y-auto pb-4">
-              <JobForm onSubmitted={handleClose} />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="job-create-modal-title"
+              className="pointer-events-auto relative z-10 flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#dfe6ee] bg-[#f8fafc] shadow-2xl sm:max-h-[88dvh] sm:rounded-3xl"
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-[#e3eaf0] bg-white px-5 py-4">
+                <div>
+                  <p className="text-[11px] font-extrabold tracking-tight text-[#c89516]">
+                    NUO SUPPORT · 새 의뢰서 작성
+                  </p>
+                  <h2
+                    id="job-create-modal-title"
+                    className="mt-0.5 text-base font-extrabold text-[#092044]"
+                  >
+                    현장 출동 의뢰등록
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="pointer-events-auto cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-1.5 text-xs font-bold text-[#5c6d7e] transition hover:text-[#092044] active:bg-slate-100"
+                >
+                  닫기
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y [-webkit-overflow-scrolling:touch]">
+                <JobForm onSubmitted={handleClose} />
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       ) : null}
     </>
   );

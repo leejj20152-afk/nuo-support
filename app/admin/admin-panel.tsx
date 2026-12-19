@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { reviewMember, adminWithdrawMember, saveBanner } from "@/app/actions/admin";
 import { grantMemberAdPermission } from "@/app/actions/ads";
 import { BannerSlot } from "@/components/banner-slot";
+import { ModalPortal } from "@/components/modal-portal";
 import { Notice, inputClass } from "@/components/ui";
 import {
   ADMIN_MEMBER_NORMAL_WITHDRAW_CONFIRM,
@@ -416,17 +417,19 @@ function MemberCard({
       ) : null}
 
       {photoOpen && hasIdPhoto ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="증명사진 상세 확인"
-          onClick={() => setPhotoOpen(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#092044]/75 px-4 backdrop-blur-[2px]"
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="w-full max-w-xs overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-2xl"
-          >
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[120] flex items-center justify-center px-4">
+            <div
+              aria-hidden="true"
+              onClick={() => setPhotoOpen(false)}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/75 backdrop-blur-[2px]"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="증명사진 상세 확인"
+              className="pointer-events-auto relative z-10 w-full max-w-xs overflow-hidden rounded-2xl border border-[#e3eaf0] bg-white p-4 shadow-2xl"
+            >
             <div className="flex items-center justify-between gap-2 pb-3">
               <div>
                 <p className="text-xs font-bold text-[#c89516]">
@@ -463,8 +466,9 @@ function MemberCard({
             >
               닫기
             </button>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       ) : null}
       <dl className="mt-3 space-y-1.5 border-t border-[#e8eef3] pt-3 text-sm">
         {member.member_type === "company" && member.business_number ? (
@@ -754,17 +758,19 @@ function WithdrawConfirmModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="admin-withdraw-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/60 px-4 py-6 sm:items-center"
-      onClick={onClose}
-    >
-      <form
-        className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-2xl"
-        onClick={(event) => event.stopPropagation()}
-        onSubmit={(event) => {
+    <ModalPortal>
+      <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-4 py-6 sm:items-center">
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="pointer-events-auto fixed inset-0 bg-[#092044]/60"
+        />
+        <form
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-withdraw-title"
+          className="pointer-events-auto relative z-10 max-h-[86dvh] w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-2xl"
+          onSubmit={(event) => {
           event.preventDefault();
           if (pending) return;
           const typed = normalizeConfirmPhrase(confirmRef.current?.value ?? "");
@@ -856,8 +862,9 @@ function WithdrawConfirmModal({
             {pending ? "처리 중..." : expected}
           </button>
         </div>
-      </form>
-    </div>
+        </form>
+      </div>
+    </ModalPortal>
   );
 }
 

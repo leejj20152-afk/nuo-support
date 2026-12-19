@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 
 type KakaoPostcodeData = {
   zonecode: string;
@@ -129,12 +130,12 @@ export function AddressSearchModal({
     onSelectRef.current = onSelect;
   }, [onClose, onSelect]);
 
+  useBodyScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
 
     let cancelled = false;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -179,24 +180,25 @@ export function AddressSearchModal({
     return () => {
       cancelled = true;
       window.removeEventListener("keydown", handleKeyDown);
-      document.body.style.overflow = prevOverflow;
     };
   }, [open]);
 
   if (!open) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="우편번호 및 도로명·지번 주소 검색"
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#092044]/65 px-4 backdrop-blur-[2px]"
-    >
-      <div
-        onClick={(event) => event.stopPropagation()}
-        className="flex h-[min(540px,84dvh)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-2xl"
-      >
+    <ModalPortal>
+      <div className="pointer-events-auto fixed inset-0 z-[120] flex items-center justify-center px-4">
+        <div
+          aria-hidden="true"
+          onClick={onClose}
+          className="pointer-events-auto fixed inset-0 bg-[#092044]/65 backdrop-blur-[2px]"
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="우편번호 및 도로명·지번 주소 검색"
+          className="pointer-events-auto relative z-10 flex h-[min(540px,84dvh)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-2xl"
+        >
         <div className="flex items-center justify-between border-b border-[#e8eef3] px-4 py-3.5">
           <div>
             <p className="text-[11px] font-bold text-[#c89516]">도로명 · 지번 · 우편번호</p>
@@ -225,7 +227,8 @@ export function AddressSearchModal({
         ) : (
           <div ref={containerRef} className="min-h-0 flex-1 bg-white" />
         )}
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useId, useRef, useState, useTransition } from "react";
 import { saveDirectTradePost } from "@/app/actions/direct-trade";
 import { Field, Notice, PrimaryButton, inputClass } from "@/components/ui";
 import {
@@ -44,6 +44,7 @@ export function DirectTradeForm({
   onSubmitted?: (id: string) => void;
 }) {
   const router = useRouter();
+  const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const isEditing = Boolean(initial?.id);
 
@@ -182,7 +183,10 @@ export function DirectTradeForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 px-5 pt-4 pb-6">
+    <form
+      onSubmit={handleSubmit}
+      className="pointer-events-auto space-y-4 px-5 pt-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:pb-8"
+    >
       {errorMessage ? <Notice tone="danger">{errorMessage}</Notice> : null}
 
       {/* 1. 사진 업로드 */}
@@ -200,21 +204,24 @@ export function DirectTradeForm({
         </div>
 
         <input
+          id={fileInputId}
           ref={fileInputRef}
           type="file"
           accept="image/jpeg,image/png,image/webp"
           multiple
+          disabled={uploading || pending}
           onChange={handleFilesChange}
-          className="hidden"
+          className="sr-only"
         />
 
         <div className="no-scrollbar flex items-center gap-2.5 overflow-x-auto py-1">
           {imageUrls.length < MAX_DIRECT_TRADE_IMAGES ? (
-            <button
-              type="button"
-              disabled={uploading || pending}
-              onClick={() => fileInputRef.current?.click()}
-              className="flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#c89516]/70 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] transition active:bg-[#f8edd4] disabled:opacity-50"
+            <label
+              htmlFor={uploading || pending ? undefined : fileInputId}
+              aria-disabled={uploading || pending}
+              className={`pointer-events-auto flex h-20 w-20 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#c89516]/70 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] transition active:bg-[#f8edd4] ${
+                uploading || pending ? "pointer-events-none opacity-50" : ""
+              }`}
             >
               <svg
                 viewBox="0 0 24 24"
@@ -227,7 +234,7 @@ export function DirectTradeForm({
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
               </svg>
               <span>{uploading ? "업로드중" : "사진 추가"}</span>
-            </button>
+            </label>
           ) : null}
 
           {imageUrls.map((url, index) => (

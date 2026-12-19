@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { approveCrewMember, releaseCrewMember } from "@/app/actions/crew";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 import { CREW_LIABILITY_STATEMENT, crewStatusLabel, type CrewMemberRecord } from "@/lib/crew";
 import { formatBusinessNumber } from "@/lib/format";
 
@@ -18,6 +19,8 @@ export function CrewManager({
   const [agree, setAgree] = useState(false);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+
+  useBodyScrollLock(Boolean(pendingId));
 
   if (owned.length === 0 && !mine) return null;
 
@@ -108,13 +111,21 @@ export function CrewManager({
         </p>
       ) : null}
       {pendingId ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="연대책임 동의"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#092044]/75 px-4"
-        >
-          <div className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-2xl">
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[120] flex items-center justify-center px-4">
+            <div
+              aria-hidden="true"
+              onClick={() => {
+                if (!pending) setPendingId(null);
+              }}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/75"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="연대책임 동의"
+              className="pointer-events-auto relative z-10 w-full max-w-sm rounded-2xl bg-white p-4 shadow-2xl"
+            >
             <h4 className="text-base font-extrabold text-[#092044]">연대책임 동의</h4>
             <p className="mt-3 rounded-xl bg-[#f8fafc] px-3 py-3 text-sm font-bold leading-6 text-[#092044]">
               {CREW_LIABILITY_STATEMENT}
@@ -146,8 +157,9 @@ export function CrewManager({
                 동의 후 승인
               </button>
             </div>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       ) : null}
     </section>
   );

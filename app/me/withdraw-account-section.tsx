@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { withdrawMyAccount } from "@/app/actions/auth";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 
 export function WithdrawAccountSection() {
   const router = useRouter();
@@ -13,6 +14,8 @@ export function WithdrawAccountSection() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+
+  useBodyScrollLock(open);
 
   const canSubmit = agreed && confirmText.trim() === "회원탈퇴" && !pending;
 
@@ -63,17 +66,19 @@ export function WithdrawAccountSection() {
       </section>
 
       {open ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="회원 탈퇴 확인"
-          onClick={resetAndClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#092044]/65 px-4 backdrop-blur-[2px]"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[#dfe6ee] bg-white p-5 shadow-2xl"
-          >
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[120] flex items-center justify-center px-4 py-6">
+            <div
+              aria-hidden="true"
+              onClick={resetAndClose}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/65 backdrop-blur-[2px]"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="회원 탈퇴 확인"
+              className="pointer-events-auto relative z-10 max-h-[86dvh] w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y rounded-2xl border border-[#dfe6ee] bg-white p-5 shadow-2xl"
+            >
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-[11px] font-bold text-[#b42318]">계정 영구 해지 안내</p>
@@ -167,8 +172,9 @@ export function WithdrawAccountSection() {
                 {pending ? "탈퇴 처리 중..." : "회원 탈퇴 확정"}
               </button>
             </div>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       ) : null}
     </>
   );

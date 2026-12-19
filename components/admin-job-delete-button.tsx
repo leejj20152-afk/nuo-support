@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { adminDeleteJob } from "@/app/actions/admin";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 import { inputClass } from "@/components/ui";
 import { ADMIN_JOB_DELETE_CONFIRM_TEXT } from "@/lib/admin-constants";
 
@@ -21,6 +22,8 @@ export function AdminJobDeleteButton({
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+
+  useBodyScrollLock(open);
 
   const canSubmit = confirmText.trim() === ADMIN_JOB_DELETE_CONFIRM_TEXT && !pending;
 
@@ -61,13 +64,19 @@ export function AdminJobDeleteButton({
       </button>
 
       {open ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/45 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px] sm:items-center sm:pb-0">
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="admin-job-delete-title"
-            className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-xl"
-          >
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:items-center sm:pb-0">
+            <div
+              aria-hidden="true"
+              onClick={close}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/45 backdrop-blur-[1px]"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="admin-job-delete-title"
+              className="pointer-events-auto relative z-10 max-h-[86dvh] w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-2xl"
+            >
             <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">관리자 전용</p>
             <h2 id="admin-job-delete-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
               의뢰 영구삭제
@@ -124,8 +133,9 @@ export function AdminJobDeleteButton({
                 {pending ? "삭제 중..." : "영구삭제"}
               </button>
             </div>
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       ) : null}
     </>
   );

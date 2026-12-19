@@ -46,3 +46,8 @@ textarea {
 .no-scrollbar {
   scrollbar-width: none;
 }
+
+.touch-action-pan-y {
+  touch-action: pan-y;
+}
+

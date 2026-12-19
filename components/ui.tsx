@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { ModalPortal } from "@/components/modal-portal";
 import type { JobStatus, MemberStatus } from "@/lib/types";
 import { jobStatusLabel, memberStatusLabel } from "@/lib/format";
 
@@ -104,27 +105,36 @@ export function Modal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/40 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px] sm:items-center sm:pb-0">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="modal-title"
-        className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-xl"
-      >
-        <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">안내</p>
-        <h2 id="modal-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
-          {title}
-        </h2>
-        <p className="mt-2.5 text-sm leading-6 text-[#122033]">{body}</p>
-        <button
-          type="button"
+    <ModalPortal>
+      <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:items-center sm:pb-0">
+        <div
+          aria-hidden="true"
           onClick={onClose}
-          className="mt-5 flex h-12 w-full items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white active:bg-[#123163]"
+          className="pointer-events-auto fixed inset-0 bg-[#092044]/50 backdrop-blur-[1px]"
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-title"
+          className="pointer-events-auto relative z-10 w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-2xl"
         >
-          {actionLabel}
-        </button>
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">안내</p>
+          <h2 id="modal-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
+            {title}
+          </h2>
+          <p className="mt-2.5 max-h-[55dvh] overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y text-sm leading-6 text-[#122033]">
+            {body}
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="pointer-events-auto mt-5 flex h-12 w-full cursor-pointer items-center justify-center rounded-xl bg-[#092044] text-sm font-extrabold text-white transition hover:bg-[#123163] active:scale-[0.99] active:bg-[#123163]"
+          >
+            {actionLabel}
+          </button>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }
 
@@ -148,42 +158,53 @@ export function ConfirmModal({
   onCancel: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/45 px-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] backdrop-blur-[1px] sm:items-center sm:pb-0">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="confirm-modal-title"
-        className="w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-xl"
-      >
-        <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">확인</p>
-        <h2 id="confirm-modal-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
-          {title}
-        </h2>
-        <p className="mt-2.5 whitespace-pre-line text-sm leading-6 text-[#122033]">{body}</p>
-        <div className="mt-5 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={onCancel}
-            className="flex h-12 items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#122033] active:bg-[#f8fafc] disabled:opacity-50"
-          >
-            {cancelLabel}
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={onConfirm}
-            className={`flex h-12 items-center justify-center rounded-xl text-sm font-extrabold text-white disabled:opacity-50 ${
-              danger
-                ? "bg-[#b42318] active:bg-[#912018]"
-                : "bg-[#092044] active:bg-[#123163]"
-            }`}
-          >
-            {pending ? "처리 중..." : confirmLabel}
-          </button>
+    <ModalPortal>
+      <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:items-center sm:pb-0">
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            if (!pending) onCancel();
+          }}
+          className="pointer-events-auto fixed inset-0 bg-[#092044]/50 backdrop-blur-[1px]"
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-modal-title"
+          className="pointer-events-auto relative z-10 w-full max-w-md rounded-2xl border border-[#e3eaf0] bg-white p-6 shadow-2xl"
+        >
+          <p className="border-l-2 border-[#c89516] pl-2 text-xs font-extrabold text-[#092044]">확인</p>
+          <h2 id="confirm-modal-title" className="mt-1.5 text-lg font-extrabold text-[#092044]">
+            {title}
+          </h2>
+          <p className="mt-2.5 max-h-[55dvh] overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y whitespace-pre-line text-sm leading-6 text-[#122033]">
+            {body}
+          </p>
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={onCancel}
+              className="pointer-events-auto flex h-12 cursor-pointer items-center justify-center rounded-xl border border-[#dfe6ee] bg-white text-sm font-bold text-[#122033] active:bg-[#f8fafc] disabled:opacity-50"
+            >
+              {cancelLabel}
+            </button>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={onConfirm}
+              className={`pointer-events-auto flex h-12 cursor-pointer items-center justify-center rounded-xl text-sm font-extrabold text-white disabled:opacity-50 ${
+                danger
+                  ? "bg-[#b42318] active:bg-[#912018]"
+                  : "bg-[#092044] active:bg-[#123163]"
+              }`}
+            >
+              {pending ? "처리 중..." : confirmLabel}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }
 

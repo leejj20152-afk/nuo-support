@@ -8,6 +8,7 @@ import {
 } from "@/app/actions/direct-trade";
 import { DirectTradeForm } from "@/components/direct-trade-form";
 import { DirectTradeSoldConfirmModal } from "@/components/direct-trade-sold-confirm-modal";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 import { ConfirmModal, Modal } from "@/components/ui";
 import {
   DIRECT_TRADE_SOLD_RETENTION_DAYS,
@@ -33,16 +34,15 @@ export function DirectTradeManagePanel({
   const [pendingStatus, startStatusTransition] = useTransition();
   const [pendingDelete, startDeleteTransition] = useTransition();
 
+  useBodyScrollLock(editOpen);
+
   useEffect(() => {
     if (!editOpen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setEditOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [editOpen]);
@@ -165,55 +165,62 @@ export function DirectTradeManagePanel({
       ) : null}
 
       {editOpen ? (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="직거래 게시글 수정"
-          onClick={() => setEditOpen(false)}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/65 backdrop-blur-[2px] sm:items-center sm:px-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[92dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#dfe6ee] bg-[#f8fafc] shadow-2xl sm:rounded-3xl"
-          >
-            <div className="flex items-center justify-between border-b border-[#e3eaf0] bg-white px-5 py-4">
-              <div>
-                <p className="text-[11px] font-extrabold tracking-tight text-[#c89516]">
-                  NUO SUPPORT · 직거래 물품 수정
-                </p>
-                <h2 className="mt-0.5 text-base font-extrabold text-[#092044]">
-                  게시글 내용 수정
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditOpen(false)}
-                className="rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-1.5 text-xs font-bold text-[#5c6d7e] hover:text-[#092044]"
-              >
-                닫기
-              </button>
-            </div>
+        <ModalPortal>
+          <div className="pointer-events-auto fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
+            <div
+              aria-hidden="true"
+              onClick={() => setEditOpen(false)}
+              className="pointer-events-auto fixed inset-0 bg-[#092044]/65 backdrop-blur-[2px]"
+            />
 
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              <DirectTradeForm
-                initial={{
-                  id: post.id,
-                  title: post.title,
-                  category: post.category,
-                  itemCondition: post.itemCondition,
-                  isFree: post.isFree,
-                  price: post.price,
-                  sido: post.sido,
-                  sigungu: post.sigungu,
-                  tradeMethod: post.tradeMethod,
-                  description: post.description,
-                  imageUrls: post.imageUrls,
-                }}
-                onSubmitted={() => setEditOpen(false)}
-              />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="direct-trade-edit-title"
+              className="pointer-events-auto relative z-10 flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-[#dfe6ee] bg-[#f8fafc] shadow-2xl sm:max-h-[88dvh] sm:rounded-3xl"
+            >
+              <div className="flex shrink-0 items-center justify-between border-b border-[#e3eaf0] bg-white px-5 py-4">
+                <div>
+                  <p className="text-[11px] font-extrabold tracking-tight text-[#c89516]">
+                    NUO SUPPORT · 직거래 물품 수정
+                  </p>
+                  <h2
+                    id="direct-trade-edit-title"
+                    className="mt-0.5 text-base font-extrabold text-[#092044]"
+                  >
+                    게시글 내용 수정
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(false)}
+                  className="pointer-events-auto cursor-pointer rounded-xl border border-[#dfe6ee] bg-[#f8fafc] px-3 py-1.5 text-xs font-bold text-[#5c6d7e] transition hover:text-[#092044] active:bg-slate-100"
+                >
+                  닫기
+                </button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y [-webkit-overflow-scrolling:touch]">
+                <DirectTradeForm
+                  initial={{
+                    id: post.id,
+                    title: post.title,
+                    category: post.category,
+                    itemCondition: post.itemCondition,
+                    isFree: post.isFree,
+                    price: post.price,
+                    sido: post.sido,
+                    sigungu: post.sigungu,
+                    tradeMethod: post.tradeMethod,
+                    description: post.description,
+                    imageUrls: post.imageUrls,
+                  }}
+                  onSubmitted={() => setEditOpen(false)}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       ) : null}
 
       {confirmDeleteOpen ? (

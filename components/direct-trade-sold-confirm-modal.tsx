@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 import { DIRECT_TRADE_SOLD_RETENTION_DAYS } from "@/lib/direct-trade";
 
 export function DirectTradeSoldConfirmModal({
@@ -12,10 +13,9 @@ export function DirectTradeSoldConfirmModal({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+  useBodyScrollLock(true);
 
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !pending) {
         onCancel();
@@ -24,25 +24,26 @@ export function DirectTradeSoldConfirmModal({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
   }, [pending, onCancel]);
 
   return (
-    <div
-      onClick={() => {
-        if (!pending) onCancel();
-      }}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#092044]/60 px-3.5 pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] backdrop-blur-[2px] sm:items-center sm:px-4 sm:pb-6"
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="direct-trade-sold-modal-title"
-        onClick={(event) => event.stopPropagation()}
-        className="flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_18px_48px_rgba(9,32,68,0.28)] sm:max-h-[86dvh]"
-      >
+    <ModalPortal>
+      <div className="pointer-events-auto fixed inset-0 z-[120] flex items-end justify-center px-3.5 pt-6 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:items-center sm:px-4 sm:pb-6">
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            if (!pending) onCancel();
+          }}
+          className="pointer-events-auto fixed inset-0 bg-[#092044]/60 backdrop-blur-[2px]"
+        />
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="direct-trade-sold-modal-title"
+          className="pointer-events-auto relative z-10 flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_18px_48px_rgba(9,32,68,0.28)] sm:max-h-[86dvh]"
+        >
         {/* 상단 헤더 */}
         <div className="border-b border-[#e8eef3] bg-[#092044] px-4.5 py-4 text-white sm:px-5">
           <p className="border-l-2 border-[#c89516] pl-2 text-[11px] font-extrabold tracking-tight text-[#f5d47a]">
@@ -60,7 +61,7 @@ export function DirectTradeSoldConfirmModal({
         </div>
 
         {/* 스크롤 본문 (360~430px 모바일 가독성 최적화) */}
-        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-4.5 py-4 sm:px-5">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y px-4.5 py-4 [-webkit-overflow-scrolling:touch] sm:px-5">
           <div className="rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] p-3.5">
             <div className="flex items-center gap-1.5">
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#092044] text-[10.5px] font-extrabold text-[#f5d47a]">
@@ -125,7 +126,8 @@ export function DirectTradeSoldConfirmModal({
             {pending ? "처리 중..." : "확인 후 거래완료"}
           </button>
         </div>
+        </div>
       </div>
-    </div>
+    </ModalPortal>
   );
 }
