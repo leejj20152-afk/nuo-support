@@ -191,7 +191,7 @@ export function DirectTradeForm({
 
       {/* 1. 사진 업로드 */}
       <div>
-        <div className="mb-1.5 flex items-center justify-between gap-2">
+        <div className="mb-1 flex items-center justify-between gap-2">
           <span className="text-sm font-bold text-[#092044]">
             물품 사진{" "}
             <span className="text-xs font-medium text-[#64748b]">
@@ -202,6 +202,9 @@ export function DirectTradeForm({
             최대 {MAX_DIRECT_TRADE_IMAGES}장 · 자동 리사이즈/WebP 압축
           </span>
         </div>
+        <p className="mb-2 break-keep text-[11.5px] leading-4.5 text-[#5c6d7e]">
+          첫 번째 사진이 게시판 대표 썸네일로 표시되며, 이후 최대 3장은 부속 사진으로 사용됩니다.
+        </p>
 
         <input
           id={fileInputId}
@@ -219,7 +222,7 @@ export function DirectTradeForm({
             <label
               htmlFor={uploading || pending ? undefined : fileInputId}
               aria-disabled={uploading || pending}
-              className={`pointer-events-auto flex h-20 w-20 shrink-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#c89516]/70 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] transition active:bg-[#f8edd4] ${
+              className={`pointer-events-auto relative flex h-20 w-20 shrink-0 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl border border-dashed border-[#c89516]/70 bg-[#fdf8ed] text-xs font-extrabold text-[#092044] transition active:bg-[#f8edd4] ${
                 uploading || pending ? "pointer-events-none opacity-50" : ""
               }`}
             >
@@ -233,7 +236,12 @@ export function DirectTradeForm({
               >
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 5v14M5 12h14" />
               </svg>
-              <span>{uploading ? "업로드중" : "사진 추가"}</span>
+              <span className="text-[11px] leading-tight">{uploading ? "업로드중" : "사진 추가"}</span>
+              {imageUrls.length === 0 ? (
+                <span className="mt-0.5 rounded bg-[#092044]/90 px-1.5 py-0.5 text-[9px] font-extrabold leading-none whitespace-nowrap text-[#f5d47a]">
+                  대표(썸네일)
+                </span>
+              ) : null}
             </label>
           ) : null}
 
@@ -245,8 +253,8 @@ export function DirectTradeForm({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={url} alt={`첨부 사진 ${index + 1}`} className="h-full w-full object-cover" />
               {index === 0 ? (
-                <span className="absolute bottom-1 left-1 rounded bg-[#092044]/90 px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#f5d47a]">
-                  대표
+                <span className="absolute inset-x-1 bottom-1 rounded bg-[#092044]/90 px-1 py-0.5 text-center text-[9px] font-extrabold leading-tight whitespace-nowrap text-[#f5d47a]">
+                  대표(썸네일)
                 </span>
               ) : null}
               <button
