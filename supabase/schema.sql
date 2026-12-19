@@ -846,8 +846,26 @@ grant execute on function public.is_admin_user() to anon, authenticated, service
 grant execute on function public.profile_label(public.member_type, text, text) to anon, authenticated, service_role;
 
 grant select, insert, update, delete on public.profiles to anon, authenticated, service_role;
-revoke select (suspended_reason, suspended_by) on public.profiles from anon, authenticated;
-grant select (suspended_reason, suspended_by) on public.profiles to service_role;
+-- 테이블 단위 SELECT가 있으면 컬럼 단위 REVOKE만으로는 비공개 컬럼이 가려지지 않습니다.
+do $$
+declare
+  visible_cols text;
+begin
+  select string_agg(quote_ident(c.column_name), ', ' order by c.ordinal_position)
+    into visible_cols
+  from information_schema.columns c
+  where c.table_schema = 'public'
+    and c.table_name = 'profiles'
+    and c.column_name not in ('suspended_reason', 'suspended_by');
+
+  if visible_cols is null then
+    raise exception 'profiles columns missing';
+  end if;
+
+  revoke select on table public.profiles from anon, authenticated;
+  execute format('grant select (%s) on table public.profiles to anon, authenticated', visible_cols);
+  grant select on table public.profiles to service_role;
+end $$;
 grant select, insert, update, delete on public.profile_regions to anon, authenticated, service_role;
 grant select, insert, update, delete on public.jobs to anon, authenticated, service_role;
 grant select, insert, update, delete on public.banners to anon, authenticated, service_role;

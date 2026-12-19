@@ -29,8 +29,26 @@ create index if not exists profiles_suspended_at_idx
   on public.profiles (suspended_at)
   where suspended_at is not null;
 
-revoke select (suspended_reason, suspended_by) on public.profiles from anon, authenticated;
-grant select (suspended_reason, suspended_by) on public.profiles to service_role;
+-- 테이블 단위 SELECT가 있으면 컬럼 단위 REVOKE만으로는 비공개 컬럼이 가려지지 않습니다.
+do $$
+declare
+  visible_cols text;
+begin
+  select string_agg(quote_ident(c.column_name), ', ' order by c.ordinal_position)
+    into visible_cols
+  from information_schema.columns c
+  where c.table_schema = 'public'
+    and c.table_name = 'profiles'
+    and c.column_name not in ('suspended_reason', 'suspended_by');
+
+  if visible_cols is null then
+    raise exception 'profiles columns missing';
+  end if;
+
+  revoke select on table public.profiles from anon, authenticated;
+  execute format('grant select (%s) on table public.profiles to anon, authenticated', visible_cols);
+  grant select on table public.profiles to service_role;
+end $$;
 
 create table if not exists public.member_suspension_history (
   id uuid primary key default gen_random_uuid(),
@@ -161,3 +179,7 @@ notify pgrst, 'reload schema';
 -- select polname, polcmd, pg_get_expr(polqual, polrelid)
 -- from pg_policy where polrelid = 'public.direct_trade_posts'::regclass and polname = 'direct_trade_posts_select';
 -- select pg_get_functiondef('public.is_approved_member(uuid)'::regprocedure);
+-- select has_column_privilege('authenticated', 'public.profiles', 'suspended_reason', 'SELECT') as reason_select,
+--        has_column_privilege('authenticated', 'public.profiles', 'suspended_by', 'SELECT') as by_select,
+--        has_column_privilege('authenticated', 'public.profiles', 'suspended_at', 'SELECT') as at_select,
+--        has_column_privilege('service_role', 'public.profiles', 'suspended_reason', 'SELECT') as service_reason_select;
