@@ -48,8 +48,15 @@ export const DIRECT_TRADE_STATUSES = ["selling", "sold"] as const;
 export type DirectTradeStatus = (typeof DIRECT_TRADE_STATUSES)[number];
 
 export const MAX_DIRECT_TRADE_IMAGES = 4;
-export const DIRECT_TRADE_SOLD_RETENTION_DAYS = 90;
+export const DIRECT_TRADE_SOLD_RETENTION_DAYS = 7;
+export const DIRECT_TRADE_RATING_REMINDER_DAYS = 3;
+export const DIRECT_TRADE_AUTO_RATING_SCORE = 8;
+export const DIRECT_TRADE_RATING_COMMENT_MAX = 80;
 export const DIRECT_TRADE_BUCKET = "direct-trade-media";
+export const DIRECT_TRADE_RETENTION_NOTICE =
+  "거래완료 후 7일이 지나면 게시글과 사진은 자동 영구 삭제됩니다. (거래 평점은 영구 보존)";
+export const DIRECT_TRADE_AUTO_RATING_NOTICE =
+  "거래완료 후 7일 내 미평가 시 8점이 자동 부여됩니다.";
 
 export type DirectTradeSummary = {
   id: string;
@@ -70,6 +77,8 @@ export type DirectTradeSummary = {
   completedAt: string | null;
   createdAt: string;
   interestCount: number;
+  sellerDirectTradeRatingAverage: number;
+  sellerDirectTradeRatingCount: number;
 };
 
 export type DirectTradeDetail = {
@@ -100,6 +109,13 @@ export type DirectTradeDetail = {
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  buyerId: string | null;
+  ratingScore: number | null;
+  ratingComment: string | null;
+  ratingCreatedAt: string | null;
+  ratingIsAuto: boolean;
+  sellerDirectTradeRatingAverage: number;
+  sellerDirectTradeRatingCount: number;
 };
 
 export function isDirectTradeCategory(value: unknown): value is DirectTradeCategory {

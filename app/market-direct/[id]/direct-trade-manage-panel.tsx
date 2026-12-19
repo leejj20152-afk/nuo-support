@@ -3,30 +3,36 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import {
+  assignDirectTradeBuyer,
   deleteDirectTradePost,
   updateDirectTradeStatus,
 } from "@/app/actions/direct-trade";
+import { DirectTradeBuyerPicker } from "@/components/direct-trade-buyer-picker";
 import { DirectTradeForm } from "@/components/direct-trade-form";
 import { DirectTradeSoldConfirmModal } from "@/components/direct-trade-sold-confirm-modal";
 import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
 import { ConfirmModal, Modal } from "@/components/ui";
 import {
-  DIRECT_TRADE_SOLD_RETENTION_DAYS,
+  DIRECT_TRADE_AUTO_RATING_NOTICE,
+  DIRECT_TRADE_RETENTION_NOTICE,
   DIRECT_TRADE_STATUSES,
   directTradeStatusLabel,
   type DirectTradeDetail,
   type DirectTradeStatus,
 } from "@/lib/direct-trade";
+import type { DirectTradeBuyerCandidate } from "@/lib/direct-trade-ratings";
 import { formatDateDot } from "@/lib/format";
 
 export function DirectTradeManagePanel({
   post,
   isSeller,
   initialEditOpen = false,
+  buyerRecommendations = [],
 }: {
   post: DirectTradeDetail;
   isSeller: boolean;
   initialEditOpen?: boolean;
+  buyerRecommendations?: DirectTradeBuyerCandidate[];
 }) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(initialEditOpen);
@@ -35,6 +41,9 @@ export function DirectTradeManagePanel({
   const [alertModal, setAlertModal] = useState<string | null>(null);
   const [pendingStatus, startStatusTransition] = useTransition();
   const [pendingDelete, startDeleteTransition] = useTransition();
+  const [complementBuyer, setComplementBuyer] = useState<DirectTradeBuyerCandidate | null>(null);
+  const canComplementBuyer =
+    post.status === "sold" && !post.buyerId && post.ratingScore == null;
 
   useBodyScrollLock(editOpen);
 
@@ -49,11 +58,16 @@ export function DirectTradeManagePanel({
     };
   }, [editOpen]);
 
-  function executeStatusUpdate(nextStatus: DirectTradeStatus, onDone?: () => void) {
+  function executeStatusUpdate(
+    nextStatus: DirectTradeStatus,
+    onDone?: () => void,
+    buyerId?: string | null,
+  ) {
     startStatusTransition(async () => {
       const result = await updateDirectTradeStatus({
         postId: post.id,
         status: nextStatus,
+        buyerId: buyerId ?? null,
       });
       if (!result.ok) {
         onDone?.();
@@ -74,9 +88,25 @@ export function DirectTradeManagePanel({
     executeStatusUpdate(nextStatus);
   }
 
-  function handleConfirmSold() {
+  function handleConfirmSold(buyerId: string | null) {
     if (pendingStatus) return;
-    executeStatusUpdate("sold", () => setConfirmSoldOpen(false));
+    executeStatusUpdate("sold", () => setConfirmSoldOpen(false), buyerId);
+  }
+
+  function handleComplementBuyer() {
+    if (!complementBuyer || pendingStatus) return;
+    startStatusTransition(async () => {
+      const result = await assignDirectTradeBuyer({
+        postId: post.id,
+        buyerId: complementBuyer.id,
+      });
+      if (!result.ok) {
+        setAlertModal(result.message);
+        return;
+      }
+      setComplementBuyer(null);
+      router.refresh();
+    });
   }
 
   function handleConfirmDelete() {
@@ -150,14 +180,36 @@ export function DirectTradeManagePanel({
           {post.status === "sold" ? (
             <p className="mt-2.5 break-keep rounded-xl border border-[#c89516]/40 bg-[#fdf8ed] px-3 py-2 text-[11.5px] leading-4.5 text-[#7a5608]">
               {post.completedAt ? `거래완료일 ${formatDateDot(post.completedAt)} · ` : ""}
-              거래완료 후 3개월({DIRECT_TRADE_SOLD_RETENTION_DAYS}일) 뒤 순차 자동 영구 삭제되므로 필요한 증빙은 별도 캡처본으로 보관해 주세요.
+              {DIRECT_TRADE_RETENTION_NOTICE} {DIRECT_TRADE_AUTO_RATING_NOTICE}
             </p>
+          ) : null}
+
+          {canComplementBuyer ? (
+            <div className="mt-3 rounded-xl border border-[#dfe6ee] bg-[#f8fafc] p-3">
+              <DirectTradeBuyerPicker
+                postId={post.id}
+                recommendations={buyerRecommendations}
+                selected={complementBuyer}
+                onSelect={setComplementBuyer}
+                disabled={pendingStatus}
+              />
+              <button
+                type="button"
+                disabled={!complementBuyer || pendingStatus}
+                onClick={handleComplementBuyer}
+                className="mt-2 flex h-10 w-full items-center justify-center rounded-xl bg-[#092044] text-xs font-extrabold text-white disabled:opacity-50"
+              >
+                {pendingStatus ? "지정 중..." : "구매 회원 보완 지정"}
+              </button>
+            </div>
           ) : null}
         </div>
       </section>
 
       {confirmSoldOpen ? (
         <DirectTradeSoldConfirmModal
+          postId={post.id}
+          recommendations={buyerRecommendations}
           pending={pendingStatus}
           onConfirm={handleConfirmSold}
           onCancel={() => setConfirmSoldOpen(false)}

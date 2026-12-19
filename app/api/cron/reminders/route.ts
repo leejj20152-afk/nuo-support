@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { checkCompletionReminderWindowKst } from "@/lib/completion-reminder-schedule";
 import { isAuthorizedCronOrAdmin } from "@/lib/cron-auth";
 import { purgeExpiredDirectTradePosts } from "@/lib/direct-trade-data";
+import { sendDirectTradeRatingReminders } from "@/lib/direct-trade-rating-jobs";
 import {
   runScheduledPushReminders,
   sendCompletionOverdueReminders,
@@ -16,7 +17,7 @@ export const dynamic = "force-dynamic";
  *   (Asia/Seoul 기준 21:00 이상 ~ 익일 09:00 미만 야간 스킵, 09:00 이후 20분 주기 크론에서 자동 재개)
  * - type=rating: 작업완료 버튼 클릭 24시간 경과 후 의뢰자 별점 채점 독촉 푸시만 실행
  *   (Asia/Seoul 기준 21:00 이상 ~ 익일 09:00 미만 야간 스킵, 최근 14일 이내 완료 건만 대상)
- * - 기본(미지정 또는 type=all): 두 리마인더 + 직거래 거래완료 3개월(90일) 경과분 순차 영구 삭제를 함께 실행
+ * - 기본(미지정 또는 type=all): 두 리마인더 + 직거래 3일 미평가 리마인드 + 거래완료 7일 경과분 자동 평점·영구 삭제를 함께 실행
  *
  * 인증: CRON_SECRET(Bearer 또는 x-cron-secret 헤더) 또는 관리자 세션
  */
@@ -46,7 +47,14 @@ async function handle(request: Request) {
   }
 
   const result = await runScheduledPushReminders();
-  let directTradeRetention: { ok: boolean; purgedPosts: number; removedImages: number } | null = null;
+  let directTradeRatingReminders: Awaited<ReturnType<typeof sendDirectTradeRatingReminders>> | null =
+    null;
+  let directTradeRetention: Awaited<ReturnType<typeof purgeExpiredDirectTradePosts>> | null = null;
+  try {
+    directTradeRatingReminders = await sendDirectTradeRatingReminders({ batchLimit: 50 });
+  } catch (err) {
+    console.error("[cron:reminders] 직거래 평점 리마인드 오류:", err);
+  }
   try {
     directTradeRetention = await purgeExpiredDirectTradePosts({ batchLimit: 50 });
   } catch (err) {
@@ -54,7 +62,7 @@ async function handle(request: Request) {
   }
 
   return NextResponse.json(
-    { ...result, completionWindow, directTradeRetention },
+    { ...result, completionWindow, directTradeRatingReminders, directTradeRetention },
     { status: result.ok ? 200 : 500 },
   );
 }

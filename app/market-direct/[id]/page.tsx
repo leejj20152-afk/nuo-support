@@ -4,16 +4,19 @@ import { DirectTradeManagePanel } from "@/app/market-direct/[id]/direct-trade-ma
 import { DirectTradePhotoGallery } from "@/app/market-direct/[id]/photo-gallery";
 import { DirectTradeBuyerInterests } from "@/components/direct-trade-buyer-interests";
 import { DirectTradeInterestActions } from "@/components/direct-trade-interest-actions";
+import { DirectTradeRatingCard } from "@/components/direct-trade-rating-card";
 import { DirectTradeMethodBadges } from "@/components/direct-trade-method-badges";
 import { DirectTradeSellerAvatar } from "@/components/direct-trade-seller-avatar";
 import { DirectTradeStatusPill } from "@/components/direct-trade-status-pill";
 import { SetupGuide } from "@/components/setup-guide";
 import {
-  DIRECT_TRADE_SOLD_RETENTION_DAYS,
+  DIRECT_TRADE_AUTO_RATING_NOTICE,
+  DIRECT_TRADE_RETENTION_NOTICE,
   directTradeConditionHint,
   formatDirectTradePrice,
   formatDirectTradeRegion,
 } from "@/lib/direct-trade";
+import { formatDirectTradeRatingAverage } from "@/lib/direct-trade-ratings";
 import { getDirectTradeDetail } from "@/lib/direct-trade-data";
 import {
   getViewerDirectTradeInterest,
@@ -81,6 +84,17 @@ export default async function MarketDirectDetailPage({
         })
       : Promise.resolve([]),
   ]);
+  const buyerRecommendations = interestItems.map((item) => ({
+    id: item.buyerId,
+    label: item.buyerLabel,
+    region: item.buyerRegion,
+    note: item.note,
+  }));
+  const isDesignatedBuyer = Boolean(session.user && post.buyerId === session.user.id);
+  const tradeRatingText =
+    post.sellerDirectTradeRatingCount > 0
+      ? `직거래 ★ ${formatDirectTradeRatingAverage(post.sellerDirectTradeRatingAverage)}/10 (평가 ${post.sellerDirectTradeRatingCount}건)`
+      : null;
 
   return (
     <div className="min-h-full bg-[#f8fafc] pb-8 text-[#122033]">
@@ -113,10 +127,22 @@ export default async function MarketDirectDetailPage({
             post={post}
             isSeller={isSeller}
             initialEditOpen={edit === "1"}
+            buyerRecommendations={buyerRecommendations}
           />
         ) : null}
 
         {canViewInterestList ? <DirectTradeBuyerInterests items={interestItems} /> : null}
+
+        {isSold && isDesignatedBuyer ? (
+          <DirectTradeRatingCard
+            postId={post.id}
+            sellerLabel={post.sellerLabel}
+            initialScore={post.ratingScore}
+            initialComment={post.ratingComment}
+            initialRatedAt={post.ratingCreatedAt}
+            initialAutoRated={post.ratingIsAuto}
+          />
+        ) : null}
 
         {/* 물품 핵심 정보 카드 */}
         <article className="rounded-2xl border border-[#e3eaf0] bg-white p-5 shadow-[0_2px_10px_rgba(9,32,68,0.04)]">
@@ -209,6 +235,7 @@ export default async function MarketDirectDetailPage({
               {canViewSellerTrust ? (
                 <div className="mt-2 space-y-0.5 text-[12px] font-semibold leading-5 text-[#334155]">
                   <p>{ratingText}</p>
+                  {tradeRatingText ? <p>{tradeRatingText}</p> : null}
                   <p>
                     작업 완료 {post.sellerCompletedCount}건
                     {joinedText ? ` · 가입 ${joinedText}` : ""}
@@ -332,7 +359,7 @@ export default async function MarketDirectDetailPage({
 
         {/* 직거래 유의 안내 */}
         <p className="break-keep rounded-xl border border-[#dfe6ee] bg-white px-3.5 py-2.5 text-[11.5px] leading-5 text-[#5c6d7e]">
-          누오서포트 직거래 장터는 회원 간 자율 거래 공간이며, 당사자 간 직거래 사고·분쟁·하자에 대해 책임을 지지 않습니다. 거래완료 게시글은 완료 후 3개월({DIRECT_TRADE_SOLD_RETENTION_DAYS}일) 뒤 순차 자동 영구 삭제됩니다.
+          누오서포트 직거래 장터는 회원 간 자율 거래 공간이며, 당사자 간 직거래 사고·분쟁·하자에 대해 책임을 지지 않습니다. {DIRECT_TRADE_RETENTION_NOTICE} {DIRECT_TRADE_AUTO_RATING_NOTICE}
         </p>
       </div>
     </div>

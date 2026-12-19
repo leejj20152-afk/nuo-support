@@ -16,6 +16,7 @@ import {
   type DirectTradeStatus,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
+import { formatDirectTradeRatingAverage } from "@/lib/direct-trade-ratings";
 import { shortSido } from "@/lib/format";
 import { SIDO_ORDER } from "@/lib/regions";
 import type { MemberStatus } from "@/lib/types";
@@ -347,6 +348,12 @@ function DirectTradeGridCard({
           {post.interestCount > 0 ? (
             <span className="absolute top-2 right-2 z-10 rounded-md bg-[#c89516] px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none text-[#092044]">
               희망 {post.interestCount}
+            </span>
+          ) : null}
+
+          {post.sellerDirectTradeRatingCount > 0 ? (
+            <span className="absolute bottom-1.5 left-1.5 z-10 rounded-md bg-[#092044]/75 px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none tabular-nums text-white">
+              ★ {formatDirectTradeRatingAverage(post.sellerDirectTradeRatingAverage)}
             </span>
           ) : null}
 

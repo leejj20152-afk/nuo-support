@@ -5,6 +5,7 @@ import {
   DIRECT_TRADE_BUCKET,
   DIRECT_TRADE_CONDITIONS,
   DIRECT_TRADE_METHODS,
+  DIRECT_TRADE_AUTO_RATING_SCORE,
   DIRECT_TRADE_SOLD_RETENTION_DAYS,
   extractDirectTradeStoragePath,
   isDirectTradeCondition,
@@ -16,8 +17,11 @@ import {
   type DirectTradeDetail,
   type DirectTradeSummary,
 } from "@/lib/direct-trade";
+import { checkCompletionReminderWindowKst } from "@/lib/completion-reminder-schedule";
+import { getDirectTradeRatingForPost, getDirectTradeRatingStatsBySellerIds } from "@/lib/direct-trade-ratings-data";
 import { displayLabel, shortSido } from "@/lib/format";
 import { isDirectTradeSellerVisible } from "@/lib/member-access";
+import { sendPushToProfile } from "@/lib/push";
 import { buildWorkerRatingStats } from "@/lib/rating-utils";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -34,7 +38,7 @@ const SUMMARY_COLUMNS_LEGACY =
   "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, image_urls, status, created_at, updated_at";
 
 const DETAIL_COLUMNS_WITH_COMPLETED =
-  "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, trade_methods, description, image_urls, status, completed_at, created_at, updated_at";
+  "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, trade_methods, description, image_urls, status, completed_at, buyer_id, created_at, updated_at";
 const DETAIL_COLUMNS_LEGACY =
   "id, seller_id, seller_label, title, category, item_condition, is_free, price, sido, sigungu, trade_method, description, image_urls, status, created_at, updated_at";
 
@@ -55,6 +59,7 @@ type RawDirectTradeRow = {
   image_urls: string[] | null;
   status: string;
   completed_at?: string | null;
+  buyer_id?: string | null;
   created_at: string;
   updated_at?: string;
 };
@@ -118,8 +123,9 @@ export async function removeDirectTradeStorageFiles(urls: string[]) {
 }
 
 /**
- * 거래완료 후 3개월(90일)이 경과한 직거래 게시글을 완료 시각 오래된 순으로 순차 자동 영구 삭제합니다.
- * - 첨부 이미지(direct-trade-media) 삭제 + 게시글 삭제(문의 내역 CASCADE 삭제)
+ * 거래완료 후 7일이 경과한 직거래 게시글을 완료 시각 오래된 순으로 처리합니다.
+ * - 구매자가 지정된 미평가 건은 8점 자동 부여 후 게시글·사진을 영구 삭제합니다.
+ * - 평점은 post_id SET NULL로 영구 보존합니다.
  */
 export async function purgeExpiredDirectTradePosts(options?: {
   batchLimit?: number;
@@ -127,17 +133,22 @@ export async function purgeExpiredDirectTradePosts(options?: {
   ok: boolean;
   purgedPosts: number;
   removedImages: number;
+  autoRated: number;
 }> {
   const admin = createAdminClient();
   if (!admin) {
-    return { ok: false, purgedPosts: 0, removedImages: 0 };
+    return { ok: false, purgedPosts: 0, removedImages: 0, autoRated: 0 };
   }
 
   const batchLimit = Math.min(Math.max(options?.batchLimit ?? 50, 1), 200);
   const cutoffIso = new Date(Date.now() - RETENTION_MS).toISOString();
+  const nightSkip = !checkCompletionReminderWindowKst().allowed;
 
   type PurgeCandidate = {
     id: string;
+    seller_id: string;
+    buyer_id?: string | null;
+    title: string;
     image_urls: string[] | null;
     completed_at?: string | null;
     updated_at?: string | null;
@@ -147,48 +158,114 @@ export async function purgeExpiredDirectTradePosts(options?: {
 
   const withCompleted = await admin
     .from("direct_trade_posts")
-    .select("id, image_urls, completed_at, updated_at")
+    .select("id, seller_id, buyer_id, title, image_urls, completed_at, updated_at")
     .eq("status", "sold")
-    .or(`completed_at.lt.${cutoffIso},and(completed_at.is.null,updated_at.lt.${cutoffIso})`)
+    .or(`completed_at.lte.${cutoffIso},and(completed_at.is.null,updated_at.lte.${cutoffIso})`)
     .order("completed_at", { ascending: true, nullsFirst: true })
     .order("updated_at", { ascending: true })
     .limit(batchLimit);
 
   if (withCompleted.error) {
     if (isDirectTradeTableMissing(withCompleted.error.message, withCompleted.error.code)) {
-      return { ok: true, purgedPosts: 0, removedImages: 0 };
+      return { ok: true, purgedPosts: 0, removedImages: 0, autoRated: 0 };
     }
     if (isMissingCompletedAtColumn(withCompleted.error.message, withCompleted.error.code)) {
       const legacy = await admin
         .from("direct_trade_posts")
-        .select("id, image_urls, updated_at")
+        .select("id, seller_id, title, image_urls, updated_at")
         .eq("status", "sold")
-        .lt("updated_at", cutoffIso)
+        .lte("updated_at", cutoffIso)
         .order("updated_at", { ascending: true })
         .limit(batchLimit);
 
       if (legacy.error) {
         console.error(`[direct-trade] 만료 게시글 조회 실패 (${legacy.error.message})`);
-        return { ok: false, purgedPosts: 0, removedImages: 0 };
+        return { ok: false, purgedPosts: 0, removedImages: 0, autoRated: 0 };
       }
       candidates = (legacy.data ?? []) as PurgeCandidate[];
     } else {
       console.error(`[direct-trade] 만료 게시글 조회 실패 (${withCompleted.error.message})`);
-      return { ok: false, purgedPosts: 0, removedImages: 0 };
+      return { ok: false, purgedPosts: 0, removedImages: 0, autoRated: 0 };
     }
   } else {
     candidates = (withCompleted.data ?? []) as PurgeCandidate[];
   }
 
   if (candidates.length === 0) {
-    return { ok: true, purgedPosts: 0, removedImages: 0 };
+    return { ok: true, purgedPosts: 0, removedImages: 0, autoRated: 0 };
   }
 
   let purgedPosts = 0;
   let removedImages = 0;
+  let autoRated = 0;
 
-  // 오래된 거래완료 건부터 순차 영구 삭제
   for (const item of candidates) {
+    const buyerId = item.buyer_id ?? null;
+    let insertedAutoRating = false;
+
+    if (buyerId && buyerId !== item.seller_id) {
+      const sellerVisibility = await admin
+        .from("profiles")
+        .select("status, is_admin, withdrawn_at, suspended_at")
+        .eq("id", item.seller_id)
+        .maybeSingle();
+      const sellerVisible = sellerVisibility.data
+        ? isDirectTradeSellerVisible(
+            sellerVisibility.data as {
+              status?: string | null;
+              is_admin?: boolean | null;
+              withdrawn_at?: string | null;
+              suspended_at?: string | null;
+            },
+          )
+        : false;
+
+      if (sellerVisible) {
+        const existingRating = await admin
+          .from("direct_trade_ratings")
+          .select("id")
+          .eq("post_id", item.id)
+          .maybeSingle();
+
+        if (existingRating.error && existingRating.error.code !== "PGRST116") {
+          if (
+            existingRating.error.code !== "42P01" &&
+            existingRating.error.code !== "PGRST205" &&
+            !existingRating.error.message.includes("direct_trade_ratings")
+          ) {
+            console.error(
+              `[direct-trade] 자동 평점 사전 조회 실패 (${existingRating.error.message}) post=${item.id}`,
+            );
+            continue;
+          }
+        } else if (!existingRating.data) {
+          const insertRating = await admin.from("direct_trade_ratings").insert({
+            post_id: item.id,
+            seller_id: item.seller_id,
+            buyer_id: buyerId,
+            score: DIRECT_TRADE_AUTO_RATING_SCORE,
+            comment: null,
+            is_auto_rated: true,
+            post_title_snapshot: item.title,
+          });
+
+          if (insertRating.error) {
+            if (insertRating.error.code === "23505") {
+              // 이미 평점이 있으면 삭제 단계로 진행
+            } else {
+              console.error(
+                `[direct-trade] 자동 평점 저장 실패로 게시글 삭제를 건너뜁니다 (${insertRating.error.message}) post=${item.id}`,
+              );
+              continue;
+            }
+          } else {
+            insertedAutoRating = true;
+            autoRated += 1;
+          }
+        }
+      }
+    }
+
     const urls = Array.isArray(item.image_urls) ? item.image_urls.filter(Boolean) : [];
     if (urls.length > 0) {
       removedImages += await removeDirectTradeStorageFiles(urls);
@@ -202,12 +279,24 @@ export async function purgeExpiredDirectTradePosts(options?: {
 
     if (!deleteErr) {
       purgedPosts += 1;
+      if (insertedAutoRating && !nightSkip) {
+        try {
+          await sendPushToProfile(item.seller_id, {
+            title: "직거래 자동 평점 안내",
+            body: `'${item.title}' 직거래 완료 후 7일이 경과해 자동 평점 8점이 반영되었습니다.`,
+            url: "/market-direct",
+            tag: `direct-trade-auto-rating-${item.id}`,
+          });
+        } catch (err) {
+          console.error("[direct-trade] 자동 평점 푸시 실패:", err);
+        }
+      }
     } else {
       console.error(`[direct-trade] 만료 게시글 영구 삭제 실패 (${deleteErr.message})`);
     }
   }
 
-  return { ok: true, purgedPosts, removedImages };
+  return { ok: true, purgedPosts, removedImages, autoRated };
 }
 
 export function triggerOpportunisticDirectTradePurge() {
@@ -355,8 +444,20 @@ export async function listDirectTradePosts(options?: {
       completedAt: resolveSoldCompletedAt(row),
       createdAt: row.created_at,
       interestCount: 0,
+      sellerDirectTradeRatingAverage: 0,
+      sellerDirectTradeRatingCount: 0,
     };
   });
+
+  const ratingStats = await getDirectTradeRatingStatsBySellerIds(
+    posts.map((post) => post.sellerId),
+  );
+  for (const post of posts) {
+    const stats = ratingStats.get(post.sellerId);
+    if (!stats || stats.count < 1) continue;
+    post.sellerDirectTradeRatingAverage = stats.average;
+    post.sellerDirectTradeRatingCount = stats.count;
+  }
 
   const viewerUserId = options?.viewerUserId ?? null;
   if (viewerUserId) {
@@ -412,7 +513,8 @@ export async function getDirectTradeDetail(
   if (
     error &&
     (isMissingCompletedAtColumn(error.message, error.code) ||
-      isMissingTradeMethodsColumn(error.message, error.code))
+      isMissingTradeMethodsColumn(error.message, error.code) ||
+      error.message.includes("buyer_id"))
   ) {
     const fallback = await readClient
       .from("direct_trade_posts")
@@ -616,6 +718,10 @@ export async function getDirectTradeDetail(
     ? row.image_urls.filter(Boolean).slice(0, MAX_DIRECT_TRADE_IMAGES)
     : [];
   const status = normalizeDirectTradeStatus(row.status);
+  const tradeRatingStats = canViewSellerTrust
+    ? (await getDirectTradeRatingStatsBySellerIds([row.seller_id])).get(row.seller_id)
+    : undefined;
+  const postRating = status === "sold" ? await getDirectTradeRatingForPost(row.id) : null;
 
   const post: DirectTradeDetail = {
     id: row.id,
@@ -649,6 +755,13 @@ export async function getDirectTradeDetail(
     completedAt: resolveSoldCompletedAt(row),
     createdAt: row.created_at,
     updatedAt: row.updated_at ?? row.created_at,
+    buyerId: row.buyer_id ?? null,
+    ratingScore: postRating?.score ?? null,
+    ratingComment: postRating?.comment ?? null,
+    ratingCreatedAt: postRating?.createdAt ?? null,
+    ratingIsAuto: Boolean(postRating?.isAutoRated),
+    sellerDirectTradeRatingAverage: tradeRatingStats?.average ?? 0,
+    sellerDirectTradeRatingCount: tradeRatingStats?.count ?? 0,
   };
 
   return { post, schemaReady: true, error: null };

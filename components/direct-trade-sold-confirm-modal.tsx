@@ -1,18 +1,28 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { DirectTradeBuyerPicker } from "@/components/direct-trade-buyer-picker";
 import { ModalPortal, useBodyScrollLock } from "@/components/modal-portal";
-import { DIRECT_TRADE_SOLD_RETENTION_DAYS } from "@/lib/direct-trade";
+import {
+  DIRECT_TRADE_AUTO_RATING_NOTICE,
+  DIRECT_TRADE_RETENTION_NOTICE,
+} from "@/lib/direct-trade";
+import type { DirectTradeBuyerCandidate } from "@/lib/direct-trade-ratings";
 
 export function DirectTradeSoldConfirmModal({
+  postId,
+  recommendations = [],
   pending = false,
   onConfirm,
   onCancel,
 }: {
+  postId: string;
+  recommendations?: DirectTradeBuyerCandidate[];
   pending?: boolean;
-  onConfirm: () => void;
+  onConfirm: (buyerId: string | null) => void;
   onCancel: () => void;
 }) {
+  const [selected, setSelected] = useState<DirectTradeBuyerCandidate | null>(null);
   useBodyScrollLock(true);
 
   useEffect(() => {
@@ -44,7 +54,6 @@ export function DirectTradeSoldConfirmModal({
           aria-labelledby="direct-trade-sold-modal-title"
           className="pointer-events-auto relative z-10 flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-[#dfe6ee] bg-white shadow-[0_18px_48px_rgba(9,32,68,0.28)] sm:max-h-[86dvh]"
         >
-        {/* 상단 헤더 */}
         <div className="border-b border-[#e8eef3] bg-[#092044] px-4.5 py-4 text-white sm:px-5">
           <p className="border-l-2 border-[#c89516] pl-2 text-[11px] font-extrabold tracking-tight text-[#f5d47a]">
             직거래 완료 전환 안내
@@ -56,12 +65,19 @@ export function DirectTradeSoldConfirmModal({
             거래완료로 변경하시겠습니까?
           </h2>
           <p className="mt-1 break-keep text-xs leading-5 text-slate-200">
-            상태 변경 전 아래 3가지 운영·보관 안내를 반드시 확인해 주세요.
+            상태 변경 전 아래 운영·보관 안내를 확인해 주세요.
           </p>
         </div>
 
-        {/* 스크롤 본문 (360~430px 모바일 가독성 최적화) */}
         <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain touch-pan-y touch-action-pan-y px-4.5 py-4 [-webkit-overflow-scrolling:touch] sm:px-5">
+          <DirectTradeBuyerPicker
+            postId={postId}
+            recommendations={recommendations}
+            selected={selected}
+            onSelect={setSelected}
+            disabled={pending}
+          />
+
           <div className="rounded-xl border border-[#c89516]/45 bg-[#fdf8ed] p-3.5">
             <div className="flex items-center gap-1.5">
               <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#092044] text-[10.5px] font-extrabold text-[#f5d47a]">
@@ -82,12 +98,11 @@ export function DirectTradeSoldConfirmModal({
                 2
               </span>
               <p className="text-[13px] font-extrabold text-[#092044]">
-                거래완료 3개월({DIRECT_TRADE_SOLD_RETENTION_DAYS}일) 후 순차 자동 영구 삭제
+                거래완료 후 7일 뒤 자동 영구 삭제
               </p>
             </div>
             <p className="mt-1.5 break-keep text-xs leading-5 text-[#334155]">
-              운영 정책에 따라 거래완료 처리된 게시글(첨부 사진·문의 내역 포함)은 완료 시점으로부터{" "}
-              <strong className="text-[#092044]">3개월({DIRECT_TRADE_SOLD_RETENTION_DAYS}일) 뒤 순차적으로 자동 영구 삭제</strong>되며 삭제 후에는 복구할 수 없습니다.
+              {DIRECT_TRADE_RETENTION_NOTICE} {DIRECT_TRADE_AUTO_RATING_NOTICE}
             </p>
           </div>
 
@@ -107,7 +122,6 @@ export function DirectTradeSoldConfirmModal({
           </div>
         </div>
 
-        {/* 하단 액션 버튼 */}
         <div className="grid grid-cols-[0.82fr_1.18fr] gap-2 border-t border-[#e8eef3] bg-white px-4.5 py-3.5 sm:px-5">
           <button
             type="button"
@@ -120,7 +134,7 @@ export function DirectTradeSoldConfirmModal({
           <button
             type="button"
             disabled={pending}
-            onClick={onConfirm}
+            onClick={() => onConfirm(selected?.id ?? null)}
             className="flex h-11.5 items-center justify-center rounded-xl border border-[#c89516]/80 bg-[#092044] px-3 text-[13.5px] font-extrabold whitespace-nowrap text-white shadow-[0_3px_10px_rgba(9,32,68,0.18)] transition active:bg-[#123163] disabled:opacity-50"
           >
             {pending ? "처리 중..." : "확인 후 거래완료"}

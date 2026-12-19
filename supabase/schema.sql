@@ -3567,6 +3567,8 @@ create table if not exists public.direct_trade_posts (
   image_urls text[] not null default '{}'::text[],
   status text not null default 'selling',
   completed_at timestamptz,
+  buyer_id uuid references public.profiles (id) on delete set null,
+  rating_reminder_sent_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint direct_trade_posts_title_len check (char_length(title) between 2 and 100),
@@ -3598,6 +3600,12 @@ create table if not exists public.direct_trade_posts (
 
 alter table public.direct_trade_posts
   add column if not exists completed_at timestamptz;
+
+alter table public.direct_trade_posts
+  add column if not exists buyer_id uuid references public.profiles (id) on delete set null;
+
+alter table public.direct_trade_posts
+  add column if not exists rating_reminder_sent_at timestamptz;
 
 alter table public.direct_trade_posts
   add column if not exists trade_methods text[] not null default '{}'::text[];
@@ -3632,6 +3640,28 @@ create index if not exists direct_trade_posts_sold_completed_idx
   on public.direct_trade_posts (completed_at asc)
   where status = 'sold' and completed_at is not null;
 
+create index if not exists direct_trade_posts_buyer_idx
+  on public.direct_trade_posts (buyer_id)
+  where buyer_id is not null;
+
+create index if not exists direct_trade_posts_sold_rating_reminder_idx
+  on public.direct_trade_posts (completed_at asc)
+  where status = 'sold' and rating_reminder_sent_at is null;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'direct_trade_posts_buyer_not_seller'
+      and conrelid = 'public.direct_trade_posts'::regclass
+  ) then
+    alter table public.direct_trade_posts
+      add constraint direct_trade_posts_buyer_not_seller
+      check (buyer_id is null or buyer_id <> seller_id);
+  end if;
+end $$;
+
 create or replace function public.sync_direct_trade_completed_at()
 returns trigger
 language plpgsql
@@ -3643,6 +3673,8 @@ begin
     end if;
   else
     new.completed_at := null;
+    new.rating_reminder_sent_at := null;
+    new.buyer_id := null;
   end if;
   return new;
 end;
@@ -4133,4 +4165,76 @@ create policy direct_trade_interests_delete on public.direct_trade_interests
 revoke all on public.direct_trade_interests from anon, public;
 grant select, insert, delete on public.direct_trade_interests to authenticated;
 grant all on public.direct_trade_interests to service_role;
+
+-- ---------------------------------------------------------------------------
+-- direct_trade_ratings (직거래 전용 평점 — 게시글 삭제 후에도 영구 보존)
+-- ---------------------------------------------------------------------------
+
+create table if not exists public.direct_trade_ratings (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid unique references public.direct_trade_posts (id) on delete set null,
+  seller_id uuid not null references public.profiles (id) on delete cascade,
+  buyer_id uuid not null references public.profiles (id) on delete cascade,
+  score smallint not null,
+  comment text,
+  is_auto_rated boolean not null default false,
+  post_title_snapshot text,
+  created_at timestamptz not null default now(),
+  constraint direct_trade_ratings_score_range check (score between 1 and 10),
+  constraint direct_trade_ratings_buyer_not_seller check (buyer_id <> seller_id),
+  constraint direct_trade_ratings_comment_len check (
+    comment is null or char_length(comment) <= 80
+  ),
+  constraint direct_trade_ratings_title_snapshot_len check (
+    post_title_snapshot is null or char_length(post_title_snapshot) <= 100
+  )
+);
+
+create index if not exists direct_trade_ratings_seller_idx
+  on public.direct_trade_ratings (seller_id, created_at desc);
+
+create index if not exists direct_trade_ratings_buyer_idx
+  on public.direct_trade_ratings (buyer_id, created_at desc);
+
+alter table public.direct_trade_ratings enable row level security;
+
+drop policy if exists direct_trade_ratings_select on public.direct_trade_ratings;
+create policy direct_trade_ratings_select on public.direct_trade_ratings
+  for select to authenticated
+  using (
+    public.is_admin_user()
+    or public.is_approved_member()
+  );
+
+drop policy if exists direct_trade_ratings_insert on public.direct_trade_ratings;
+create policy direct_trade_ratings_insert on public.direct_trade_ratings
+  for insert to authenticated
+  with check (
+    public.is_approved_member()
+    and auth.uid() = buyer_id
+    and buyer_id <> seller_id
+    and exists (
+      select 1
+      from public.direct_trade_posts p
+      where p.id = post_id
+        and p.status = 'sold'
+        and p.buyer_id = auth.uid()
+        and p.seller_id = direct_trade_ratings.seller_id
+    )
+  );
+
+drop policy if exists direct_trade_ratings_update on public.direct_trade_ratings;
+create policy direct_trade_ratings_update on public.direct_trade_ratings
+  for update to authenticated
+  using (public.is_admin_user())
+  with check (public.is_admin_user());
+
+drop policy if exists direct_trade_ratings_delete on public.direct_trade_ratings;
+create policy direct_trade_ratings_delete on public.direct_trade_ratings
+  for delete to authenticated
+  using (public.is_admin_user());
+
+revoke all on public.direct_trade_ratings from anon, public;
+grant select, insert, update, delete on public.direct_trade_ratings to authenticated;
+grant all on public.direct_trade_ratings to service_role;
 
