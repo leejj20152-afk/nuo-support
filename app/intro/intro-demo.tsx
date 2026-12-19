@@ -153,11 +153,10 @@ const NAV_ITEMS: {
   label: string;
   views: DemoView[];
   go: DemoView | null;
-  featured?: boolean;
 }[] = [
   { icon: "home", label: "홈", views: ["home", "alert"], go: "home" },
   { icon: "list", label: "내 의뢰", views: ["jobs", "send", "select"], go: "jobs" },
-  { icon: "direct", label: "직거래", views: [], go: null, featured: true },
+  { icon: "direct", label: "직거래", views: [], go: null },
   { icon: "market", label: "마켓", views: [], go: null },
   { icon: "user", label: "내 정보", views: ["region"], go: "region" },
 ];
@@ -300,24 +299,14 @@ export function IntroDemo() {
                       type="button"
                       onClick={() => item.go && go(item.go)}
                       aria-current={active ? "page" : undefined}
-                      className={`relative flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 whitespace-nowrap text-[10px] leading-none ${
-                        item.featured
-                          ? "font-extrabold text-[#092044]"
-                          : active
-                            ? "font-semibold text-[#092044]"
-                            : "font-semibold text-[#64748b]"
+                      className={`relative flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 whitespace-nowrap text-[10px] leading-none font-semibold ${
+                        active ? "text-[#092044]" : "text-[#64748b]"
                       }`}
                     >
                       {active ? (
                         <span aria-hidden="true" className="absolute top-0 h-0.5 w-6 rounded-full bg-[#c89516]" />
                       ) : null}
-                      {item.featured ? (
-                        <span className="flex h-7.5 w-9 items-center justify-center rounded-xl border border-[#c89516]/80 bg-[#092044] shadow-sm">
-                          <NavIcon name={item.icon} active={active} featured />
-                        </span>
-                      ) : (
-                        <NavIcon name={item.icon} active={active} />
-                      )}
+                      <NavIcon name={item.icon} active={active} />
                       <span>{item.label}</span>
                     </button>
                   </li>

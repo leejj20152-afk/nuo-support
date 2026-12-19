@@ -5,11 +5,11 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
 const items = [
-  { href: "/", label: "홈", icon: "home", featured: false },
-  { href: "/jobs", label: "내 의뢰", icon: "list", featured: false },
-  { href: "/market-direct", label: "직거래", icon: "direct", featured: true },
-  { href: "/market", label: "마켓", icon: "market", featured: false },
-  { href: "/me", label: "내 정보", icon: "user", featured: false },
+  { href: "/", label: "홈", icon: "home" },
+  { href: "/jobs", label: "내 의뢰", icon: "list" },
+  { href: "/market-direct", label: "직거래", icon: "direct" },
+  { href: "/market", label: "마켓", icon: "market" },
+  { href: "/me", label: "내 정보", icon: "user" },
 ] as const;
 
 export type IconName = (typeof items)[number]["icon"];
@@ -55,7 +55,6 @@ export function AppShell({ children }: { children: ReactNode }) {
                       icon={item.icon}
                       label={item.label}
                       active={active}
-                      featured={item.featured}
                     />
                   </Link>
                 </li>
@@ -72,42 +71,13 @@ function NavTabContent({
   icon,
   label,
   active,
-  featured = false,
 }: {
   icon: IconName;
   label: string;
   active: boolean;
-  featured?: boolean;
 }) {
   const { pending } = useLinkStatus();
   const highlighted = active || pending;
-
-  if (featured) {
-    return (
-      <span
-        className={`relative flex h-16 min-w-0 flex-col items-center justify-center gap-1 px-0.5 whitespace-nowrap text-[10.5px] leading-none font-extrabold tracking-tight transition-colors sm:text-[11px] ${
-          highlighted ? "text-[#092044]" : "text-[#092044]"
-        } ${pending ? "opacity-80" : ""}`}
-      >
-        {highlighted ? (
-          <span
-            aria-hidden="true"
-            className="absolute top-0 h-0.5 w-8 rounded-full bg-[#c89516]"
-          />
-        ) : null}
-        <span
-          className={`flex h-8.5 w-10 items-center justify-center rounded-xl transition-all ${
-            highlighted
-              ? "border-2 border-[#092044] bg-[#c89516] shadow-[0_3px_10px_rgba(200,149,22,0.32)]"
-              : "border border-[#c89516]/80 bg-[#092044] shadow-[0_3px_10px_rgba(9,32,68,0.18)]"
-          }`}
-        >
-          <NavIcon name={icon} active={highlighted} featured />
-        </span>
-        <span className={highlighted ? "text-[#946c0a]" : "text-[#092044]"}>{label}</span>
-      </span>
-    );
-  }
 
   return (
     <span
@@ -130,27 +100,18 @@ function NavTabContent({
 export function NavIcon({
   name,
   active,
-  featured = false,
 }: {
   name: IconName;
   active: boolean;
-  featured?: boolean;
 }) {
-  const stroke = featured
-    ? active
-      ? "#092044"
-      : "#f5d47a"
-    : active
-      ? "#092044"
-      : "#64748b";
-  const size = featured ? 19 : 21;
+  const stroke = active ? "#092044" : "#64748b";
   const common = {
-    width: size,
-    height: size,
+    width: 21,
+    height: 21,
     viewBox: "0 0 24 24",
     fill: "none",
     stroke,
-    strokeWidth: featured ? 2.1 : 1.8,
+    strokeWidth: 1.8,
     strokeLinecap: "round" as const,
     strokeLinejoin: "round" as const,
   };
@@ -172,8 +133,11 @@ export function NavIcon({
   if (name === "direct") {
     return (
       <svg {...common} aria-hidden="true">
-        <path d="M5 8.5h13l-3.2-3.2" />
-        <path d="M19 15.5H6l3.2 3.2" />
+        <path d="m11 17 2 2a1 1 0 1 0 3-3" />
+        <path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4" />
+        <path d="m21 3 1 11h-2" />
+        <path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3" />
+        <path d="M3 4h8" />
       </svg>
     );
   }
